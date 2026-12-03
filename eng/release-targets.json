@@ -6,6 +6,7 @@
   "targets": {
     "win-x64": {
       "host": "windows11-vm",
+      "hosts": ["pc-marc", "windows11-vm"],
       "platform": "windows",
       "architecture": "x64",
       "parameters": {"packageProfile": {"default": "Candidate", "requiredModes": ["validate", "package", "upload"], "pattern": "Candidate|Full"}},

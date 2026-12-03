@@ -187,7 +187,7 @@ fixtures. Requests pin committed source and use the declared native host; they
 do not transfer uncommitted edits, dependency caches or credentials. Shared client
 changes must come from Infrastructure rather than project-specific forks.
 The current reviewed client SHA-256 is
-`4ed393cd2ef2432d6b2e400c933afee7ae5314b485b621708b14d1a5bc1d2c98`.
+`8c78d67cc9e3e4efda500ed69f96c60c92291efb6184f3b215f16c770cbea34f`.
 Its owned-state check refuses unmarked requester clones; use a fresh owned
 requester/output instead of adopting unknown legacy state. Historical candidate
 receipts retain their original client identity and are not rewritten.
