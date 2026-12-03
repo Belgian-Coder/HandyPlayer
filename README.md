@@ -405,8 +405,9 @@ dotnet run --project src/HandyPlaylistPlayer.App
 ### Run Tests
 
 All validation, tests, builds and CI run locally on PC-MARC, WINDOWS11-VM or
-the ARM64 Mac. GitHub Actions, including self-hosted and manually dispatched
-workflows, must never execute them. VM/Mac jobs require the coordinator's native
+the ARM64 Mac. GitHub Actions run only on local self-hosted `build-dispatch`
+runners through the shared `build.yml`, never on GitHub-hosted runners (see
+"Builds on other machines and releases" in AGENTS.md). VM/Mac jobs require the coordinator's native
 allocation. Release artifacts are built locally and uploaded from that host.
 
 Run the canonical local contract and software gates:

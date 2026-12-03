@@ -677,8 +677,8 @@ Fullscreen hides the sidebar and bottom action bar, leaving only the video and a
 
 Run builds and tests locally on PC-MARC, WINDOWS11-VM or the ARM64 Mac, with
 the platform's `harness-env.ps1`/`harness-env.sh` initialized as described in
-[BUILDING.md](BUILDING.md). GitHub Actions (hosted, self-hosted or manual) must
-never execute them. VM/Mac execution requires the coordinator's allocation.
+[BUILDING.md](BUILDING.md). GitHub Actions run only on local self-hosted
+`build-dispatch` runners via the shared `build.yml` (see AGENTS.md). VM/Mac execution requires the coordinator's allocation.
 
 ```bash
 dotnet build

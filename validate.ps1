@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Single validation entry point for HandyPlayer: restore, build (warnings as errors), and run the hermetic test suite.
-    Run locally on an approved native host; GitHub Actions must never execute validation or builds.
+    Run locally on an approved native host; GitHub Actions only run it on local self-hosted runners via the shared build.yml.
 
 .EXAMPLE
     pwsh ./validate.ps1

@@ -13,10 +13,10 @@ for project boundaries and `README.md` for native prerequisites and packaging.
 Keep device, emergency-stop, native-media and signing checks intact.
 
 All validation, tests, builds and CI execute locally on PC-MARC, WINDOWS11-VM
-or the ARM64 Mac. GitHub Actions must never run them, including self-hosted
-runners and manually dispatched workflows. Keep active build/test/validation/
-release entry points out of `.github/workflows/`. GitHub stores source, reviews
-and explicitly uploaded, locally built draft artifacts. VM/Mac execution needs
+or the ARM64 Mac. GitHub Actions run only on local self-hosted `build-dispatch`
+runners, through the shared `.github/workflows/build.yml`; never on GitHub-hosted
+runners. Do not add other workflows. See "Builds on other machines and releases"
+at the end of this file. GitHub stores source, reviews and locally built draft artifacts. VM/Mac execution needs
 the coordinator's native-host allocation; do not launch remote jobs without it.
 
 Use `validate.ps1` as the canonical validation entry point. Start with the

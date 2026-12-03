@@ -6,9 +6,10 @@ Keep the primary checkout unchanged when using concurrent writers: create a
 worktrees, prototypes, ignored data and warm caches.
 
 Validation, tests, builds and CI run only on PC-MARC, WINDOWS11-VM or the ARM64
-Mac. GitHub Actions execution is prohibited, including self-hosted runners and
-manual workflows. Build release artifacts locally and upload them explicitly
-from that local host. GitHub is used for source/review and artifact storage.
+Mac. GitHub Actions run only on local self-hosted `build-dispatch` runners,
+through the shared `.github/workflows/build.yml`; never on GitHub-hosted runners
+(see "Builds on other machines and releases" in AGENTS.md). Build release
+artifacts locally and upload them from that local host. GitHub is used for source/review and artifact storage.
 VM/Mac execution requires the coordinator's allocation before starting requests.
 
 | Host | Native work | Acceptance boundary |
@@ -238,7 +239,7 @@ Software validation and macOS ad-hoc signature checks do not establish native
 playback/device/installer acceptance, Developer ID signing or notarization.
 Candidate manifests keep those limits explicit. Test evidence stays local;
 the draft uploader runs locally on the selected builder using its existing
-authentication. GitHub Actions must not validate, build, package or upload it.
+authentication. Only the shared self-hosted `build.yml` flow may run it (see AGENTS.md).
 The uploader checks draft state before each asset and afterward. GitHub does not
 provide an atomic draft-only asset upload, so another actor must not publish the
 same draft while an upload is running.
