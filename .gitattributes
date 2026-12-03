@@ -18,3 +18,4 @@
 
 # Shared release client must match the reviewed Infrastructure source byte-for-byte.
 /eng/request-release.py text eol=lf
+eng/ci-request.py text eol=lf
