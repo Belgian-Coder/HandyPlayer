@@ -19,9 +19,9 @@
     <!-- Avalonia types needed for AccentColors + resource-dictionary tests.
          Headless.XUnit is intentionally excluded: it ships xunit.core v2 which
          conflicts with xunit.v3. Resource tests use AvaloniaTestFixture instead. -->
-    <PackageReference Include="Avalonia" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Headless" Version="12.2.0" />
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.1" />
   </ItemGroup>
 
   <ItemGroup>
