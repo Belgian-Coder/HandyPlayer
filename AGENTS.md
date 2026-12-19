@@ -73,10 +73,11 @@ canonical non-link Git roots and matching credential-free origins bind its cache
 to the primary; invalid hints fail without fallback. Primary WIP is preserved.
 Explicit pipe directories are retained when safe; invalid ones fail clearly.
 
-Use native Windows for Windows UI and installer work. There is no required WSL
-workflow. If Linux work uses WSL, keep its checkout and `.wt` on the
-distro's Linux filesystem, inside a single project root; avoid `/mnt/d` for
-build-heavy work, and do not reuse Windows native outputs or package caches.
+Edit in `D:\Projects\HandyPlayer` or its Windows worktree with Git for Windows.
+Run Windows UI and installer work natively. For Linux work in WSL, fetch the
+exact Windows branch commit into an ext4 checkout before running the Linux
+tools. Keep Linux outputs and dependencies in WSL. Native macOS uses the
+local macOS checkout and platform-specific caches.
 Do not install/reconfigure WSL or change global agent settings as project work.
 
 Publish only the affected platform with the existing `publish-*` entry point.
@@ -114,39 +115,6 @@ and receipts together. Upload is explicit and draft-only in the existing GitHub
 repository, with machine-local `gh` auth and exact source/artifact hashes. Never
 publish a public release, clobber mismatched assets or claim native acceptance
 from software/headless tests. Keep SSH transport/scheduling in the common client.
-
-## Development workflow
-
-Use `.wt/<task>` on a `feature/` branch for concurrent writers. Name each
-writer's owned paths and choose one integrator; read-only agents may share a
-checkout. Preserve unrelated index entries, working changes and local commits.
-Stage explicit owned paths; never use broad add, reset, stash or clean.
-
-Choose focused, valuable checks at meaningful checkpoints. Reuse successful
-results while relevant inputs, dependencies, configuration and environment match.
-Only the integrator runs combined validation once after integration; broaden
-checks for unresolved risk or release requirements. Add regression tests for
-valuable behavior, not trivial changes or tests that mirror implementation.
-Build incrementally once; do not retry with clean builds or repeat restore,
-packaging or full validation without a concrete reason. Documentation-only
-changes need text/reference review and `git diff --check`, not app launches,
-screenshots, builds or routine independent reviews.
-
-Do not install automatic development validation, formatting, startup, polling,
-cost-reporting or Stop hooks. Format only explicitly requested owned files while
-no other writer can race the formatter. There are no fixed story quotas, model
-lanes, review counts, time/cost reports or mandatory cleanup JSON receipts.
-Full local validation is not an automatic per-commit or per-push requirement.
-Operational approval, data compatibility, signing, safety and release gates
-remain required. On PC-MARC, machine-managed elevation automatically runs shell
-commands as Administrator in both Codex and Claude Code, independent of project
-location. Do not add project elevation hooks or change sandbox/permission settings
-as a workaround. Automatic elevation does not sandbox Administrator commands.
-
-Preserve warm dependencies and OS/cache isolation. Remove only proven task-owned
-disposable files and clean, pushed worktrees after reviewing ignored contents
-and checking resolved paths stay in the project; retain unknown data, caches,
-evidence and recovery branches. Never force worktree removal or sweep/prune.
 
 ## Builds on other machines and releases
 
