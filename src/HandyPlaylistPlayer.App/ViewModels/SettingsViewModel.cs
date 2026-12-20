@@ -195,6 +195,9 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>Called from code-behind when a key is pressed during capture mode.</summary>
     public Func<Window?>? GetWindow { get; set; }
 
+    /// <summary>Shows a confirmation dialog; wired by SettingsView. Null proceeds without asking (tests).</summary>
+    public Func<string, Task<bool>>? ConfirmAction { get; set; }
+
     private static readonly NamedColor[] _allPresetColors =
     [
         // Reds
@@ -1207,6 +1210,12 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task RemoveLibraryRoot(LibraryRoot root)
     {
+        var message = $"Remove library root '{root.Path}'?\n\n" +
+                      "All scanned media, pairings, playlist entries and playback history under this root are removed from the library.\n\n" +
+                      "Files on disk are not deleted.";
+        if (ConfirmAction != null && !await ConfirmAction(message))
+            return;
+
         await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
         await LoadSettingsAsync();
     }

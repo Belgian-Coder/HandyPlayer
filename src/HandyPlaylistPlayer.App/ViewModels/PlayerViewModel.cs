@@ -36,6 +36,7 @@ public partial class PlayerViewModel : ObservableObject
     private readonly IVideoPlayer _mpvAdapter;
     private readonly IMediaFileRepository _mediaFileRepo;
     private readonly IPlaybackHistoryRepository _historyRepo;
+    private readonly IPairingRepository? _pairingRepo;
     private readonly ILogger<PlayerViewModel> _logger;
     private volatile bool _isSeeking;
     private volatile int _seekStepMs = 15000;
@@ -234,7 +235,8 @@ public partial class PlayerViewModel : ObservableObject
         QueuePanelViewModel queuePanel,
         IMediaFileRepository mediaFileRepo,
         IPlaybackHistoryRepository historyRepo,
-        ILogger<PlayerViewModel> logger)
+        ILogger<PlayerViewModel> logger,
+        IPairingRepository? pairingRepo = null)
     {
         _dispatcher = dispatcher;
         _coordinator = coordinator;
@@ -246,6 +248,7 @@ public partial class PlayerViewModel : ObservableObject
         QueuePanel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(QueuePanelViewModel.IsVisible)) OnPropertyChanged(nameof(IsQueueVisible)); };
         _mediaFileRepo = mediaFileRepo;
         _historyRepo = historyRepo;
+        _pairingRepo = pairingRepo;
         _logger = logger;
 
         // Load player UI visibility preferences
@@ -936,6 +939,10 @@ public partial class PlayerViewModel : ObservableObject
         OverrideControls.CurrentVideoId = item.Video.Id;
         OverrideControls.CurrentScriptId = item.Script?.Id ?? 0;
 
+        // Apply this pairing's saved offset, or reset to the default/auto offset so a
+        // previous video's offset never bleeds into the next one.
+        await ApplyPairingOffsetAsync(item);
+
         CurrentVideoPath = item.Video.FullPath;
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ErrorText = string.Empty;
@@ -970,6 +977,53 @@ public partial class PlayerViewModel : ObservableObject
             await _dispatcher.SendAsync(new SeekCommand(resumePos!.Value));
 
         await _dispatcher.SendAsync(new PlayPauseCommand(false));
+    }
+
+    /// <summary>
+    /// Applies the saved per-pairing offset for the loaded item (pairing must match the
+    /// item's script). With no saved offset — or 0 — resets to the default offset, or the
+    /// RTT-based auto offset, so the previous video's offset never carries over.
+    /// </summary>
+    private async Task ApplyPairingOffsetAsync(QueueItem item)
+    {
+        try
+        {
+            if (_pairingRepo != null && item.Script != null)
+            {
+                var pairing = await _pairingRepo.GetForVideoAsync(item.Video.Id);
+                if (pairing != null && pairing.ScriptFileId == item.Script.Id && pairing.OffsetMs != 0)
+                {
+                    OverrideControls.OffsetMs = pairing.OffsetMs;
+                    _logger.LogInformation("Applied saved pairing offset {Offset}ms for video {VideoId}",
+                        pairing.OffsetMs, item.Video.Id);
+                    return;
+                }
+            }
+
+            // No saved offset for this pairing — fall back to default, then auto (RTT/2).
+            var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
+            if (int.TryParse(savedOffset, out var offset) && offset != 0)
+            {
+                OverrideControls.OffsetMs = offset;
+            }
+            else
+            {
+                var rtt = _handyClient.AvgRoundTripMs;
+                if (rtt > 0)
+                {
+                    Interlocked.Exchange(ref _lastAppliedRtt, rtt);
+                    OverrideControls.OffsetMs = -(int)(rtt / 2);
+                }
+                else
+                {
+                    OverrideControls.OffsetMs = 0;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to apply pairing offset for video {VideoId}", item.Video.Id);
+        }
     }
 
     private async Task RecordPlaybackHistoryAsync(int mediaFileId)

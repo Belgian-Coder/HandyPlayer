@@ -18,7 +18,20 @@ public partial class SettingsView : UserControl
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (DataContext is SettingsViewModel vm)
+        {
             vm.GetWindow = () => this.FindAncestorOfType<Window>();
+
+            // Only assign once — ViewModel is a singleton, so subsequent
+            // DataContextChanged calls would accumulate closures capturing this view.
+            vm.ConfirmAction ??= async message =>
+            {
+                var window = this.FindAncestorOfType<Window>();
+                if (window == null) return false;
+                var dialog = new ConfirmDialog(message);
+                var result = await dialog.ShowDialog<bool?>(window);
+                return result == true;
+            };
+        }
     }
 
     private void OnTabSelectionChanged(object? sender, SelectionChangedEventArgs e)

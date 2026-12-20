@@ -343,6 +343,12 @@ public partial class LibraryViewModel : ObservableObject
     [RelayCommand]
     private async Task RemoveRoot(LibraryRoot root)
     {
+        var message = $"Remove library root '{root.Path}'?\n\n" +
+                      "All scanned media, pairings, playlist entries and playback history under this root are removed from the library.\n\n" +
+                      "Files on disk are not deleted.";
+        if (ConfirmAction != null && !await ConfirmAction(message))
+            return;
+
         await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
         await LoadAsync();
     }

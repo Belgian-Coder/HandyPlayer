@@ -27,6 +27,7 @@ import argparse
 import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -108,13 +109,22 @@ def main(argv: list[str] | None = None) -> int:
             command += ["--parameter", p]
         proc = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         stderr_lines = []
-        for line in proc.stderr:
-            stderr_lines.append(line)
-            if line.startswith('{"waitingForLoad"'):
-                print(f"{name:24} WAITING every allowed machine is overloaded; waiting for one to calm down (Ctrl+C cancels, nothing started yet)", flush=True)
-            if line.startswith('{"queued"'):
-                print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
+
+        def drain_stderr():
+            for line in proc.stderr:
+                stderr_lines.append(line)
+                if line.startswith('{"waitingForLoad"'):
+                    print(f"{name:24} WAITING every allowed machine is overloaded; waiting for one to calm down (Ctrl+C cancels, nothing started yet)", flush=True)
+                if line.startswith('{"queued"'):
+                    print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
+
+        # Drain stderr on a background thread while the main thread reads stdout:
+        # reading stderr to EOF first deadlocks once the stdout JSON fills the OS
+        # pipe buffer (~4 KB on Windows).
+        stderr_thread = threading.Thread(target=drain_stderr, daemon=True)
+        stderr_thread.start()
         stdout = proc.stdout.read()
+        stderr_thread.join()
         proc.wait()
         proc.stderr_text = "".join(stderr_lines)
         try:
