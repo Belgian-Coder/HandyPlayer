@@ -25,8 +25,11 @@ internal class HeadlessTestApp : Application
 /// </summary>
 public sealed class AvaloniaTestFixture : IDisposable
 {
+    // PerAssembly keeps one app/dispatcher across dispatches: with the default per-dispatch isolation,
+    // async continuations captured during one RunOnUiThread post to a dispatcher that later
+    // RunOnUiThread/RunJobs calls never drain (fire-and-forget loads would stall forever).
     private static readonly Lazy<HeadlessUnitTestSession> Session =
-        new(() => HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp)));
+        new(() => HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp), AvaloniaTestIsolationLevel.PerAssembly));
 
     /// <summary>
     /// Runs <paramref name="action"/> synchronously on the Avalonia UI thread.

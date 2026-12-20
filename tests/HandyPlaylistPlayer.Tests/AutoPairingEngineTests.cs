@@ -148,4 +148,84 @@ public class AutoPairingEngineTests
 
         await _pairingRepo.DidNotReceive().ClearAutoPairingsAsync();
     }
+
+    [Fact]
+    public async Task RunPairing_Rescan_RestoresSavedOffset_ForSameVideoScriptPair()
+    {
+        var video = MakeVideo(1, "/videos", "TestVideo");
+        var script = MakeScript(2, "/videos", "TestVideo");
+        _mediaRepo.GetAllVideosAsync().Returns([video]);
+        _mediaRepo.GetAllScriptsAsync().Returns([script]);
+        _pairingRepo.GetAllPairingsAsync().Returns(new Dictionary<int, Pairing>
+        {
+            [1] = new() { IsManual = false, VideoFileId = 1, ScriptFileId = 2, OffsetMs = -120 }
+        });
+
+        await _engine.RunPairingAsync();
+
+        // The snapshot must be taken before the destructive clear, and the saved offset restored
+        // after the matching pair is re-inserted.
+        Received.InOrder(() =>
+        {
+            _pairingRepo.GetAllPairingsAsync();
+            _pairingRepo.ClearAutoPairingsAsync();
+            _pairingRepo.UpsertAsync(1, 2, false, 1.0);
+            _pairingRepo.UpdateOffsetAsync(1, 2, -120);
+        });
+    }
+
+    [Fact]
+    public async Task RunPairing_Rescan_ZeroOffset_DoesNotWriteOffset()
+    {
+        var video = MakeVideo(1, "/videos", "TestVideo");
+        var script = MakeScript(2, "/videos", "TestVideo");
+        _mediaRepo.GetAllVideosAsync().Returns([video]);
+        _mediaRepo.GetAllScriptsAsync().Returns([script]);
+        _pairingRepo.GetAllPairingsAsync().Returns(new Dictionary<int, Pairing>
+        {
+            [1] = new() { IsManual = false, VideoFileId = 1, ScriptFileId = 2, OffsetMs = 0 }
+        });
+
+        await _engine.RunPairingAsync();
+
+        await _pairingRepo.Received(1).UpsertAsync(1, 2, false, 1.0);
+        await _pairingRepo.DidNotReceive().UpdateOffsetAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task RunPairing_Rescan_DifferentScriptMatch_DoesNotRestoreOldOffset()
+    {
+        var video = MakeVideo(1, "/videos", "TestVideo");
+        var script = MakeScript(2, "/videos", "TestVideo");
+        _mediaRepo.GetAllVideosAsync().Returns([video]);
+        _mediaRepo.GetAllScriptsAsync().Returns([script]);
+        // Saved offset belongs to a different script (99) — it must not bleed into the new pair.
+        _pairingRepo.GetAllPairingsAsync().Returns(new Dictionary<int, Pairing>
+        {
+            [1] = new() { IsManual = false, VideoFileId = 1, ScriptFileId = 99, OffsetMs = -120 }
+        });
+
+        await _engine.RunPairingAsync();
+
+        await _pairingRepo.Received(1).UpsertAsync(1, 2, false, 1.0);
+        await _pairingRepo.DidNotReceive().UpdateOffsetAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task RunPairing_Rescan_ManualPairingWithOffset_LeftUntouched()
+    {
+        var video = MakeVideo(1, "/videos", "TestVideo");
+        var script = MakeScript(2, "/videos", "TestVideo");
+        _mediaRepo.GetAllVideosAsync().Returns([video]);
+        _mediaRepo.GetAllScriptsAsync().Returns([script]);
+        _pairingRepo.GetAllPairingsAsync().Returns(new Dictionary<int, Pairing>
+        {
+            [1] = new() { IsManual = true, VideoFileId = 1, ScriptFileId = 2, OffsetMs = -120 }
+        });
+
+        await _engine.RunPairingAsync();
+
+        await _pairingRepo.DidNotReceive().UpsertAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<double>());
+        await _pairingRepo.DidNotReceive().UpdateOffsetAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
+    }
 }

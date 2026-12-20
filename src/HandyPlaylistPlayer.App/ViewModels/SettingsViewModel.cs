@@ -500,11 +500,18 @@ public partial class SettingsViewModel : ObservableObject
                 if (savedProtocol == ProtocolNames.HSSP) SelectedProtocolIndex = 1;
                 if (int.TryParse(savedOffset, out var offset)) DefaultOffsetMs = offset;
                 if (int.TryParse(savedSeekStep, out var seekStep) && seekStep > 0) SeekStepSeconds = seekStep;
-                // Theme palette
+                // Theme palette — assign the backing field directly: the property setter would run
+                // OnSelectedThemeIndexChanged, which wipes the saved custom colors/accent to disk
+                // before the blocks below restore them. Notify the binding and apply the preset
+                // cleanly; the saved accent and custom colors are re-applied on top afterwards.
                 if (savedTheme != null)
                 {
                     var theme = AppThemes.GetByName(savedTheme);
-                    SelectedThemeIndex = (int)theme;
+#pragma warning disable MVVMTK0034 // intentional backing-field write during init (same as shader/scale below)
+                    _selectedThemeIndex = (int)theme;
+#pragma warning restore MVVMTK0034
+                    OnPropertyChanged(nameof(SelectedThemeIndex));
+                    AppThemes.Apply(theme);
                 }
 
                 // Accent color — either a preset name or a custom "#RRGGBB" hex

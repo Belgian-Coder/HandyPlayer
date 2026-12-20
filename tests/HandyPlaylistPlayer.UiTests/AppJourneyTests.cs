@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Runtime;
@@ -128,5 +129,39 @@ public sealed class AppJourneyTests(UiFixture ui)
         await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Playing, "resumed by Space");
 
         await d.Service<IPlaybackCoordinator>().StopAsync();
+    });
+
+    /// <summary>Opens Settings → Keys and returns the capture button for the PlayPause binding.</summary>
+    private static async Task<(SettingsViewModel Settings, KeybindingEntry Entry, Button Capture)> OpenKeyCaptureAsync(UiDriver d)
+    {
+        d.Click("Nav.Settings");
+        await d.WaitUntilAsync(() => d.Main.OverlayPage is SettingsViewModel, "settings overlay open");
+        var settings = (SettingsViewModel)d.Main.OverlayPage!;
+        var tabs = d.FindByName<TabControl>("SettingsTabs");
+        tabs.SelectedItem = tabs.Items.OfType<TabItem>().First(t => Equals(t.Header, "Keys"));
+        UiDriver.Pump();
+        var entry = settings.Keybindings.First(e => e.Action == nameof(KeybindingMap.PlayPause));
+        var capture = d.Window.GetVisualDescendants().OfType<Button>()
+            .First(b => ReferenceEquals(b.DataContext, entry));
+        return (settings, entry, capture);
+    }
+
+    [Fact]
+    public Task KeyCapture_Escape_CancelsCapture_WithoutEmergencyStop() => ui.RunAsync(async d =>
+    {
+        ui.Device.Calls.Clear();
+        var (settings, entry, capture) = await OpenKeyCaptureAsync(d);
+        var originalKey = entry.Key;
+
+        // Real click starts capture and leaves focus inside SettingsView, as a user's would.
+        d.ClickControl(capture);
+        Assert.True(settings.IsCapturingKey);
+
+        d.Press(Key.Escape, PhysicalKey.Escape);
+
+        await d.WaitUntilAsync(() => !settings.IsCapturingKey, "Escape cancelled the capture");
+        Assert.Equal(originalKey, entry.Key);
+        Assert.DoesNotContain("EmergencyStop", ui.Device.Calls);
+        d.Click("Nav.NowPlaying");
     });
 }

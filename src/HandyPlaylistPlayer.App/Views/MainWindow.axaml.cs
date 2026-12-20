@@ -40,6 +40,9 @@ public partial class MainWindow : Window
     private async void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel mainVm) return;
+        // Settings keybind capture owns the keyboard: global shortcuts must not intercept it
+        // (Escape would trigger Emergency Stop instead of cancelling the capture).
+        if (mainVm.OverlayPage is SettingsViewModel { IsCapturingKey: true }) return;
         // Don't intercept keys when focus is in input controls or interactive widgets.
         // Space/Enter in a ListBox should select items, not toggle play/pause.
         if (e.Source is TextBox or Slider or ListBoxItem or ComboBox or ComboBoxItem) return;

@@ -134,6 +134,30 @@ public sealed class StorageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AutoPairingRescan_KeepsSavedOffset_OnSameVideoScriptPair()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var video = await media.UpsertAsync(Video(rootId, "/lib/a.mp4"));
+        var script = await media.UpsertAsync(Script(rootId, "/lib/a.funscript"));
+        var pairings = new PairingRepository(_config);
+        await pairings.UpsertAsync(video, script, isManual: false);
+        await pairings.UpdateOffsetAsync(video, script, -150);
+
+        var engine = new Core.Services.AutoPairingEngine(
+            new Core.Services.FilenameNormalizer(), media, pairings,
+            NullLogger<Core.Services.AutoPairingEngine>.Instance);
+
+        // Two rescans: the destructive clear + re-insert must never wipe the user-saved offset.
+        await engine.RunPairingAsync();
+        await engine.RunPairingAsync();
+
+        var pairing = (await pairings.GetForVideoAsync(video))!;
+        Assert.False(pairing.IsManual);
+        Assert.Equal(script, pairing.ScriptFileId);
+        Assert.Equal(-150, pairing.OffsetMs);
+    }
+
+    [Fact]
     public async Task DeletingMediaFile_CascadesToPairingsAndPlaylistItems()
     {
         var (rootId, media) = await SeedRootAsync();

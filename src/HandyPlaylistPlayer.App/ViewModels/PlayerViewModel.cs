@@ -47,6 +47,11 @@ public partial class PlayerViewModel : ObservableObject
     private CancellationTokenSource? _adaptiveOffsetCts;
     private CancellationTokenSource? _seekDelayCts;
     private long _lastAppliedRtt;
+    // True while a manual, saved-pairing or non-zero default offset owns the current value:
+    // adaptive RTT probes must never overwrite it. Written on the UI thread, read by the probe loop.
+    private volatile bool _offsetPinned;
+    // Guards programmatic OffsetMs assignments so they are not mistaken for manual user changes.
+    private bool _applyingOffset;
     private volatile bool _nextPrepared;    // gapless: prevent duplicate pre-parse
     private volatile bool _watchedMarked;   // watched-threshold: prevent double-marking per video
     private int _loopSeekFlag;              // 0 = idle, 1 = seeking (atomic via Interlocked)
@@ -244,6 +249,14 @@ public partial class PlayerViewModel : ObservableObject
         _handyClient = handyClient;
         _mpvAdapter = mpvAdapter;
         OverrideControls = overrideControls;
+        // A user-driven offset change (slider, nudge, preset, reset, settings default) pins the offset:
+        // the adaptive RTT loop must not overwrite an explicit user choice. Programmatic applications
+        // go through ApplyOffset, which sets the pin state explicitly and suppresses this handler.
+        OverrideControls.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(OverrideControlsViewModel.OffsetMs) && !_applyingOffset)
+                _offsetPinned = true;
+        };
         QueuePanel = queuePanel;
         QueuePanel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(QueuePanelViewModel.IsVisible)) OnPropertyChanged(nameof(IsQueueVisible)); };
         _mediaFileRepo = mediaFileRepo;
@@ -516,7 +529,20 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    private async Task ApplyDefaultSettingsOnConnect()
+    /// <summary>
+    /// Applies an offset programmatically (UI thread). <paramref name="pinned"/> records whether user
+    /// intent (manual change, saved pairing offset, non-zero default) owns the value, which blocks
+    /// adaptive RTT adjustments; auto/0 fallbacks unpin so the adaptive loop can take over again.
+    /// </summary>
+    private void ApplyOffset(int offsetMs, bool pinned)
+    {
+        _applyingOffset = true;
+        try { OverrideControls.OffsetMs = offsetMs; }
+        finally { _applyingOffset = false; }
+        _offsetPinned = pinned;
+    }
+
+    internal async Task ApplyDefaultSettingsOnConnect()
     {
         try
         {
@@ -524,7 +550,7 @@ public partial class PlayerViewModel : ObservableObject
             var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
             if (int.TryParse(savedOffset, out var offset) && offset != 0)
             {
-                OverrideControls.OffsetMs = offset;
+                ApplyOffset(offset, pinned: true);
                 _logger.LogInformation("Applied default sync offset: {Offset}ms", offset);
             }
             else
@@ -537,7 +563,7 @@ public partial class PlayerViewModel : ObservableObject
                 {
                     Interlocked.Exchange(ref _lastAppliedRtt, rtt);
                     var autoOffset = -(int)(rtt / 2);
-                    OverrideControls.OffsetMs = autoOffset;
+                    ApplyOffset(autoOffset, pinned: false);
                     _logger.LogInformation("Auto-detected sync offset from network RTT: {Rtt}ms → offset {Offset}ms", rtt, autoOffset);
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                         DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
@@ -583,19 +609,7 @@ public partial class PlayerViewModel : ObservableObject
                 var newRtt = await _handyClient.ProbeRttAsync(ct);
                 if (newRtt <= 0) continue;
 
-                // Only adjust if RTT changed significantly (>20ms from last applied)
-                var drift = Math.Abs(newRtt - Interlocked.Read(ref _lastAppliedRtt));
-                if (drift > 20)
-                {
-                    Interlocked.Exchange(ref _lastAppliedRtt, newRtt);
-                    var newOffset = -(int)(newRtt / 2);
-                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                    {
-                        OverrideControls.OffsetMs = newOffset;
-                        _logger.LogInformation("Adaptive offset adjusted: RTT {Rtt}ms → offset {Offset}ms (drift {Drift}ms)",
-                            newRtt, newOffset, drift);
-                    });
-                }
+                HandleRttProbe(newRtt);
 
                 // Update health display with fresh RTT
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -607,6 +621,30 @@ public partial class PlayerViewModel : ObservableObject
         {
             _logger.LogWarning(ex, "Adaptive offset loop error");
         }
+    }
+
+    /// <summary>
+    /// Applies an adaptive RTT-based offset after a probe, unless a manual, saved-pairing or non-zero
+    /// default offset owns the current value (<see cref="_offsetPinned"/>). Called from the probe loop.
+    /// </summary>
+    internal void HandleRttProbe(long newRtt)
+    {
+        // Only adjust if RTT changed significantly (>20ms from last applied)
+        var drift = Math.Abs(newRtt - Interlocked.Read(ref _lastAppliedRtt));
+        if (drift <= 20) return;
+
+        Interlocked.Exchange(ref _lastAppliedRtt, newRtt);
+        if (_offsetPinned) return;
+
+        var newOffset = -(int)(newRtt / 2);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            // Re-check on the UI thread: the user may have taken control between probe and dispatch.
+            if (_offsetPinned) return;
+            ApplyOffset(newOffset, pinned: false);
+            _logger.LogInformation("Adaptive offset adjusted: RTT {Rtt}ms → offset {Offset}ms (drift {Drift}ms)",
+                newRtt, newOffset, drift);
+        });
     }
 
     [RelayCommand]
@@ -984,7 +1022,7 @@ public partial class PlayerViewModel : ObservableObject
     /// item's script). With no saved offset — or 0 — resets to the default offset, or the
     /// RTT-based auto offset, so the previous video's offset never carries over.
     /// </summary>
-    private async Task ApplyPairingOffsetAsync(QueueItem item)
+    internal async Task ApplyPairingOffsetAsync(QueueItem item)
     {
         try
         {
@@ -993,7 +1031,7 @@ public partial class PlayerViewModel : ObservableObject
                 var pairing = await _pairingRepo.GetForVideoAsync(item.Video.Id);
                 if (pairing != null && pairing.ScriptFileId == item.Script.Id && pairing.OffsetMs != 0)
                 {
-                    OverrideControls.OffsetMs = pairing.OffsetMs;
+                    ApplyOffset(pairing.OffsetMs, pinned: true);
                     _logger.LogInformation("Applied saved pairing offset {Offset}ms for video {VideoId}",
                         pairing.OffsetMs, item.Video.Id);
                     return;
@@ -1004,7 +1042,7 @@ public partial class PlayerViewModel : ObservableObject
             var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
             if (int.TryParse(savedOffset, out var offset) && offset != 0)
             {
-                OverrideControls.OffsetMs = offset;
+                ApplyOffset(offset, pinned: true);
             }
             else
             {
@@ -1012,11 +1050,11 @@ public partial class PlayerViewModel : ObservableObject
                 if (rtt > 0)
                 {
                     Interlocked.Exchange(ref _lastAppliedRtt, rtt);
-                    OverrideControls.OffsetMs = -(int)(rtt / 2);
+                    ApplyOffset(-(int)(rtt / 2), pinned: false);
                 }
                 else
                 {
-                    OverrideControls.OffsetMs = 0;
+                    ApplyOffset(0, pinned: false);
                 }
             }
         }

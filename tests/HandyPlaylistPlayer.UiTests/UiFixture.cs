@@ -149,11 +149,13 @@ public sealed class UiDriver(UiFixture fixture, MainWindow window, string scenar
     }
 
     /// <summary>Left-click in the middle of the control via the headless input pipeline (hit testing included).</summary>
-    public void Click(string automationId)
+    public void Click(string automationId) => ClickControl(Find(automationId));
+
+    /// <summary>Left-click in the middle of an already-located control (e.g. one without an AutomationId).</summary>
+    public void ClickControl(Control control)
     {
-        var control = Find(automationId);
         var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)
-                     ?? throw new InvalidOperationException($"'{automationId}' is not in the window's visual tree");
+                     ?? throw new InvalidOperationException("control is not in the window's visual tree");
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
         Pump();
