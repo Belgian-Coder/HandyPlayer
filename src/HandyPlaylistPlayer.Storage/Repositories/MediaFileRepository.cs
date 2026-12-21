@@ -82,6 +82,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             INSERT INTO media_files (library_root_id, full_path, filename, extension, file_size, modified_at, is_script)
             VALUES (@rootId, @path, @name, @ext, @size, @mtime, @is)
             ON CONFLICT(full_path) DO UPDATE SET
+                library_root_id = excluded.library_root_id,
                 filename = excluded.filename,
                 extension = excluded.extension,
                 file_size = excluded.file_size,
@@ -111,6 +112,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                 INSERT INTO media_files (library_root_id, full_path, filename, extension, file_size, modified_at, is_script)
                 VALUES (@rootId, @path, @name, @ext, @size, @mtime, @is)
                 ON CONFLICT(full_path) DO UPDATE SET
+                    library_root_id = excluded.library_root_id,
                     filename = excluded.filename,
                     extension = excluded.extension,
                     file_size = excluded.file_size,
@@ -252,15 +254,46 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
+
+        // Find the owning library root for newFullPath (longest matching directory prefix)
+        int? newRootId = null;
+        await using (var rootCmd = conn.CreateCommand())
+        {
+            rootCmd.CommandText = "SELECT id, path FROM library_roots";
+            await using var reader = await rootCmd.ExecuteReaderAsync();
+            var normalizedTarget = Path.GetFullPath(newFullPath);
+            var bestLen = -1;
+            while (await reader.ReadAsync())
+            {
+                var rootId = reader.GetInt32(0);
+                var rootPath = reader.GetString(1);
+                if (string.IsNullOrWhiteSpace(rootPath)) continue;
+
+                var normalizedRoot = Path.GetFullPath(rootPath)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var prefix = normalizedRoot + Path.DirectorySeparatorChar;
+                if (normalizedTarget.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && normalizedRoot.Length > bestLen)
+                {
+                    bestLen = normalizedRoot.Length;
+                    newRootId = rootId;
+                }
+            }
+        }
+
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             UPDATE media_files
-            SET full_path = @path, filename = @name, extension = @ext
+            SET full_path = @path,
+                filename = @name,
+                extension = @ext,
+                library_root_id = COALESCE(@rootId, library_root_id)
             WHERE id = @id
             """;
         cmd.Parameters.AddWithValue("@path", newFullPath);
-        cmd.Parameters.AddWithValue("@name", Path.GetFileName(newFullPath));
-        cmd.Parameters.AddWithValue("@ext",  Path.GetExtension(newFullPath).TrimStart('.').ToLowerInvariant());
+        cmd.Parameters.AddWithValue("@name", Path.GetFileNameWithoutExtension(newFullPath));
+        cmd.Parameters.AddWithValue("@ext",  Path.GetExtension(newFullPath).ToLowerInvariant());
+        cmd.Parameters.AddWithValue("@rootId", newRootId.HasValue ? newRootId.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@id",   id);
         await cmd.ExecuteNonQueryAsync();
     }

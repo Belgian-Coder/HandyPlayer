@@ -217,4 +217,54 @@ public sealed class StorageTests : IAsyncLifetime
 
         Assert.Equal("real.mp4", Assert.Single(items).Filename);
     }
+
+    [Fact]
+    public async Task RelocateAsync_StoresBaseFilenameDotExtension_AndUpdatesLibraryRoot()
+    {
+        var roots = new LibraryRootRepository(_config);
+        var root1Path = Path.Combine(Path.GetTempPath(), $"hp-root1-{Guid.NewGuid():N}");
+        var root2Path = Path.Combine(Path.GetTempPath(), $"hp-root2-{Guid.NewGuid():N}");
+        var root1 = await roots.AddAsync(root1Path);
+        var root2 = await roots.AddAsync(root2Path);
+        var media = new MediaFileRepository(_config);
+        var id = await media.UpsertAsync(Video(root1, Path.Combine(root1Path, "clip.mp4")));
+
+        var movedPath = Path.Combine(root2Path, "sub", "renamed.MKV");
+        await media.RelocateAsync(id, movedPath);
+
+        var updated = await media.GetByIdAsync(id);
+        Assert.NotNull(updated);
+        Assert.Equal("renamed", updated!.Filename);
+        Assert.Equal(".mkv", updated.Extension);
+        Assert.Equal(root2, updated.LibraryRootId);
+        Assert.Equal(movedPath, updated.FullPath);
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_WithNullScan_PreservesLastScanTimestamp()
+    {
+        var roots = new LibraryRootRepository(_config);
+        var rootId = await roots.AddAsync("/lib");
+        var scanTime = new DateTime(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+        await roots.UpdateStatusAsync(rootId, "online", scanTime);
+
+        await roots.UpdateStatusAsync(rootId, "offline");
+
+        var root = Assert.Single(await roots.GetAllAsync());
+        Assert.Equal("offline", root.Status);
+        Assert.NotNull(root.LastScan);
+        Assert.Equal(scanTime, root.LastScan!.Value.ToUniversalTime());
+    }
+
+    [Fact]
+    public async Task PlaybackHistory_GetRecentAsync_ReturnsLocalKindTimestamp()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var videoId = await media.UpsertAsync(Video(rootId, "/lib/a.mp4"));
+        var history = new PlaybackHistoryRepository(_config);
+        await history.RecordAsync(videoId, 60_000);
+
+        var entry = Assert.Single(await history.GetRecentAsync());
+        Assert.Equal(DateTimeKind.Local, entry.StartedAt.Kind);
+    }
 }

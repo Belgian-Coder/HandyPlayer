@@ -98,4 +98,139 @@ public class HandyApiClientTests
 
         Assert.Empty(http.Requests);
     }
+
+    [Fact]
+    public async Task HardResync_FailureRestoresPlayingAndRetriesOnNextTick()
+    {
+        int playCount = 0;
+        var failNextPlay = true;
+        var http = new ScriptedHandler(async (req, ct) =>
+        {
+            if (req.RequestUri!.AbsolutePath.EndsWith("/hssp/play", StringComparison.Ordinal))
+            {
+                playCount++;
+                if (playCount == 2 && failNextPlay)
+                {
+                    failNextPlay = false;
+                    throw new HttpRequestException("transient network error");
+                }
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") };
+        });
+        var client = new HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance,
+            () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+
+        await client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+        await client.ResyncAsync(10_000, TestContext.Current.CancellationToken); // fails on play #2
+        await client.ResyncAsync(10_100, TestContext.Current.CancellationToken); // must retry play #3
+
+        Assert.Equal(3, playCount);
+    }
+
+    [Fact]
+    public async Task ConnectAsync_Hssp_FailsWhenTimeSyncFails()
+    {
+        var http = new ScriptedHandler((req, _) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/connected", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"connected":true}""") });
+            if (path.EndsWith("/hstp/time", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") });
+        });
+        var client = new HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance,
+            () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+
+        var connected = await client.ConnectAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(connected);
+        Assert.Equal(HandyPlaylistPlayer.Core.Models.DeviceConnectionState.Error, client.ConnectionState);
+    }
+
+    [Fact]
+    public async Task DisconnectAsync_CancelsAutoReconnect()
+    {
+        var http = new ScriptedHandler((req, _) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/connected", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"connected":true}""") });
+            if (path.EndsWith("/hstp/time", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"serverTime":1700000000000}""") });
+            if (path.EndsWith("/hdsp/xpt", StringComparison.Ordinal))
+                throw new HttpRequestException("drop");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") });
+        });
+        var client = new HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance,
+            () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HDSP);
+
+        Assert.True(await client.ConnectAsync(TestContext.Current.CancellationToken));
+
+        // 3 consecutive failures trigger auto-reconnect (1s initial backoff)
+        for (int i = 0; i < 3; i++)
+            await client.SendPositionAsync(50, 100, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        await client.DisconnectAsync();
+        Assert.Equal(HandyPlaylistPlayer.Core.Models.DeviceConnectionState.Disconnected, client.ConnectionState);
+
+        await Task.Delay(1400, TestContext.Current.CancellationToken);
+        Assert.Equal(HandyPlaylistPlayer.Core.Models.DeviceConnectionState.Disconnected, client.ConnectionState);
+    }
+
+    [Fact]
+    public async Task Hssp_StartPlayback_WaitsForSendPositionModeRestore()
+    {
+        var events = new ConcurrentQueue<string>();
+        var http = new ScriptedHandler(async (req, ct) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            var body = req.Content is null ? "" : await req.Content.ReadAsStringAsync(ct);
+            events.Enqueue(path.EndsWith("/mode", StringComparison.Ordinal)
+                ? $"mode:{JsonDocument.Parse(body).RootElement.GetProperty("mode").GetInt32()}"
+                : path[(path.LastIndexOf('/') + 1)..]);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") };
+        });
+        var client = new HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance,
+            () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+
+        var sendTask = client.SendPositionAsync(0, 50, TestContext.Current.CancellationToken);
+        await Task.Delay(20, TestContext.Current.CancellationToken);
+        var playTask = client.StartPlaybackAsync(1000, TestContext.Current.CancellationToken);
+        await Task.WhenAll(sendTask, playTask);
+
+        var order = events.ToList();
+        var restoreIdx = order.LastIndexOf("mode:1"); // HSSP mode = 1
+        var playIdx = order.LastIndexOf("play");
+        Assert.True(restoreIdx >= 0 && playIdx > restoreIdx,
+            $"Expected hssp/play after HSSP mode restore, got: {string.Join(" -> ", order)}");
+    }
+
+    private sealed class ScriptedHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => handler(request, ct);
+    }
 }

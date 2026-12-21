@@ -55,7 +55,7 @@ public class LibraryRootRepository(DatabaseConfig config) : HandyPlaylistPlayer.
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE library_roots SET status = @status, last_scan = @scan WHERE id = @id";
+        cmd.CommandText = "UPDATE library_roots SET status = @status, last_scan = COALESCE(@scan, last_scan) WHERE id = @id";
         cmd.Parameters.AddWithValue("@id", id);
         cmd.Parameters.AddWithValue("@status", status);
         cmd.Parameters.AddWithValue("@scan", lastScan.HasValue ? lastScan.Value.ToString("o") : DBNull.Value);

@@ -54,6 +54,7 @@ public partial class PlayerViewModel : ObservableObject
     private bool _applyingOffset;
     private volatile bool _nextPrepared;    // gapless: prevent duplicate pre-parse
     private volatile bool _watchedMarked;   // watched-threshold: prevent double-marking per video
+    private volatile bool _mediaJustEnded;  // avoid double history/position write after MediaEnded
     private int _loopSeekFlag;              // 0 = idle, 1 = seeking (atomic via Interlocked)
     private volatile bool _saveLastPosition; // cached from DB on each file load
     private double _watchedThreshold = 0.9;    // fraction (0.0-1.0), written from UI/load thread
@@ -264,6 +265,9 @@ public partial class PlayerViewModel : ObservableObject
         _pairingRepo = pairingRepo;
         _logger = logger;
 
+        // Sync initial volume to the backend so UI slider and output match from startup
+        _mpvAdapter.Volume = _volume;
+
         // Load player UI visibility preferences
         SafeFireAndForget(LoadPlayerUiSettingsAsync());
 
@@ -351,7 +355,9 @@ public partial class PlayerViewModel : ObservableObject
                 };
             });
 
-            if ((state == PlaybackState.Paused || state == PlaybackState.Stopped)
+            // Only return to bottom on explicit pause — Stopped covers normal StopAsync/MediaEnded
+            // (which already move to bottom) and EmergencyStopAsync (which must send no new movement).
+            if (state == PlaybackState.Paused
                 && _handyClient != null && _handyClient.ConnectionState == DeviceConnectionState.Connected)
             {
                 _ = Task.Run(async () =>
@@ -415,7 +421,10 @@ public partial class PlayerViewModel : ObservableObject
 
                 // Advance to next track in queue
                 if (_queue.Items.Count > 0)
+                {
+                    _mediaJustEnded = true;
                     _queue.Next();
+                }
             });
         };
 
@@ -504,7 +513,7 @@ public partial class PlayerViewModel : ObservableObject
     public void UpdateSeekStep(int seconds) => _seekStepMs = Math.Max(1, seconds) * 1000;
     public void UpdateWatchedThreshold(int percent) => _watchedThreshold = Math.Clamp(percent, 10, 100) / 100.0;
     public void UpdateGaplessPrepareSeconds(int seconds) => _gaplessPrepareMs = Math.Max(1, seconds) * 1000;
-    public int AutoHideSeconds { get; set; } = 3;
+    [ObservableProperty] private int _autoHideSeconds = 3;
 
     private void UpdateConnectionHealth(DeviceConnectionState state)
     {
@@ -546,27 +555,43 @@ public partial class PlayerViewModel : ObservableObject
     {
         try
         {
-            // Apply saved default offset, or auto-detect from network RTT if not set
-            var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
-            if (int.TryParse(savedOffset, out var offset) && offset != 0)
+            // Re-apply the loaded item's pairing offset when one is active (e.g. after auto-reconnect);
+            // ApplyPairingOffsetAsync falls back to default offset or RTT auto-offset otherwise.
+            var currentItem = _queue.CurrentItem;
+            if (currentItem != null)
             {
-                ApplyOffset(offset, pinned: true);
-                _logger.LogInformation("Applied default sync offset: {Offset}ms", offset);
+                await ApplyPairingOffsetAsync(currentItem);
+                if (!_offsetPinned && _handyClient.AvgRoundTripMs > 0)
+                {
+                    var autoOffset = -(int)(_handyClient.AvgRoundTripMs / 2);
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
+                }
             }
             else
             {
-                // No manual offset set — auto-detect from measured network round-trip time.
-                // One-way latency ≈ RTT/2. Use negative offset so device leads by that amount,
-                // compensating for the delay between sending a command and the device acting on it.
-                var rtt = _handyClient.AvgRoundTripMs;
-                if (rtt > 0)
+                // Apply saved default offset, or auto-detect from network RTT if not set
+                var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
+                if (int.TryParse(savedOffset, out var offset) && offset != 0)
                 {
-                    Interlocked.Exchange(ref _lastAppliedRtt, rtt);
-                    var autoOffset = -(int)(rtt / 2);
-                    ApplyOffset(autoOffset, pinned: false);
-                    _logger.LogInformation("Auto-detected sync offset from network RTT: {Rtt}ms → offset {Offset}ms", rtt, autoOffset);
-                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                        DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
+                    ApplyOffset(offset, pinned: true);
+                    _logger.LogInformation("Applied default sync offset: {Offset}ms", offset);
+                }
+                else
+                {
+                    // No manual offset set — auto-detect from measured network round-trip time.
+                    // One-way latency ≈ RTT/2. Use negative offset so device leads by that amount,
+                    // compensating for the delay between sending a command and the device acting on it.
+                    var rtt = _handyClient.AvgRoundTripMs;
+                    if (rtt > 0)
+                    {
+                        Interlocked.Exchange(ref _lastAppliedRtt, rtt);
+                        var autoOffset = -(int)(rtt / 2);
+                        ApplyOffset(autoOffset, pinned: false);
+                        _logger.LogInformation("Auto-detected sync offset from network RTT: {Rtt}ms → offset {Offset}ms", rtt, autoOffset);
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                            DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
+                    }
                 }
             }
 
@@ -960,13 +985,16 @@ public partial class PlayerViewModel : ObservableObject
         var gpStr = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.GaplessPrepareSeconds));
         if (int.TryParse(gpStr, out var gpVal) && gpVal > 0) _gaplessPrepareMs = gpVal * 1000;
 
-        // Save position of the previous item before loading new one (mid-way skip)
-        if (_saveLastPosition && _currentMediaFileId > 0)
+        // Save position and record history for the previous item on manual skip only;
+        // natural completion is already handled in MediaEnded (which also clears last_position_ms).
+        var endedNaturally = _mediaJustEnded;
+        _mediaJustEnded = false;
+        if (!endedNaturally && _currentMediaFileId > 0)
         {
-            SafeFireAndForget(SavePositionAsync(_currentMediaFileId, (long)SeekPosition));
-        }
-        if (_currentMediaFileId > 0)
+            if (_saveLastPosition)
+                SafeFireAndForget(SavePositionAsync(_currentMediaFileId, (long)SeekPosition));
             SafeFireAndForget(RecordPlaybackHistoryAsync(_currentMediaFileId));
+        }
 
         _currentMediaFileId = item.Video.Id;
         _currentScriptFileId = item.Script?.Id ?? 0;
@@ -1004,10 +1032,14 @@ public partial class PlayerViewModel : ObservableObject
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(RefreshTracks);
         });
 
-        // Resume from saved position if available (skip if near start or end)
+        // Resume from saved position if available (skip if near start or end).
+        // Fall back to the loaded player duration when media_files.duration_ms is not populated.
         var resumePos = item.Video.LastPositionMs;
-        var hasResumePos = resumePos is > 3000 && item.Video.DurationMs.HasValue
-            && resumePos.Value < item.Video.DurationMs.Value - 10000;
+        var durationMs = item.Video.DurationMs is > 0
+            ? item.Video.DurationMs
+            : (_coordinator.DurationMs > 0 ? _coordinator.DurationMs : (long?)null);
+        var hasResumePos = resumePos is > 3000 && durationMs.HasValue
+            && resumePos.Value < durationMs.Value - 10000;
 
         // LoadAsync always ends paused at the first frame.
         // Seek to resume position if setting is on and position is available (while still paused), then start playing.

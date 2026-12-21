@@ -258,4 +258,38 @@ public class PlaybackCoordinatorTests
 
         await _player.Received(1).StopAsync();
     }
+
+    [Fact]
+    public async Task PatternMode_StreamsPositionsWithIndependentClock_WithoutResumingVideo()
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _backend.IsStreamingMode.Returns(true);
+        _coordinator.SetDeviceBackend(_backend);
+
+        var sentPositions = new List<int>();
+        _backend.SendPositionAsync(Arg.Do<int>(p => sentPositions.Add(p)), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+
+        var pattern = new FunscriptDocument
+        {
+            Actions =
+            [
+                new FunscriptAction(0, 0),
+                new FunscriptAction(30, 100),
+                new FunscriptAction(60, 0),
+                new FunscriptAction(90, 100),
+                new FunscriptAction(500, 0)
+            ]
+        };
+
+        await _coordinator.LoadPatternAsync(pattern);
+        await _coordinator.PlayAsync();
+
+        await _player.DidNotReceive().PlayAsync();
+        await Task.Delay(250);
+        Assert.True(_coordinator.CurrentPositionMs > 0);
+        Assert.NotEmpty(sentPositions);
+
+        await _coordinator.StopAsync();
+    }
 }

@@ -3,6 +3,8 @@ using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Runtime;
+using HandyPlaylistPlayer.Media.Mpv;
 using NSubstitute;
 using Xunit;
 using static HandyPlaylistPlayer.Tests.ViewModelTestHelpers;
@@ -147,5 +149,101 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(-(int)(newRtt / 2), player.OverrideControls.OffsetMs);
         });
+    }
+
+    [Fact]
+    public void AutoHideSeconds_RaisesPropertyChanged()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var player = CreatePlayer(CreateDispatcher(Settings()), CreateHandy());
+            var changed = new List<string?>();
+            player.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+            player.AutoHideSeconds = 7;
+
+            Assert.Contains(nameof(PlayerViewModel.AutoHideSeconds), changed);
+            Assert.Equal(7, player.AutoHideSeconds);
+        });
+    }
+
+    [Fact]
+    public void Reconnect_ReappliesActivePairingOffset_OverDefault()
+    {
+        var pairingRepo = Substitute.For<IPairingRepository>();
+        pairingRepo.GetForVideoAsync(1).Returns(new Pairing
+        {
+            VideoFileId = 1, ScriptFileId = 2, IsManual = true, OffsetMs = -150
+        });
+
+        _avalonia.RunOnUiThread(() =>
+        {
+            var coordinator = Substitute.For<IPlaybackCoordinator>();
+            var queue = Substitute.For<IQueueService>();
+            queue.Items.Returns(new System.Collections.ObjectModel.ObservableCollection<QueueItem>());
+            queue.CurrentItem.Returns(MakeQueueItem());
+            var mpv = Substitute.For<IVideoPlayer>();
+            mpv.GetTracks().Returns(new List<HandyPlaylistPlayer.Media.Mpv.MpvTrack>());
+            var dispatcher = CreateDispatcher(Settings("-25"));
+            var overrides = new OverrideControlsViewModel(coordinator, dispatcher, Microsoft.Extensions.Logging.Abstractions.NullLogger<OverrideControlsViewModel>.Instance);
+            var queuePanel = new QueuePanelViewModel(queue, dispatcher);
+            var player = new PlayerViewModel(dispatcher, coordinator, queue, CreateHandy(), mpv, overrides, queuePanel,
+                Substitute.For<IMediaFileRepository>(), Substitute.For<IPlaybackHistoryRepository>(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<PlayerViewModel>.Instance, pairingRepo);
+
+            // C09: initial volume pushed to adapter
+            mpv.Received(1).Volume = player.Volume;
+
+            player.ApplyDefaultSettingsOnConnect().GetAwaiter().GetResult();
+            Assert.Equal(-150, player.OverrideControls.OffsetMs);
+        });
+    }
+
+    [Fact]
+    public async Task StoppedState_DoesNotSendDevicePositionCommand()
+    {
+        var requests = new List<string>();
+        var handy = new HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new HandyPlaylistPlayer.Devices.HandyApi.ServerTimeSyncService(Microsoft.Extensions.Logging.Abstractions.NullLogger<HandyPlaylistPlayer.Devices.HandyApi.ServerTimeSyncService>.Instance),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient>.Instance,
+            () => new RecordingHandler(requests));
+        handy.SetConnectionKey("test-key");
+        Assert.True(await handy.ConnectAsync(TestContext.Current.CancellationToken));
+        requests.Clear();
+
+        var coordinator = Substitute.For<IPlaybackCoordinator>();
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = Substitute.For<IQueueService>();
+            queue.Items.Returns(new System.Collections.ObjectModel.ObservableCollection<QueueItem>());
+            var mpv = Substitute.For<IVideoPlayer>();
+            mpv.GetTracks().Returns(new List<HandyPlaylistPlayer.Media.Mpv.MpvTrack>());
+            var dispatcher = CreateDispatcher(Settings());
+            var overrides = new OverrideControlsViewModel(coordinator, dispatcher, Microsoft.Extensions.Logging.Abstractions.NullLogger<OverrideControlsViewModel>.Instance);
+            var queuePanel = new QueuePanelViewModel(queue, dispatcher);
+            _ = new PlayerViewModel(dispatcher, coordinator, queue, handy, mpv, overrides, queuePanel,
+                Substitute.For<IMediaFileRepository>(), Substitute.For<IPlaybackHistoryRepository>(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<PlayerViewModel>.Instance);
+
+            coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(coordinator, PlaybackState.Stopped);
+            Dispatcher.UIThread.RunJobs();
+        });
+
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(requests, r => r.EndsWith("/hdsp/xpt", StringComparison.Ordinal));
+    }
+
+    private sealed class RecordingHandler(List<string> paths) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            lock (paths) paths.Add(path);
+            var body = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
+                : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? """{"serverTime":1700000000000}"""
+                : """{"result":0}""";
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
     }
 }

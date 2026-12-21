@@ -52,6 +52,7 @@ public class LibraryWatcher : IDisposable
                 };
 
                 watcher.Created += OnFileChanged;
+                watcher.Changed += OnFileChanged;
                 watcher.Deleted += OnFileChanged;
                 watcher.Renamed += OnFileRenamed;
                 watcher.Error += OnWatcherError;

@@ -662,7 +662,7 @@
                         <StackPanel Spacing="4">
                             <Button Content="Clear Database Cache"
                                     Command="{Binding ClearDatabaseCacheCommand}" />
-                            <TextBlock Text="Removes indexed media files, pairings, and script hosting cache. Settings, library folders, playlists, and presets are preserved. Re-scan library after clearing."
+                            <TextBlock Text="Removes indexed media files, pairings, script hosting cache, static playlist entries, and playback history. Settings, library folders, playlist definitions, and presets are preserved. Re-scan library after clearing."
                                        FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>

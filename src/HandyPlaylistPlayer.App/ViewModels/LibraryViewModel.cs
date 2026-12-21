@@ -187,11 +187,27 @@ public partial class LibraryViewModel : ObservableObject
             }
 
             // Clean up thumbnail files for items no longer in the library
-            var activeIds = Items
-                .Where(i => !i.MediaItem.IsScript)
-                .Select(i => i.MediaItem.Id)
+            // Use the unfiltered query result so an active search filter never purges valid thumbnails.
+            var activeIds = videos
+                .Where(v => !v.IsScript)
+                .Select(v => v.Id)
                 .ToHashSet();
             _ = Task.Run(() => _thumbnailService.DeleteOrphanedThumbnails(activeIds));
+
+            // Refresh missing-file count in the background so the "Fix Missing" button reflects disk state
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var missing = await _dispatcher.QueryAsync(new GetMissingFilesQuery());
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                        MissingCount = missing.Count);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Failed to compute missing file count");
+                }
+            });
 
             // Always generate .jpg files in the background so they are ready
             // before the user opens grid view (startup, scan, add folder)

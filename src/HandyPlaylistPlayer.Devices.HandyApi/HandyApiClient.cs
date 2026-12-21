@@ -22,7 +22,9 @@ public class HandyApiClient : IDeviceBackend
     private HandyProtocol _protocol = HandyProtocol.HDSP;
     private double _playbackRate = 1.0;
     private volatile int _consecutiveFailures;
-    private volatile bool _isReconnecting;
+    private int _isReconnecting;
+    private CancellationTokenSource? _reconnectCts;
+    private readonly SemaphoreSlim _hsspModeLock = new(1, 1);
     private string? _lastHsspUrl;
     private string? _lastHsspSha256;
     private const int ReconnectThreshold = 3;
@@ -132,6 +134,7 @@ public class HandyApiClient : IDeviceBackend
         if (_httpClient == null || string.IsNullOrEmpty(_connectionKey))
             throw new InvalidOperationException("Connection key not set");
 
+        CancelReconnect();
         SetConnectionState(DeviceConnectionState.Connecting);
 
         try
@@ -149,6 +152,23 @@ public class HandyApiClient : IDeviceBackend
             var infoTask = FetchDeviceInfoAsync(ct);
             var syncTask = _timeSync.SyncAsync(_httpClient, rounds: 15, ct: ct);
             await Task.WhenAll(infoTask, syncTask);
+
+            if (!_timeSync.IsSynced)
+            {
+                _logger.LogWarning("Initial server time sync failed — retrying once");
+                await _timeSync.SyncAsync(_httpClient, rounds: 15, ct: ct);
+            }
+
+            if (!_timeSync.IsSynced)
+            {
+                if (_protocol == HandyProtocol.HSSP)
+                {
+                    _logger.LogError("Connect aborted: server time sync failed in HSSP mode");
+                    SetConnectionState(DeviceConnectionState.Error);
+                    return false;
+                }
+                _logger.LogWarning("Connected in HDSP mode without server time sync");
+            }
 
             // Set device mode and slide range in parallel
             var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
@@ -180,6 +200,9 @@ public class HandyApiClient : IDeviceBackend
 
     public async Task DisconnectAsync()
     {
+        CancelReconnect();
+        _consecutiveFailures = 0;
+
         try
         {
             if (ConnectionState == DeviceConnectionState.Connected)
@@ -223,15 +246,23 @@ public class HandyApiClient : IDeviceBackend
             _lastHsspSha256 = sha256;
             _logger.LogInformation("HSSP: script uploaded to hosting: url={Url}, sha256={Sha256}", url, sha256);
 
-            // Set mode to HSSP
-            await RetryAsync(async () =>
-                await _httpClient.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HSSP }, HandyApiJson.Options, ct), ct);
-            _logger.LogInformation("HSSP: device mode set to {Mode}", HandyDeviceModes.HSSP);
+            // Set mode to HSSP and run setup under the mode lock so it cannot interleave with SendPositionAsync
+            await _hsspModeLock.WaitAsync(ct);
+            try
+            {
+                await RetryAsync(async () =>
+                    await _httpClient.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HSSP }, HandyApiJson.Options, ct), ct);
+                _logger.LogInformation("HSSP: device mode set to {Mode}", HandyDeviceModes.HSSP);
 
-            // Setup HSSP
-            await RetryAsync(async () =>
-                await _httpClient.PutAsJsonAsync("hssp/setup",
-                    new HandyHsspSetupRequest { Url = url, Sha256 = sha256 }, HandyApiJson.Options, ct), ct);
+                // Setup HSSP
+                await RetryAsync(async () =>
+                    await _httpClient.PutAsJsonAsync("hssp/setup",
+                        new HandyHsspSetupRequest { Url = url, Sha256 = sha256 }, HandyApiJson.Options, ct), ct);
+            }
+            finally
+            {
+                _hsspModeLock.Release();
+            }
 
             _logger.LogInformation("HSSP script setup complete: url={Url}", url);
         }
@@ -290,19 +321,27 @@ public class HandyApiClient : IDeviceBackend
             return;
         }
 
-        // HSSP: server time must be recomputed on each retry attempt to avoid stale timestamps
-        var serverTime = _timeSync.GetEstimatedServerTime();
-        _logger.LogInformation("HSSP play: serverTime={ServerTime}, startTime={StartTime}ms", serverTime, startTimeMs);
+        // HSSP: wait for any in-flight mode-switch restore, then send play with fresh server time.
+        await _hsspModeLock.WaitAsync(ct);
+        try
+        {
+            var serverTime = _timeSync.GetEstimatedServerTime();
+            _logger.LogInformation("HSSP play: serverTime={ServerTime}, startTime={StartTime}ms", serverTime, startTimeMs);
 
-        await RetryAsync(async () =>
-            await _httpClient.PutAsJsonAsync("hssp/play",
-                new HandyHsspPlayRequest
-                {
-                    EstimatedServerTime = _timeSync.GetEstimatedServerTime(),
-                    StartTime = startTimeMs,
-                    Loop = false,
-                    PlaybackRate = _playbackRate
-                }, HandyApiJson.Options, ct), ct);
+            await RetryAsync(async () =>
+                await _httpClient.PutAsJsonAsync("hssp/play",
+                    new HandyHsspPlayRequest
+                    {
+                        EstimatedServerTime = _timeSync.GetEstimatedServerTime(),
+                        StartTime = startTimeMs,
+                        Loop = false,
+                        PlaybackRate = _playbackRate
+                    }, HandyApiJson.Options, ct), ct);
+        }
+        finally
+        {
+            _hsspModeLock.Release();
+        }
 
         _hsspPlaying = true;
         Interlocked.Exchange(ref _hsspLastKnownTimeMs, startTimeMs);
@@ -419,6 +458,12 @@ public class HandyApiClient : IDeviceBackend
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogError(ex, "HSSP hard resync FAILED at {Time}ms", mediaTimeMs);
+                // Restore _hsspPlaying and backdate the last update timestamp so the next position
+                // update sees > HsspMaxDriftMs drift and retries instead of stalling permanently.
+                _hsspPlaying = true;
+                var retryTicks = System.Diagnostics.Stopwatch.GetTimestamp()
+                    - (System.Diagnostics.Stopwatch.Frequency * 5);
+                Interlocked.Exchange(ref _hsspLastUpdateTicks, retryTicks);
             }
             Interlocked.Exchange(ref _hsspLastResyncTicks, System.Diagnostics.Stopwatch.GetTimestamp());
         }
@@ -468,21 +513,22 @@ public class HandyApiClient : IDeviceBackend
             return Task.CompletedTask;
         }
 
-        // HSSP mode: switch to HDSP temporarily to send position, then switch back
-        FireAndForgetSendWithModeSwitch(position, durationMs, ct);
-        return Task.CompletedTask;
+        // HSSP mode: switch to HDSP temporarily to send position, then switch back (serialized)
+        return SendWithModeSwitchAsync(position, durationMs, ct);
     }
 
     /// <summary>
     /// Sends a direct position in HSSP mode by temporarily switching to HDSP mode 2,
     /// then switches back to HSSP so subsequent play commands work.
-    /// Used for "go to bottom" on pause.
+    /// Serialized with <see cref="_hsspModeLock"/> so overlapping sends and StartPlaybackAsync cannot race.
     /// </summary>
-    private async void FireAndForgetSendWithModeSwitch(int position, int durationMs, CancellationToken ct)
+    private async Task SendWithModeSwitchAsync(int position, int durationMs, CancellationToken ct)
     {
+        await _hsspModeLock.WaitAsync(ct);
         try
         {
-            if (_httpClient == null) return;
+            var client = _httpClient;
+            if (client == null || _protocol != HandyProtocol.HSSP) return;
             var pos = Math.Clamp(position / 100.0, 0.0, 1.0);
             var duration = (int)Math.Floor(durationMs + 0.75);
 
@@ -490,12 +536,12 @@ public class HandyApiClient : IDeviceBackend
                 position, durationMs);
 
             // Switch to HDSP mode and send position
-            using (await _httpClient.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HDSP }, HandyApiJson.Options, ct)) { }
+            using (await client.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HDSP }, HandyApiJson.Options, ct)) { }
 
             var json = string.Create(CultureInfo.InvariantCulture,
                 $"{{ \"immediateResponse\": true, \"stopOnTarget\": true, \"duration\": {duration}, \"position\": {pos:F4} }}");
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var response = await _httpClient.PutAsync("hdsp/xpt", content, ct);
+            using var response = await client.PutAsync("hdsp/xpt", content, ct);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -514,21 +560,27 @@ public class HandyApiClient : IDeviceBackend
             // Switch back to HSSP mode so the next StartPlaybackAsync (hssp/play) works.
             // Use CancellationToken.None — the caller's CT may already be cancelled (pause lifecycle)
             // and this restore MUST complete, otherwise the device stays in HDSP and play commands fail.
-            if (_httpClient == null) return;
-            using (await _httpClient.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HSSP }, HandyApiJson.Options, CancellationToken.None)) { }
+            client = _httpClient;
+            if (client == null) return;
+            using (await client.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HSSP }, HandyApiJson.Options, CancellationToken.None)) { }
             _logger.LogInformation("HSSP SendPosition: restored HSSP mode");
 
             // Re-send hssp/setup with cached script — mode switch may clear the association
             if (_lastHsspUrl != null && _lastHsspSha256 != null)
             {
-                using (await _httpClient.PutAsJsonAsync("hssp/setup",
+                using (await client.PutAsJsonAsync("hssp/setup",
                     new HandyHsspSetupRequest { Url = _lastHsspUrl, Sha256 = _lastHsspSha256 }, HandyApiJson.Options, CancellationToken.None)) { }
                 _logger.LogInformation("HSSP SendPosition: re-sent hssp/setup after mode restore");
             }
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "HSSP SendPosition failed");
+        }
+        finally
+        {
+            _hsspModeLock.Release();
         }
     }
 
@@ -651,59 +703,108 @@ public class HandyApiClient : IDeviceBackend
     /// Auto-reconnect with exponential backoff when consecutive send failures exceed threshold.
     /// Video continues playing — device just stops moving until reconnection succeeds.
     /// </summary>
-    private async void TryAutoReconnect()
+    private void TryAutoReconnect()
     {
-        if (_isReconnecting || ConnectionState != DeviceConnectionState.Connected) return;
-        _isReconnecting = true;
-        SetConnectionState(DeviceConnectionState.Connecting);
-        _logger.LogWarning("Auto-reconnect triggered after {Failures} consecutive failures", _consecutiveFailures);
+        if (ConnectionState != DeviceConnectionState.Connected) return;
+        if (Interlocked.CompareExchange(ref _isReconnecting, 1, 0) != 0) return;
 
-        for (int attempt = 1; attempt <= MaxReconnectAttempts; attempt++)
+        var cts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _reconnectCts, cts);
+        if (oldCts != null)
         {
-            try
-            {
-                var delayMs = (int)(1000 * Math.Pow(2, attempt - 1)); // 1s, 2s, 4s, 8s, 16s
-                await Task.Delay(Math.Min(delayMs, 8000));
-
-                if (_httpClient == null || string.IsNullOrEmpty(_connectionKey)) break;
-
-                var result = await _httpClient.GetFromJsonAsync<HandyConnectedResponse>("connected", HandyApiJson.Options);
-                if (result?.Connected == true)
-                {
-                    // Re-sync time (fewer rounds for reconnect) and restore mode + slide in parallel
-                    await _timeSync.SyncAsync(_httpClient, rounds: 10);
-                    var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
-                    var modeTask2 = Task.Run(async () =>
-                    {
-                        using var r = await _httpClient.PutAsJsonAsync("mode", new HandyModeRequest { Mode = mode }, HandyApiJson.Options);
-                    });
-                    var slideTask2 = SetSlideRangeAsync(0, 100);
-                    await Task.WhenAll(modeTask2, slideTask2);
-                    if (_protocol == HandyProtocol.HDSP) ResetHdspTrace();
-
-                    _consecutiveFailures = 0;
-                    SetConnectionState(DeviceConnectionState.Connected);
-                    _logger.LogInformation("Auto-reconnect successful on attempt {Attempt}", attempt);
-                    _isReconnecting = false;
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Auto-reconnect attempt {Attempt}/{Max} failed", attempt, MaxReconnectAttempts);
-            }
+            try { oldCts.Cancel(); } catch { }
+            oldCts.Dispose();
         }
 
-        _logger.LogError("Auto-reconnect failed after {Max} attempts", MaxReconnectAttempts);
-        SetConnectionState(DeviceConnectionState.Error);
-        _isReconnecting = false;
+        _ = AutoReconnectLoopAsync(cts);
+    }
+
+    private async Task AutoReconnectLoopAsync(CancellationTokenSource cts)
+    {
+        var ct = cts.Token;
+        try
+        {
+            SetConnectionState(DeviceConnectionState.Connecting);
+            _logger.LogWarning("Auto-reconnect triggered after {Failures} consecutive failures", _consecutiveFailures);
+
+            for (int attempt = 1; attempt <= MaxReconnectAttempts; attempt++)
+            {
+                if (ct.IsCancellationRequested || ConnectionState == DeviceConnectionState.Disconnected)
+                    return;
+
+                try
+                {
+                    var delayMs = (int)(1000 * Math.Pow(2, attempt - 1)); // 1s, 2s, 4s, 8s, 16s
+                    await Task.Delay(Math.Min(delayMs, 8000), ct);
+
+                    if (ct.IsCancellationRequested || ConnectionState == DeviceConnectionState.Disconnected)
+                        return;
+
+                    var client = _httpClient;
+                    if (client == null || string.IsNullOrEmpty(_connectionKey)) return;
+
+                    var result = await client.GetFromJsonAsync<HandyConnectedResponse>("connected", HandyApiJson.Options, ct);
+                    if (result?.Connected == true)
+                    {
+                        // Re-sync time (fewer rounds for reconnect) and restore mode + slide in parallel
+                        await _timeSync.SyncAsync(client, rounds: 10, ct: ct);
+                        var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
+                        var modeTask2 = client.PutAsJsonAsync("mode", new HandyModeRequest { Mode = mode }, HandyApiJson.Options, ct);
+                        var slideTask2 = SetSlideRangeAsync(0, 100, ct);
+                        await Task.WhenAll(modeTask2, slideTask2);
+                        (await modeTask2).Dispose();
+                        if (_protocol == HandyProtocol.HDSP) ResetHdspTrace();
+
+                        if (ct.IsCancellationRequested || ConnectionState == DeviceConnectionState.Disconnected)
+                            return;
+
+                        _consecutiveFailures = 0;
+                        SetConnectionState(DeviceConnectionState.Connected);
+                        _logger.LogInformation("Auto-reconnect successful on attempt {Attempt}", attempt);
+                        return;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Auto-reconnect attempt {Attempt}/{Max} failed", attempt, MaxReconnectAttempts);
+                }
+            }
+
+            if (!ct.IsCancellationRequested && ConnectionState != DeviceConnectionState.Disconnected)
+            {
+                _logger.LogError("Auto-reconnect failed after {Max} attempts", MaxReconnectAttempts);
+                SetConnectionState(DeviceConnectionState.Error);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _reconnectCts, null, cts), cts))
+                cts.Dispose();
+            Interlocked.Exchange(ref _isReconnecting, 0);
+        }
+    }
+
+    private void CancelReconnect()
+    {
+        var cts = Interlocked.Exchange(ref _reconnectCts, null);
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch { }
+            cts.Dispose();
+        }
     }
 
     public void Dispose()
     {
+        CancelReconnect();
         try { _hdspTraceWriter?.Dispose(); } catch { }
         _hdspTraceWriter = null;
         _httpClient?.Dispose();
+        _httpClient = null;
     }
 
     private void SetConnectionState(DeviceConnectionState state)

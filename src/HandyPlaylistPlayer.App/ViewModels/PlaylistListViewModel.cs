@@ -400,8 +400,15 @@ public partial class PlaylistListViewModel : ObservableObject
             var allMedia = await _dispatcher.QueryAsync(new GetLibraryItemsQuery());
             var matched = allMedia
                 .Where(m => !m.IsScript && filePaths.Any(p =>
-                    string.Equals(p, m.FullPath, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Path.GetFileName(p), m.Filename, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (string.Equals(p, m.FullPath, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                    if (!string.Equals(Path.GetFileNameWithoutExtension(p), m.Filename, StringComparison.OrdinalIgnoreCase))
+                        return false;
+                    var ext = Path.GetExtension(p);
+                    return string.IsNullOrEmpty(ext) ||
+                           string.Equals(ext.TrimStart('.'), m.Extension.TrimStart('.'), StringComparison.OrdinalIgnoreCase);
+                }))
                 .ToList();
             if (matched.Count == 0)
             {

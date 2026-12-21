@@ -1230,6 +1230,12 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ClearDatabaseCache()
     {
+        var message = "Clear database cache?\n\n" +
+                      "This removes indexed media files, pairings, script hosting cache, static playlist entries, and playback history.\n\n" +
+                      "Settings, library folders, playlist definitions, and presets are preserved. Files on disk are not deleted.";
+        if (ConfirmAction != null && !await ConfirmAction(message))
+            return;
+
         try
         {
             await Task.Run(() =>
@@ -1237,9 +1243,10 @@ public partial class SettingsViewModel : ObservableObject
                 using var conn = new SqliteConnection($"Data Source={_dbConfig.DatabasePath}");
                 conn.Open();
                 using var cmd = conn.CreateCommand();
-                // Clear library index, pairings, and script hosting cache.
-                // Preserves: app_settings, library_roots, presets, playlists, playlist_items.
-                cmd.CommandText = "DELETE FROM pairings; DELETE FROM media_files; DELETE FROM script_cache;";
+                // Enable foreign keys so ON DELETE CASCADE cleanly clears dependent rows instead of leaving orphans.
+                // Clears: pairings, media_files (cascades to playlist_items and playback_history), and script_cache.
+                // Preserves: app_settings, library_roots, presets, and playlist definitions.
+                cmd.CommandText = "PRAGMA foreign_keys = ON; DELETE FROM pairings; DELETE FROM media_files; DELETE FROM script_cache;";
                 cmd.ExecuteNonQuery();
             });
 

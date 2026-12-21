@@ -231,11 +231,21 @@ public partial class PlaylistListView : UserControl
         HideDragVisuals();
         if (!e.DataTransfer.Contains(DragFormat)) return;
         if (DataContext is not PlaylistListViewModel vm) return;
-        if (!int.TryParse(e.DataTransfer.TryGetValue(DragFormat), out var oldIndex)) return;
-        if (_dropInsertIndex < 0) return;
-
-        vm.MoveItem(oldIndex, _dropInsertIndex);
+        if (!int.TryParse(e.DataTransfer.TryGetValue(DragFormat), out var oldFilteredIndex)) return;
+        var newFilteredIndex = _dropInsertIndex;
         _dropInsertIndex = -1;
+
+        if (oldFilteredIndex < 0 || oldFilteredIndex >= vm.FilteredPlaylistItems.Count) return;
+        if (newFilteredIndex < 0 || newFilteredIndex >= vm.FilteredPlaylistItems.Count) return;
+
+        // Map filtered list indices back to the backing unfiltered SelectedPlaylistItems list
+        var srcItem = vm.FilteredPlaylistItems[oldFilteredIndex];
+        var tgtItem = vm.FilteredPlaylistItems[newFilteredIndex];
+        var oldIndex = vm.SelectedPlaylistItems.IndexOf(srcItem);
+        var newIndex = vm.SelectedPlaylistItems.IndexOf(tgtItem);
+        if (oldIndex < 0 || newIndex < 0) return;
+
+        vm.MoveItem(oldIndex, newIndex);
     }
 
     private void HideDragVisuals()

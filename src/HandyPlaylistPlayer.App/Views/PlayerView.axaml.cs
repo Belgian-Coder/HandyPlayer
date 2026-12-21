@@ -116,6 +116,10 @@ public partial class PlayerView : UserControl
             case nameof(PlayerViewModel.IsQueueVisible):
                 UpdateQueueColumnVisibility(vm.IsQueueVisible);
                 break;
+
+            case nameof(PlayerViewModel.AutoHideSeconds):
+                UpdateAutoHideTimeout(vm.AutoHideSeconds);
+                break;
         }
     }
 

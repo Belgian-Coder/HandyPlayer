@@ -45,7 +45,10 @@ public class PlaybackHistoryRepository(DatabaseConfig config) : IPlaybackHistory
                 Id = reader.GetInt32(0),
                 MediaFileId = reader.GetInt32(1),
                 Filename = reader.GetString(2),
-                StartedAt = DateTime.Parse(reader.GetString(3), CultureInfo.InvariantCulture),
+                StartedAt = DateTime.Parse(
+                    reader.GetString(3),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal).ToLocalTime(),
                 DurationMs = reader.GetInt64(4)
             });
         }

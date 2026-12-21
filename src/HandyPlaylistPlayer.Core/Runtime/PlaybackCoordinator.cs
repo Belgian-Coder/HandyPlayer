@@ -14,6 +14,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private IMediaPlayer? _mediaPlayer;
     private IDeviceBackend? _deviceBackend;
     private FunscriptDocument? _currentScript;
+    private volatile bool _isPatternMode;
+    private PatternClockMediaPlayer? _patternClock;
     private readonly ScriptTransformPipeline _pipeline = new();
     private StreamingTickEngine? _tickEngine;
 
@@ -22,8 +24,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private FunscriptDocument? _preparedScript;
 
     public PlaybackState State { get; private set; } = PlaybackState.Stopped;
-    public long CurrentPositionMs => _mediaPlayer?.PositionMs ?? 0;
-    public long DurationMs => _mediaPlayer?.DurationMs ?? 0;
+    public long CurrentPositionMs => _isPatternMode ? (_patternClock?.PositionMs ?? 0) : (_mediaPlayer?.PositionMs ?? 0);
+    public long DurationMs => _isPatternMode ? (_patternClock?.DurationMs ?? 0) : (_mediaPlayer?.DurationMs ?? 0);
     public DeviceConnectionState DeviceState => _deviceBackend?.ConnectionState ?? DeviceConnectionState.Disconnected;
     public bool IsStreamingMode => _deviceBackend?.IsStreamingMode ?? false;
     public FunscriptDocument? CurrentScript => _currentScript;
@@ -91,6 +93,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         try
         {
             await StopAsync();
+            _isPatternMode = false;
+            _patternClock?.Dispose();
+            _patternClock = null;
             _pipeline.Reset();
 
             await _mediaPlayer.LoadAsync(videoPath);
@@ -200,7 +205,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await StopAsync();
             _pipeline.Reset();
             _currentScript = pattern;
-            _logger.LogInformation("Loaded pattern with {Count} actions", _currentScript.Actions.Count);
+            _isPatternMode = true;
+            _patternClock?.Dispose();
+            _patternClock = new PatternClockMediaPlayer(pattern.DurationMs);
+            _logger.LogInformation("Loaded pattern with {Count} actions (duration={Duration}ms)",
+                _currentScript.Actions.Count, pattern.DurationMs);
 
             if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
             {
@@ -229,8 +238,15 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         if (_mediaPlayer == null && !IsPatternOnlyMode()) return;
 
-        if (_mediaPlayer != null)
+        if (_isPatternMode)
+        {
+            _patternClock ??= new PatternClockMediaPlayer(_currentScript?.DurationMs ?? 0);
+            await _patternClock.PlayAsync();
+        }
+        else if (_mediaPlayer != null)
+        {
             await _mediaPlayer.PlayAsync();
+        }
 
         if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected && _currentScript != null)
         {
@@ -243,7 +259,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 }
                 else
                 {
-                    var pos = Math.Max(0, (_mediaPlayer?.PositionMs ?? 0) + TransformSettings.OffsetMs);
+                    var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
                     _logger.LogInformation("Calling StartPlaybackAsync (HSSP mode) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
                     await _deviceBackend.StartPlaybackAsync(pos);
                 }
@@ -266,8 +282,15 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         _logger.LogInformation("PauseAsync called: isStreaming={IsStream}", IsStreamingMode);
 
-        if (_mediaPlayer != null)
+        if (_isPatternMode)
+        {
+            if (_patternClock != null)
+                await _patternClock.PauseAsync();
+        }
+        else if (_mediaPlayer != null)
+        {
             await _mediaPlayer.PauseAsync();
+        }
 
         await StopStreamingEngineAsync();
 
@@ -291,7 +314,15 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogInformation("StopAsync called: isStreaming={IsStream}", IsStreamingMode);
 
         // Pause + seek to 0 instead of stop — keeps the first frame visible instead of going to black
-        if (_mediaPlayer != null)
+        if (_isPatternMode)
+        {
+            if (_patternClock != null)
+            {
+                await _patternClock.PauseAsync();
+                await _patternClock.SeekAsync(0);
+            }
+        }
+        else if (_mediaPlayer != null)
         {
             await _mediaPlayer.PauseAsync();
             await _mediaPlayer.SeekAsync(0);
@@ -347,6 +378,18 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
+        if (_patternClock != null)
+        {
+            try
+            {
+                await _patternClock.StopAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to stop pattern clock during emergency stop");
+            }
+        }
+
         if (_mediaPlayer != null)
         {
             try
@@ -371,8 +414,15 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _isSeeking = true;
         try
         {
-            if (_mediaPlayer != null)
+            if (_isPatternMode)
+            {
+                if (_patternClock != null)
+                    await _patternClock.SeekAsync(positionMs);
+            }
+            else if (_mediaPlayer != null)
+            {
                 await _mediaPlayer.SeekAsync(positionMs);
+            }
 
             // Only sync device seek when playback is active — seeking while paused/stopped
             // should only update the video frame, not start the device
@@ -413,7 +463,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 _logger.LogInformation("Script auto-setup on device connect");
 
                 // If playback is already active, start device playback at current position
-                if (State == PlaybackState.Playing && _mediaPlayer != null)
+                if (State == PlaybackState.Playing && (_mediaPlayer != null || IsPatternOnlyMode()))
                 {
                     if (IsStreamingMode)
                     {
@@ -422,11 +472,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                     }
                     else
                     {
-                        var pos = Math.Max(0, _mediaPlayer.PositionMs + TransformSettings.OffsetMs);
+                        var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
                         _logger.LogInformation("Starting playback after connect (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
                         await _deviceBackend.StartPlaybackAsync(pos, ct);
                     }
-                    _logger.LogInformation("Device playback started at {Position}ms after connect", _mediaPlayer.PositionMs);
+                    _logger.LogInformation("Device playback started at {Position}ms after connect", CurrentPositionMs);
                 }
             }
             catch (Exception ex)
@@ -454,10 +504,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 _tickEngine = null;
             }
 
-            if (_mediaPlayer == null || _deviceBackend == null || _currentScript == null) return;
+            var clockSource = _isPatternMode ? _patternClock : _mediaPlayer;
+            if (clockSource == null || _deviceBackend == null || _currentScript == null) return;
 
             _tickEngine = new StreamingTickEngine(
-                _mediaPlayer, _deviceBackend, _currentScript, _pipeline, _logger, tickRateMs: 10);
+                clockSource, _deviceBackend, _currentScript, _pipeline, _logger, tickRateMs: 10);
             _tickEngine.UpdateOffset(TransformSettings.OffsetMs);
             _ = _tickEngine.StartAsync();
             _logger.LogInformation("Started streaming tick engine");
@@ -480,7 +531,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
     }
 
-    private bool IsPatternOnlyMode() => _currentScript != null && _mediaPlayer == null;
+    private bool IsPatternOnlyMode() => _currentScript != null && (_isPatternMode || _mediaPlayer == null);
 
     private void SetState(PlaybackState state)
     {
@@ -491,7 +542,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private void OnMediaStateChanged(object? sender, PlaybackStateChangedEventArgs e)
     {
         // Ignore transient state changes during seeks (e.g. stopped-state seek does Play→Time→Pause)
-        if (_isSeeking) return;
+        // or while pattern-only playback owns the coordinator state
+        if (_isSeeking || _isPatternMode) return;
 
         if (e.State == PlaybackState.Buffering)
             SetState(PlaybackState.Buffering);
@@ -501,6 +553,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private void OnMediaPositionChanged(object? sender, PositionChangedEventArgs e)
     {
+        if (_isPatternMode) return;
+
         PositionChanged?.Invoke(this, e.PositionMs);
 
         // HSSP: forward position for periodic resync / drift detection
@@ -514,6 +568,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private async void OnMediaEnded(object? sender, EventArgs e)
     {
+        if (_isPatternMode) return;
+
         await StopStreamingEngineAsync();
 
         if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
@@ -563,6 +619,97 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
+        _patternClock?.Dispose();
         _loadLock.Dispose();
+    }
+
+    /// <summary>
+    /// Standalone stopwatch-backed <see cref="IMediaPlayer"/> clock used during Pattern Mode
+    /// so HDSP/HSSP streaming advances independently without touching or resuming the loaded video.
+    /// </summary>
+    private sealed class PatternClockMediaPlayer(long durationMs) : IMediaPlayer
+    {
+        private readonly Lock _clockLock = new();
+        private readonly System.Diagnostics.Stopwatch _stopwatch = new();
+        private long _basePositionMs;
+        private PlaybackState _state = PlaybackState.Stopped;
+
+        public long DurationMs => durationMs;
+        public double Volume { get; set; }
+
+        public long PositionMs
+        {
+            get
+            {
+                lock (_clockLock)
+                    return _basePositionMs + _stopwatch.ElapsedMilliseconds;
+            }
+        }
+
+        public PlaybackState State
+        {
+            get
+            {
+                lock (_clockLock)
+                    return _state;
+            }
+        }
+
+        public event EventHandler<PlaybackStateChangedEventArgs>? StateChanged { add { } remove { } }
+        public event EventHandler<PositionChangedEventArgs>? PositionChanged { add { } remove { } }
+        public event EventHandler? MediaEnded { add { } remove { } }
+
+        public Task LoadAsync(string filePath) => Task.CompletedTask;
+
+        public Task PlayAsync()
+        {
+            lock (_clockLock)
+            {
+                _state = PlaybackState.Playing;
+                _stopwatch.Start();
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task PauseAsync()
+        {
+            lock (_clockLock)
+            {
+                _basePositionMs += _stopwatch.ElapsedMilliseconds;
+                _stopwatch.Reset();
+                _state = PlaybackState.Paused;
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync()
+        {
+            lock (_clockLock)
+            {
+                _basePositionMs = 0;
+                _stopwatch.Reset();
+                _state = PlaybackState.Stopped;
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task SeekAsync(long positionMs)
+        {
+            lock (_clockLock)
+            {
+                _basePositionMs = Math.Max(0, positionMs);
+                if (_state == PlaybackState.Playing)
+                    _stopwatch.Restart();
+                else
+                    _stopwatch.Reset();
+            }
+            return Task.CompletedTask;
+        }
+
+        public void Dispose()
+        {
+            lock (_clockLock)
+                _stopwatch.Stop();
+        }
     }
 }
