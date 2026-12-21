@@ -55,6 +55,30 @@ def short_error(text: str) -> str:
     return (text.strip().splitlines() or ["no output"])[-1][:300]
 
 
+def run_client(command: list[str], root: Path, name: str) -> tuple[str, str]:
+    """Run the request client; print its waiting notices live and return (stdout, stderr)."""
+    proc = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            errors="replace")  # an undecodable byte must not stop a reader and block the child
+    lines = []
+
+    def drain_stderr() -> None:
+        for line in proc.stderr:
+            lines.append(line)
+            if line.startswith('{"waitingForLoad"'):
+                print(f"{name:24} WAITING every allowed machine is overloaded; waiting for one to calm down (Ctrl+C cancels, nothing started yet)", flush=True)
+            if line.startswith('{"queued"'):
+                print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
+
+    # Both pipes must be read at once: reading stderr to its end first deadlocks when
+    # the result JSON is larger than the stdout pipe buffer (about 4 KB on Windows).
+    drain = threading.Thread(target=drain_stderr, daemon=True)
+    drain.start()
+    stdout = proc.stdout.read()
+    drain.join()
+    proc.wait()
+    return stdout, "".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("mode", choices=("where", "validate", "package", "runs", "cancel"))
@@ -107,33 +131,14 @@ def main(argv: list[str] | None = None) -> int:
             params.append(f"version={args.version}")
         for p in params:
             command += ["--parameter", p]
-        proc = subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        stderr_lines = []
-
-        def drain_stderr():
-            for line in proc.stderr:
-                stderr_lines.append(line)
-                if line.startswith('{"waitingForLoad"'):
-                    print(f"{name:24} WAITING every allowed machine is overloaded; waiting for one to calm down (Ctrl+C cancels, nothing started yet)", flush=True)
-                if line.startswith('{"queued"'):
-                    print(f"{name:24} QUEUED all allowed machines busy; waiting (Ctrl+C cancels, nothing started yet)", flush=True)
-
-        # Drain stderr on a background thread while the main thread reads stdout:
-        # reading stderr to EOF first deadlocks once the stdout JSON fills the OS
-        # pipe buffer (~4 KB on Windows).
-        stderr_thread = threading.Thread(target=drain_stderr, daemon=True)
-        stderr_thread.start()
-        stdout = proc.stdout.read()
-        stderr_thread.join()
-        proc.wait()
-        proc.stderr_text = "".join(stderr_lines)
+        stdout, stderr = run_client(command, root, name)
         try:
             result = json.loads(stdout)
         except ValueError:
             result = None
         if not isinstance(result, dict):
             failures += 1
-            print(f"{name:24} FAIL  {short_error(proc.stderr_text or stdout)}")
+            print(f"{name:24} FAIL  {short_error(stderr or stdout)}")
             continue
         state.mkdir(parents=True, exist_ok=True)
         (state / f"last-{name}-{args.mode}.json").write_text(json.dumps(result, indent=2, sort_keys=True), encoding="utf-8")
