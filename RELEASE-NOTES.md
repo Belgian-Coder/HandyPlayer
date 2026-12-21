@@ -1,26 +1,49 @@
-# HandyPlayer 1.1.4
+# HandyPlayer 1.1.5
 
-This patch refreshes the UI and logging dependencies:
+This patch fixes bugs in playback, device control, the library and settings.
+It has no new dependencies.
 
-- Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter,
-  Avalonia.Headless and Avalonia.Skia 12.2.0 -> 12.2.1.
-- Serilog.Sinks.File 7.0.0 -> 8.0.0.
-- The app and macOS bundle version metadata are synchronized at 1.1.4.
+## Playback and device
 
-Avalonia 12.2.1 includes text and glyph allocation improvements. Serilog.Sinks.File
-8.0.0 improves fatal-event flushing and avoids a periodic-flush disposal race.
-No before/after application performance benchmark was run for this patch.
+- The sync offset you save for a video and script pair is now used when that pair
+  plays. Before, it was saved but not applied. A library rescan keeps it.
+- An offset you set yourself is no longer overwritten by the automatic network
+  delay correction. One video's offset no longer carries over to the next.
+- Emergency Stop no longer sends a "return to bottom" movement afterwards. Only
+  Pause does that.
+- Patterns run on their own clock. They no longer start or move the loaded video.
+- Disconnecting now also stops a running automatic reconnect.
+- In HSSP mode (the script runs on the device), connecting now fails with an error
+  when the clock sync with the server fails. Before, playback could run out of sync.
+- In HSSP mode, a failed resync is tried again, and pause and play commands no
+  longer interfere with each other.
+- Resume works for videos whose length was not yet stored in the library.
+- The volume slider and the actual volume match at startup.
+- A finished video in a queue is no longer recorded twice in the history.
 
-The .NET 11 SDK/runtime, runtime-async compilation and composite ReadyToRun
-settings remain at their already-qualified project settings. Native AOT is not
-enabled. Avalonia.Controls.DataGrid remains independently versioned at 12.1.2.
+## Library and playlists
 
-Packaging retains the locked native-media inputs, required Windows MSI gate and
-macOS ad-hoc signature checks. Windows artifacts make no code-signing claim;
-Developer ID signing and notarization are not implemented. The packaging tool
-stays on WiX 6.0.2; WiX 7's Open Source Maintenance Fee EULA needs a separate
-owner decision.
+- Removing a library folder now asks for confirmation.
+- Searching no longer deletes thumbnails of videos hidden by the search.
+- Relocated files keep the right name, extension and library folder.
+- The library notices changed files, and the missing-file count is refreshed.
+- Playlist import finds videos by file name again.
+- Dragging items in a filtered playlist moves the right item.
+- Playback history shows local time.
 
-Build, validation and native acceptance status must come from receipts for this
-exact version and source. Publication and installation follow the selected local
-release request and its target-specific checks.
+## Settings
+
+- Custom theme colors are kept when settings load.
+- Pressing Escape while setting a shortcut cancels it and no longer triggers
+  Emergency Stop.
+- A changed auto-hide time for the player controls works immediately.
+- "Clear Database Cache" now asks for confirmation. It also removes playlist entries
+  and playback history that belong to the cleared files. Settings, library folders,
+  playlist names and presets stay.
+
+## Limits
+
+- The Windows files are not code-signed. The macOS build is ad-hoc signed and not
+  notarized.
+- Build and test results must come from the receipts for this exact version and
+  source. Playback with a physical device is a separate check.
