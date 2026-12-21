@@ -345,10 +345,15 @@ try {
         }
         if ($candidate.packageProfile -cne $PackageProfile) { throw 'Candidate manifest packaging profile does not match this request.' }
         $uploadFiles = @($candidate.artifacts | ForEach-Object {
-            $filePath = [IO.Path]::GetFullPath((Join-Path $root $_.path))
-            $fileName = [IO.Path]::GetFileName($filePath)
-            $expectedPath = Join-Path (Join-Path $output 'artifacts') $fileName
-            if ($filePath -ne $expectedPath -or $_.path -ne [IO.Path]::GetRelativePath($root, $filePath).Replace('\', '/')) {
+            # The request client reuses a package by copying its output into a new run,
+            # so the recorded path may name the earlier run. Always read this request's
+            # own copy; the size and SHA-256 checks below bind it to the manifest.
+            $recordedPath = [string]$_.path
+            $fileName = $recordedPath.Split('/')[-1]
+            $filePath = Join-Path (Join-Path $output 'artifacts') $fileName
+            if ($fileName -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or
+                ($recordedPath -cne [IO.Path]::GetRelativePath($root, $filePath).Replace('\', '/') -and
+                $recordedPath -cnotmatch '^\.harness/remote-release/run-[0-9a-f]{32}/output/artifacts/[^/\\]+$')) {
                 throw 'Candidate artifact must be a direct file in this request artifacts directory.'
             }
             $file = Get-Item -LiteralPath $filePath -Force

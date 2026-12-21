@@ -163,6 +163,42 @@ try {
     Assert ($global:ReleaseCalls.Count -eq 4) 'An unchanged native environment must allow a separate package job.'
     $global:ReleaseEnvironmentJobToken = 'validation-job'
     Must-Fail { & $adapter -Target $target -Mode package -ExpectedSha $global:ReleaseSha -OutputDirectory $candidate } 'Existing candidate output was reused.' '*already has a package manifest*'
+
+    # The request client copies a finished package into a new run before upload.
+    @'
+function Invoke-HandyDraftUpload {
+    param($Repository, $SourceSha, $Target, $Artifacts, $OutputDirectory, $NativeAcceptance, $PackageProfile)
+    $global:ReleaseUploaded = @($Artifacts | ForEach-Object { $_.path })
+    [pscustomobject]@{ url = 'mock-draft' }
+}
+'@ | Set-Content -LiteralPath (Join-Path $root 'eng/Publish-Draft.ps1') -Encoding utf8
+    $firstRun = Join-Path $root ('.harness/remote-release/run-' + ('a' * 32))
+    $reusedRun = Join-Path $root ('.harness/remote-release/run-' + ('b' * 32))
+    $reused = Join-Path $reusedRun 'output'
+    & $adapter -Target $target -Mode package -ExpectedSha $global:ReleaseSha -OutputDirectory (Join-Path $firstRun 'output') | Out-Null
+    [IO.Directory]::CreateDirectory($reusedRun) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $firstRun 'output') -Destination $reused -Recurse
+    $reuseCallCount = $global:ReleaseCalls.Count
+    & $adapter -Target $target -Mode upload -ExpectedSha $global:ReleaseSha -OutputDirectory $reused | Out-Null
+    Assert ($global:ReleaseUploaded.Count -eq $manifest.artifacts.Count) 'Reused package did not upload every artifact.'
+    foreach ($path in $global:ReleaseUploaded) {
+        Assert ((Split-Path $path -Parent) -eq (Join-Path $reused 'artifacts')) 'Reused upload read files outside its own request.'
+    }
+    Assert ($global:ReleaseCalls.Count -eq $reuseCallCount) 'Reused upload repeated a canonical gate.'
+    $reusedManifestPath = Join-Path $reused 'artifact-manifest.json'
+    $reusedManifestText = Get-Content -LiteralPath $reusedManifestPath -Raw
+    $artifactName = Split-Path $manifest.artifacts[0].path -Leaf
+    foreach ($badPath in @("elsewhere/$artifactName", ".harness/remote-release/run-$('a' * 32)/output/$artifactName", "../$artifactName")) {
+        $badManifest = $reusedManifestText | ConvertFrom-Json
+        $badManifest.artifacts[0].path = $badPath
+        $badManifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $reusedManifestPath
+        Must-Fail { & $adapter -Target $target -Mode upload -ExpectedSha $global:ReleaseSha -OutputDirectory $reused } "Unrelated artifact path accepted: $badPath" '*must be a direct file*'
+    }
+    $reusedManifestText | Set-Content -LiteralPath $reusedManifestPath
+    [IO.File]::AppendAllText((Join-Path $reused "artifacts/$artifactName"), 'tampered')
+    Must-Fail { & $adapter -Target $target -Mode upload -ExpectedSha $global:ReleaseSha -OutputDirectory $reused } 'Changed reused package was accepted for upload.' '*Candidate artifact changed*'
+    $global:ReleaseCalls.RemoveRange(4, $global:ReleaseCalls.Count - 4)
+
     [IO.File]::AppendAllText((Join-Path $root $manifest.artifacts[0].path), 'tampered')
     Must-Fail { & $adapter -Target $target -Mode upload -ExpectedSha $global:ReleaseSha -OutputDirectory $candidate } 'Changed candidate was accepted for upload.' '*Candidate artifact changed*'
     Assert ($global:ReleaseCalls.Count -eq 4) 'Refusal invoked a canonical gate.'
