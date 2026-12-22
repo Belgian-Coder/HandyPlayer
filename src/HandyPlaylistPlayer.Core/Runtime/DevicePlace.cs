@@ -85,15 +85,15 @@ public sealed class DevicePlace(Func<long>? clock = null)
     }
 
     /// <summary>
-    /// How long a move must take. As long as the script asks, when the device is known to be about where the script expects
-    /// it; else at least <see cref="MsPerPosition"/>. With a speed limit it never goes faster than that.
+    /// How long a move must take. As long as the script asks when the device follows it; else at least
+    /// <see cref="MsPerPosition"/>. With a speed limit it never goes faster than that.
     /// </summary>
-    /// <param name="scriptDistance">How far the script itself goes in that time.</param>
-    public int DurationTo(double position, int durationMs, double scriptDistance, double? speedLimit = null)
+    /// <param name="isFollowing">The device is known to be where the script, or the move before this one, brought it.</param>
+    public int DurationTo(double position, int durationMs, bool isFollowing, double? speedLimit = null)
     {
         var (low, high) = Range;
         var distance = Math.Max(Math.Abs(position - low), Math.Abs(position - high));
-        var least = distance * (high - low <= Tolerance && distance <= scriptDistance + Tolerance ? FastestMsPerPosition : MsPerPosition);
+        var least = distance * (isFollowing ? FastestMsPerPosition : MsPerPosition);
         if (speedLimit is > 0 and var limit) least = Math.Max(least, distance * 1000 / limit);
         return Math.Max(durationMs, (int)Math.Ceiling(Math.Min(least, LongestMs)));
     }

@@ -52,6 +52,9 @@ public sealed class TickPlanner
     /// <summary>Index of the last keyframe confirmed sent, or -1.</summary>
     public int LastSentIndex => _lastSentIndex;
 
+    /// <summary>The catch-up window in media time: a faster video goes further in the same time.</summary>
+    public static long CatchUpMs(double playbackRate) => (long)(CatchUpWindowMs * Math.Max(1, playbackRate));
+
     /// <summary>Record that the keyframe from the last <see cref="TickOutcome.Send"/> decision reached the device.</summary>
     public void MarkSent(int index)
     {
@@ -96,7 +99,7 @@ public sealed class TickPlanner
         // Forward: the next keyframe is already further behind the media clock than the catch-up window
         // (seek forward, resume mid-script, long stall) — jump to the current segment.
         if (_again || mediaIndex < (_sent?.Index ?? _lastSentIndex) - 1
-            || (sendIdx < Math.Min(mediaIndex + 1, actions.Length - 1) && actions[sendIdx].At < mediaTimeMs - CatchUpWindowMs))
+            || (sendIdx < Math.Min(mediaIndex + 1, actions.Length - 1) && actions[sendIdx].At < mediaTimeMs - CatchUpMs(playbackRate)))
         {
             sendIdx = mediaIndex + 1;
             resynced = true;
@@ -120,7 +123,7 @@ public sealed class TickPlanner
         var target = actions[sendIdx];
         // Steady state: the script's inter-keyframe gap (MultiFunPlayer semantics). After a resync, or for the next part
         // of a long move, the device joins mid-segment, so use the time left until the target instead.
-        var isLate = sendIdx > 0 && mediaTimeMs - actions[sendIdx - 1].At > CatchUpWindowMs; // after a stall in a long stroke
+        var isLate = sendIdx > 0 && mediaTimeMs - actions[sendIdx - 1].At > CatchUpMs(playbackRate); // after a stall in a long stroke
         // The media can already be halfway, after a small seek or a start in the middle.
         var isAhead = target.At > mediaTimeMs;
         var mediaMs = goesOn || (isAhead && (resynced || isLate))

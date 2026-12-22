@@ -477,8 +477,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             {
                 await _deviceBackend!.StopPlaybackAsync();
                 // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
-                if (IsLatest(intent))
-                    await MoveToBottomAsync();
+                await MoveToBottomAsync(intent);
             }
             catch (Exception ex)
             {
@@ -923,15 +922,18 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     /// <summary>Something else moves the device, such as the calibration.</summary>
     public void DeviceMovesElsewhere() => _place.Lose();
 
-    public async Task MoveToBottomAsync()
+    public Task MoveToBottomAsync() => MoveToBottomAsync(Volatile.Read(ref _intent));
+
+    /// <param name="intent">Of the stop that asks for it: after an emergency stop or a play it is not sent any more.</param>
+    private async Task MoveToBottomAsync(int intent)
     {
-        if (_deviceBackend is not { } device) return;
+        if (_deviceBackend is not { } device || !IsLatest(intent)) return;
         var ms = IsStreamingMode ? TransformSettings.MoveToBottomMs : 500; // HSSP has no speed limit
-        var intent = Volatile.Read(ref _intent);
         _place.MovesTo(0, ms);
         try { await device.SendPositionAsync(0, ms); }
         catch { _place.Lose(); throw; }
-        if (!IsLatest(intent)) _place.Lose(); // an emergency stop or a play came in between
+        // An emergency stop or a play came in between, or the script plays: then nobody knows which move was the last one.
+        if (!IsLatest(intent) || DeviceShouldPlay) _place.Lose();
     }
 
     private bool IsPatternOnlyMode() => _currentScript != null && (_isPatternMode || _mediaPlayer == null);
@@ -996,8 +998,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 if (!IsStreamingMode)
                     await _deviceBackend!.StopPlaybackAsync();
                 // Send device to bottom position
-                if (IsLatest(intent))
-                    await MoveToBottomAsync();
+                await MoveToBottomAsync(intent);
             }
             catch (Exception ex)
             {

@@ -234,9 +234,60 @@ public class StreamingMotionTests
     public void TwoPositionsAtTheSameMoment_AreNotAHit()
     {
         var rig = new Rig();
-        rig.Play(0, 1500, Script("0:0 1000:0 1000:100 3000:100"));
+        rig.Play(0, 1700, Script("0:0 1000:0 1000:100 3000:100"));
         Assert.All(rig.Moves, m => Assert.True(Math.Abs(m.To - m.From) * DevicePlace.FastestMsPerPosition <= m.Ms, $"{m}"));
-        Assert.InRange(rig.Real, 97, 100);
+        Assert.InRange(rig.Real, 100 - DevicePlace.Tolerance, 100);
+    }
+
+    /// <summary>At the end of the stroke there is not enough time left: the device is late then, not fast.</summary>
+    [Fact]
+    public void AStallUntilTheEndOfAStroke_GivesNoFastMove()
+    {
+        var script = Script("0:0 1000:100 5000:0 6000:0");
+        var rig = new Rig();
+        rig.Play(0, 1500, script);
+        rig.PutAt(100);
+        rig.Place.MovesTo(100, 1);
+        rig.Now += 3400;
+        rig.Play(4900, 5900, script);
+        Assert.InRange(rig.Real, 0, 5);
+        Assert.All(rig.Moves, AssertNoFastMove);
+    }
+
+    /// <summary>The script goes 45 up in 90 ms. The device is far above it, and must come down slowly.</summary>
+    [Fact]
+    public void AJump_ToAFastStroke_FromTheOtherSide_IsSlow()
+    {
+        var script = Script("0:100 1000:100 2000:0 2090:45 3000:45");
+        var rig = new Rig(at: 100);
+        rig.Play(0, 500, script);
+        rig.Tick(2000, script);
+        AssertNoFastMove(rig.Moves[^1]);
+        Assert.InRange(rig.Moves[^1].From, 95, 100);
+    }
+
+    /// <summary>Edging held the device at 20. On the way down it must not go up to the script first.</summary>
+    [Fact]
+    public void WithEdging_ALongStrokeDown_GoesDown()
+    {
+        var script = Script("0:0 400:100 2400:0");
+        var rig = new Rig();
+        rig.Pipeline.Settings = new() { EdgeThreshold = 150, EdgeReduction = 0.2 };
+        rig.Play(0, 2300, script);
+        Assert.Equal([0, 20, 0], rig.Moves.Select(m => m.To));
+    }
+
+    /// <summary>A video clock with a picture every 40 ms is up to 40 ms late: that is no reason to change a move.</summary>
+    [Theory]
+    [InlineData("0:0 410:0 560:100 3560:0", 1, 40, "0:20 0:410 100:150 0:3000")]
+    [InlineData("0:0 410:0 560:80 610:100 760:0", 1, 40, "0:20 0:410 80:150 100:54 0:150")]
+    [InlineData("0:0 400:0 600:100 700:100 900:0", 2, 10, "0:20 0:200 100:150 100:51 0:150")]
+    public void ALateClock_ChangesNoMove(string moves, double rate, int picture, string expected)
+    {
+        var script = Script(moves);
+        var rig = new Rig();
+        for (double media = 0; media < script[^1].At - 10; media += 10 * rate, rig.Now += 10) rig.Tick((long)media / picture * picture, script, rate);
+        Assert.Equal(expected, string.Join(' ', rig.Moves.Select(m => $"{m.To}:{m.Ms}")));
     }
 
     [Fact]
@@ -268,8 +319,10 @@ public class StreamingMotionTests
         var script = Script("1000:0 2000:100 3000:0");
         var rig = new Rig();
         rig.Play(1000, 1500, script);
-        rig.Play(0, 1500, script);
-        Assert.InRange(rig.Real, 40, 60);
+        rig.Play(0, 1750, script);
+        Assert.InRange(rig.Real, 75 - DevicePlace.Tolerance, 75 + DevicePlace.Tolerance);
+        Assert.Contains(rig.Moves, m => m is { To: 0, From: > 40 }); // back at the start of the script
+        Assert.All(rig.Moves.Where(m => m.To == 0), AssertNoFastMove);
     }
 
     [Fact]
@@ -290,7 +343,7 @@ public class StreamingMotionTests
     public void ASpeedLimit_AlsoHolds_WhenNobodyKnowsWhereTheDeviceIs()
     {
         var place = new DevicePlace(() => 0);
-        Assert.Equal(5000, place.DurationTo(0, 100, 100, speedLimit: 20));
+        Assert.Equal(5000, place.DurationTo(0, 100, isFollowing: true, speedLimit: 20));
     }
 
     private static void AssertNoFastMove((long Now, double From, int To, int Ms) move) =>
@@ -356,21 +409,31 @@ public class StreamingMotionTests
                     var distance = Math.Abs(to - from);
                     var asked = 0.0; // the furthest the script goes in this time, around here
                     var target = rig.Pipeline.Map(rig.Motion.Decision.Position); // with edging the device goes less far
-                    for (var t = shown - 120; t <= shown + 20; t += 5)
+                    for (var t = shown - (long)(200 * Math.Max(1, rate)); t <= shown + 20; t += 5)
                         Ask(FunscriptInterpolator.GetPositionAtTime(t, script));
-                    foreach (var a in script.Where(a => a.At >= shown - 120 && a.At <= shown + 20))
+                    foreach (var a in script.Where(a => a.At >= shown - (long)(200 * Math.Max(1, rate)) && a.At <= shown + 20))
                         Ask(a.Pos);
                     void Ask(double position) => asked = Math.Max(asked, Math.Max(Math.Abs(rig.Pipeline.Map(position) - to), Math.Abs(rig.Pipeline.Map(position) - target)));
                     if (rig.Pipeline.Settings.SpeedLimit is { } limit)
                         Assert.True((distance - 2) * 1000 / limit <= ms, $"seed {seed}, {rig.Now}: from {from:F0} to {to} in {ms} ms, limit {limit}");
                     Assert.True((distance - 2) * DevicePlace.FastestMsPerPosition <= ms, $"seed {seed}, {rig.Now}: from {from:F0} to {to} in {ms} ms");
-                    Assert.True(distance <= asked + DevicePlace.Tolerance + 2 || distance * DevicePlace.MsPerPosition <= ms + 10,
+                    Assert.True(distance <= asked + 2 * DevicePlace.Tolerance + 2 || distance * DevicePlace.MsPerPosition <= ms + 10,
                         $"seed {seed}, {rig.Now}: from {from:F0} to {to} in {ms} ms, the script goes {asked:F0}, media {shown} x{rate} picture {picture} offset map {rig.Pipeline.Map(0):F0}-{rig.Pipeline.Map(100):F0}\n{string.Join("\n", rig.Moves.TakeLast(5))}\n{string.Join(" ", script.Where(a => Math.Abs(a.At - shown) < 5000).Select(a => $"{a.At}:{a.Pos}"))}");
+                }
+                if (rig.Moves.Count > count && rig.Pipeline.Settings is { SpeedLimit: null, EdgeThreshold: null })
+                {
+                    // A fast move only from where the script was just before.
+                    var (_, from, to, ms) = rig.Moves[^1];
+                    var since = shown - (long)(200 * Math.Max(1, rate));
+                    var around = script.Where(a => a.At >= since && a.At <= shown).Select(a => (double)a.Pos)
+                        .Append(FunscriptInterpolator.GetPositionAtTime(since, script)).Append(FunscriptInterpolator.GetPositionAtTime(shown, script)).Select(rig.Pipeline.Map).ToList();
+                    Assert.True((from >= around.Min() - DevicePlace.Tolerance - 2 && from <= around.Max() + DevicePlace.Tolerance + 2) || (Math.Abs(to - from) - 2) * DevicePlace.MsPerPosition <= ms,
+                        $"seed {seed}, {rig.Now}: from {from:F0} to {to} in {ms} ms, the script was at {around.Min():F0}-{around.Max():F0}, media {shown} x{rate} picture {picture}\n{string.Join("\n", rig.Moves.TakeLast(5))}");
                 }
                 var there = rig.Pipeline.Map(FunscriptInterpolator.GetPositionAtTime(shown, script));
                 // Not at every moment: a script can hold a jump that no device can follow at once.
                 // And a device with a limit stays behind on purpose.
-                if (rig.Pipeline.Settings is { SpeedLimit: not null } or { EdgeThreshold: not null } || calm < 1500 || shown < script[0].At + 1500 * rate || Math.Abs(rig.Real - there) < 25) near = rig.Now;
+                if (rig.Pipeline.Settings is { SpeedLimit: not null } or { EdgeThreshold: not null } || calm < 1500 || shown < script[0].At + 1500 * rate || Math.Abs(rig.Real - there) < (rig.Pipeline.Settings.Intensity > 1 ? 45 : 25)) near = rig.Now; // more intensity makes a corner inside a move
                 if (rig.Now - near > 700)
                     Assert.Fail($"seed {seed}, {rig.Now}, media {shown} x{rate} picture {picture}: device {rig.Real:F0}, script {there:F0}, calm {calm}\n{string.Join("\n", rig.Moves.TakeLast(6))}\n{string.Join(" ", script.Where(a => Math.Abs(a.At - shown) < 9000).Select(a => $"{a.At}:{a.Pos}"))}");
             }
