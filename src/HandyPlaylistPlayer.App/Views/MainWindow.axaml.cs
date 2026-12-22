@@ -66,6 +66,15 @@ public partial class MainWindow : Window
         // (Escape would trigger Emergency Stop instead of cancelling the capture).
         if (mainVm.OverlayPage is SettingsViewModel { IsCapturingKey: true }) return;
         var player = mainVm.Player;
+        if (mainVm.ShowShortcutHelp && e.Key == Key.Escape)
+        {
+            mainVm.ShowShortcutHelp = false;
+            if (!IsMoving(mainVm))
+            {
+                e.Handled = true;
+                return;
+            }
+        }
         var action = _keybindings.GetAction(e.Key.ToString());
         if (action == null) return;
         // Ctrl, Alt and Meta combinations are not shortcuts. Emergency Stop always works, and so does a modifier key
@@ -81,16 +90,15 @@ public partial class MainWindow : Window
             && action != nameof(KeybindingMap.Escape)) return;
 
         // Don't intercept keys when focus is in input controls or interactive widgets.
-        // Space/Enter in a ListBox should select items, not toggle play/pause.
+        // A list keeps the keys that it uses itself: after a click in the sidebar or the queue the other shortcuts must work.
         // Emergency Stop is the exception: it must work wherever the focus is.
-        if (e.Source is TextBox or Slider or ListBoxItem or ComboBox or ComboBoxItem)
+        if (e.Source is TextBox or Slider or ComboBox or ComboBoxItem || (e.Source is ListBoxItem && IsListKey(e.Key, mainVm.OverlayPage == null)))
         {
             if (action != nameof(KeybindingMap.Escape)) return;
             // Emergency Stop on a letter key must not fire while typing.
             if (e.Source is TextBox && e.Key != Key.Escape) return;
             // With nothing moving, Escape first closes an open list.
-            var moving = player.IsPlaying || mainVm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
-            if (!moving && e.Source is (ComboBoxItem or ComboBox { IsDropDownOpen: true })) return;
+            if (!IsMoving(mainVm) && e.Source is (ComboBoxItem or ComboBox { IsDropDownOpen: true })) return;
         }
 
         try
@@ -177,6 +185,36 @@ public partial class MainWindow : Window
         }
     }
 
+    private static bool IsMoving(MainViewModel vm) =>
+        vm.Player.IsPlaying || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+
+    private static bool IsListKey(Key key, bool onPlayerPage) => key switch
+    {
+        Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown => true,
+        Key.Left or Key.Right or Key.Space or Key.Enter => !onPlayerPage, // the grid of the library, and selecting
+        _ => false,
+    };
+
+    /// <summary>A question is a window of its own and gets the keys, but Emergency Stop must always work.</summary>
+    internal void OnKeyInDialog(KeyEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || _keybindings.GetAction(e.Key.ToString()) != nameof(KeybindingMap.Escape)) return;
+        // Not while typing a name; and with nothing moving, Escape only closes the question.
+        if (e.Key == Key.Escape ? !IsMoving(vm) : e.Source is TextBox) return;
+        _ = vm.Player.EmergencyStopActionCommand.ExecuteAsync(null);
+    }
+
+    protected override void OnPropertyChanged(Avalonia.AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        // Left with a button or key of the system, for example the green button of macOS: show the sidebar again.
+        if (change.Property == WindowStateProperty && !_changesFullscreen
+            && WindowState is (WindowState.Normal or WindowState.Maximized) && DataContext is MainViewModel { IsFullscreen: true } vm)
+            vm.ToggleFullscreenCommand.Execute(null);
+    }
+
+    private bool _changesFullscreen;
+
     private void OnShortcutOverlayClick(object? sender, PointerPressedEventArgs e)
     {
         if (DataContext is MainViewModel vm)
@@ -186,7 +224,13 @@ public partial class MainWindow : Window
     public void SetFullscreen(MainViewModel vm, bool fullscreen)
     {
         if (vm.IsFullscreen == fullscreen) return;
+        _changesFullscreen = true;
+        try { ChangeFullscreen(vm, fullscreen); }
+        finally { _changesFullscreen = false; }
+    }
 
+    private void ChangeFullscreen(MainViewModel vm, bool fullscreen)
+    {
         if (fullscreen)
         {
             // On macOS the green button can already have made the window full screen

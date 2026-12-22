@@ -100,7 +100,7 @@ public partial class PlayerView : UserControl
                     _autoHideTimer.Stop();
                     VideoBorder.CornerRadius = new CornerRadius(4);
                     ShowTransportControls();
-                    Cursor = Cursor.Default;
+                    VideoArea.Cursor = null;
                 }
                 break;
 
@@ -434,7 +434,7 @@ public partial class PlayerView : UserControl
 
         _lastPointerPosition = pos;
         ShowTransportControls();
-        Cursor = Cursor.Default;
+        VideoArea.Cursor = null;
         _autoHideTimer.Stop();
         _autoHideTimer.Start();
     }
@@ -444,7 +444,7 @@ public partial class PlayerView : UserControl
         if (DataContext is PlayerViewModel vm && vm.IsFullscreen)
         {
             ShowTransportControls();
-            Cursor = Cursor.Default;
+            VideoArea.Cursor = null;
             _autoHideTimer.Stop();
             _autoHideTimer.Start();
         }
@@ -456,6 +456,8 @@ public partial class PlayerView : UserControl
         _autoHideTimer.Interval = TimeSpan.FromSeconds(_autoHideTimeoutSeconds);
     }
 
+    private static readonly Cursor NoCursor = new(StandardCursorType.None);
+
     private void OnAutoHideTimerTick(object? sender, EventArgs e)
     {
         // Not while the user holds the seek bar or has a list open
@@ -465,7 +467,7 @@ public partial class PlayerView : UserControl
         if (DataContext is PlayerViewModel vm && vm.IsFullscreen)
         {
             HideTransportControls();
-            Cursor = new Cursor(StandardCursorType.None);
+            VideoArea.Cursor = NoCursor; // not over the queue, which stays visible
         }
     }
 

@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 
 namespace HandyPlaylistPlayer.App.Views;
@@ -8,6 +9,7 @@ public partial class InputDialog : Window
     public InputDialog()
     {
         InitializeComponent();
+        AddHandler(KeyDownEvent, (_, e) => (Owner as MainWindow)?.OnKeyInDialog(e), RoutingStrategies.Tunnel);
     }
 
     public InputDialog(string prompt, string defaultValue = "") : this()

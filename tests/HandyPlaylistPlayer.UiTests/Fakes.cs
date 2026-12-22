@@ -23,6 +23,7 @@ public sealed class FakeVideoPlayer : IVideoPlayer
     public event EventHandler<PlaybackStateChangedEventArgs>? StateChanged;
     public event EventHandler<PositionChangedEventArgs>? PositionChanged;
     public event EventHandler? MediaEnded;
+    public event EventHandler<string>? MediaFailed { add { } remove { } }
 
     public Task LoadAsync(string filePath)
     {

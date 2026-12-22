@@ -146,7 +146,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <TextBlock Text="Click anywhere to close" FontSize="{StaticResource FontSizeSmall}" Opacity="0.4"
+                    <TextBlock Text="Click anywhere or press Escape to close" FontSize="{StaticResource FontSizeSmall}" Opacity="0.4"
                                HorizontalAlignment="Center" Margin="0,8,0,0" />
                 </StackPanel>
             </Border>
