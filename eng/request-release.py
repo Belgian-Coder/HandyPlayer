@@ -45,6 +45,8 @@ LOAD_WAIT_SECONDS = 1800
 # The workstation VM is by far the slowest executor (19 minutes instead of 2 for the same
 # suite), so "auto" first waits this long for a faster host that is only busy for now.
 SLOWEST_HOST = "windows11-vm"
+PINNED_MODES = ("validate", "package")
+CLIENT_SOURCE = None  # set when a request starts, so an edit made while it waits cannot reach the executor
 FASTER_WAIT_SECONDS = 900
 MAX_JOBS = 16
 MAX_JSON = 1024 * 1024
@@ -444,7 +446,10 @@ def resolve_plan(root, args, host_override=None):
     mode = args.mode
     phases = [] if mode == "plan" else list(MODES[:MODES.index(mode) + 1])
     require(all(target["commands"].get(p) for p in phases), f"Target does not support mode {mode} and its prerequisite phases")
-    source_branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip()
+    pinned_branch = getattr(args, "source_branch", None)
+    require(pinned_branch is None or (args.commit and mode in PINNED_MODES), "--source-branch needs --commit and mode validate or package")
+    source_branch = (git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip()
+                     if pinned_branch is None else "" if pinned_branch == "-" else pinned_branch)
     if mode == "upload":
         policy = target["uploadPolicy"]
         require(policy in ("existing-gates", "draft-only"), "Upload is unsupported")
@@ -757,7 +762,7 @@ def verify_bundle(root, bundle, commit, expected_hash):
     require(heads == [f"{commit} refs/heads/request-release-source"], "Bundle source SHA/ref mismatch")
 
 
-def prepare_worktree(root, manifest, target, commit, bundle, origin=None, main_context=False):
+def prepare_worktree(root, manifest, target, commit, bundle, origin=None, main_context=False, older_ok=False):
     parent = within(root, root / manifest["worktreeDirectory"])
     parent.mkdir(parents=True, exist_ok=True)
     path = within(root, parent / ("release-" + target))
@@ -783,7 +788,11 @@ def prepare_worktree(root, manifest, target, commit, bundle, origin=None, main_c
     if main_context:
         require(origin, "Main context requires credential-free canonical origin")
         main_exists = git(path, "show-ref", "--verify", "--quiet", "refs/heads/main", check=False).returncode == 0
-        if main_exists:
+        newest = git(path, "rev-parse", "refs/heads/main").stdout.decode().strip() if main_exists else None
+        if newest not in (None, commit) and older_ok and git(path, "merge-base", "--is-ancestor", commit, newest, check=False).returncode == 0:
+            # A newer commit was built first while this request waited: build the older one beside main.
+            git(path, "-c", "advice.detachedHead=false", "checkout", "--detach", commit)
+        elif main_exists:
             require(git(path, "merge-base", "--is-ancestor", "refs/heads/main", commit, check=False).returncode == 0,
                     "Owned main cannot fast-forward to requested SHA; no reset performed")
             git(path, "checkout", "main")
@@ -1001,9 +1010,11 @@ def remote_main():
                 (root / ".request-release-owner.json").exists(), "Existing project origin differs; refusing unrelated directory")
         if (root / ".request-release-owner.json").exists():
             ownership(root, {"project": manifest["project"]})
-        ensure_ignored(root, manifest)
-    state = within(root, root / manifest["stateDirectory"])
-    own_state(state, manifest["project"])
+    if created:
+        state = within(root, root / manifest["stateDirectory"])
+        own_state(state, manifest["project"])
+    else:
+        state = prepare_state(root, manifest, request["mode"])
     # Lanes are per executing host OS/architecture, so cross-OS targets never share state.
     lane = within(root, state / (request["target"] + "-" + native_os + "-" + native_arch))
     lane.mkdir(exist_ok=True)
@@ -1037,7 +1048,7 @@ def remote_main():
                     git(root, "checkout", "--detach", request["commit"])
             # Check ignored state against pinned source without touching primary index.
             worktree = prepare_worktree(root, manifest, request["target"], request["commit"], bundle, request["origin"],
-                                        request["sourceBranch"] == "main")
+                                        request["sourceBranch"] == "main", older_ok=request["mode"] in PINNED_MODES)
             ensure_ignored(worktree, manifest)
             clone_state = within(worktree, worktree / manifest["stateDirectory"])
             new_clone_state = not clone_state.exists()
@@ -1239,21 +1250,47 @@ def start_deadline(proc, seconds):
     return timer, expired
 
 
-def dispatch(root, args, plan):
-    require_local_bridge_access(plan)
+def check_checkout(root, plan):
     clean_source(root)
     require(git(root, "rev-parse", "HEAD").stdout.decode().strip() == plan["commit"],
             "Non-plan requests require selected checkout HEAD to equal --commit; select a clean checkout at that commit")
     actual_branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip() or None
     require(actual_branch == plan["sourceBranch"], "Source branch changed after planning; submit a fresh request")
+
+
+def pin_source(root, args, plan):
+    """Check the checkout once, before any waiting; then only the exact commit counts.
+
+    The bundle holds committed source only, so later edits cannot reach a validate or
+    package build. An upload keeps the checks at the moment it starts."""
+    if args.mode not in PINNED_MODES:
+        return
+    if getattr(args, "source_branch", None) is None:
+        check_checkout(root, plan)
+        args.commit, args.source_branch = plan["commit"], plan["sourceBranch"] or "-"
+    prepare_state(root, plan["manifest"], plan["mode"])
+
+
+def prepare_state(root, manifest, mode):
+    """The project's state folder. A pinned request accepts an existing one on any branch: the
+    checkout may have moved to a branch that does not ignore it, and the pinned commit is checked apart."""
+    state = within(root, root / manifest["stateDirectory"])
+    if mode not in PINNED_MODES or not state.exists():
+        ensure_ignored(root, manifest)
+    own_state(state, manifest["project"])
+    return state
+
+
+def dispatch(root, args, plan):
+    require_local_bridge_access(plan)
+    if getattr(args, "source_branch", None) is None:
+        check_checkout(root, plan)
     origin = git(root, "config", "--get", "remote.origin.url", check=False).stdout.decode().strip()
     validate_origin(origin)
     # Copy only the credential-free identity; the owned clone's canonical uploader
     # remains responsible for authenticated upstream fetch and branch validation.
-    state = within(root, root / plan["manifest"]["stateDirectory"])
-    ensure_ignored(root, plan["manifest"])
     check_pinned_ignores(root, plan["commit"], plan["manifest"])
-    own_state(state, plan["manifest"]["project"])
+    state = prepare_state(root, plan["manifest"], plan["mode"])
     with tempfile.TemporaryDirectory(prefix="transport-", dir=state) as scratch:
         within(state, Path(scratch))
         bundle = Path(scratch) / "source.bundle"
@@ -1266,7 +1303,7 @@ def dispatch(root, args, plan):
         except RequestError as exc:
             raise HostUnavailable(str(exc)) from exc
         command = remote_command(plan, python)
-        source = Path(__file__).read_bytes()
+        source = CLIENT_SOURCE or Path(__file__).read_bytes()
         with tempfile.TemporaryFile(dir=scratch) as errors:
             proc = subprocess.Popen(transport_argv(ssh, plan["host"], command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
             timer, expired = start_deadline(proc, plan["timeoutSeconds"])
@@ -1488,6 +1525,8 @@ def main(argv=None):
     parser.add_argument("--no-reuse", action="store_true",
                         help="Always run validate/package even if a matching earlier package exists on the executor")
     parser.add_argument("--commit")
+    parser.add_argument("--source-branch", metavar="BRANCH",
+                        help="With --commit, validate/package only: the caller already found the checkout clean at that commit on this branch ('-' = detached); build that commit even when the checkout changed since")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--output-dir")
     parser.add_argument("--ssh-config")
@@ -1499,8 +1538,11 @@ def main(argv=None):
     parser.add_argument("--remote-root", help="Explicit existing native project root; default D:/Projects/<project> or ~/Projects/<project>")
     args = parser.parse_args(argv)
     try:
+        global CLIENT_SOURCE
+        CLIENT_SOURCE = Path(__file__).read_bytes()
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").stdout.decode().strip()).resolve()
         plan = resolve_plan(root, args)
+        pin_source(root, args, plan)
         if args.mode == "plan":
             result = plan
         elif "hostCandidates" in plan:

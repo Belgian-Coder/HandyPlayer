@@ -14,6 +14,8 @@ Inputs come from environment variables set by .github/workflows/build.yml:
                  because the project's own release command publishes it
   CI_VERSION     optional version; a tag push (GITHUB_REF_TYPE=tag) supplies it
   CI_PARAMETERS  optional extra NAME=VALUE pairs separated by ';'
+  GITHUB_TOKEN   read-only token of the run; a tag whose release is already
+                 published is not built again
 """
 from __future__ import annotations
 
@@ -23,6 +25,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 
 CLIENT = Path("eng/request-release.py")
 SSH_CONFIG = Path.home() / ".ssh" / "build-release" / "config"
@@ -56,6 +61,23 @@ def missing_values(target, step, given):
                   (name in placeholders or set(definition.get("requiredModes", [])) & set(phases)))
 
 
+def already_released(tag, token):
+    """True only when GitHub says that this tag has a published release. A draft or any doubt means: build."""
+    api, repository = os.environ.get("GITHUB_API_URL"), os.environ.get("GITHUB_REPOSITORY")
+    if not (token and api and repository):
+        return False
+    request = urllib.request.Request(f"{api}/repos/{repository}/releases/tags/{urllib.parse.quote(tag, safe='')}",
+                                     headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            release = json.load(reply)
+        return isinstance(release, dict) and release.get("tag_name") == tag and release.get("draft") is False
+    except (OSError, ValueError) as error:
+        if getattr(error, "code", None) != 404:
+            print(f"::warning::Could not look up the release of {tag} ({type(error).__name__}); building", flush=True)
+        return False
+
+
 def version_value(definition, raw):
     # Try the tag as-is (v1.2.3), then without the leading v (1.2.3).
     pattern = definition.get("pattern")
@@ -74,8 +96,12 @@ def main():
         fail(f"Unknown mode {mode}")
     version = os.environ.get("CI_VERSION", "").strip()
     is_tag = os.environ.get("GITHUB_REF_TYPE") == "tag"
+    token = os.environ.pop("GITHUB_TOKEN", "")  # the builds below never see it
     if is_tag:
         version = version or os.environ["GITHUB_REF_NAME"]
+        if mode == "release" and already_released(os.environ["GITHUB_REF_NAME"], token):
+            summary(f"Skipped: release {os.environ['GITHUB_REF_NAME']} is already published, so there is nothing to build.")
+            sys.exit(0)
     extra = [p.strip() for p in os.environ.get("CI_PARAMETERS", "").split(";") if p.strip()]
     names = list(targets) if wanted == "all" else [wanted]
     for name in names:
