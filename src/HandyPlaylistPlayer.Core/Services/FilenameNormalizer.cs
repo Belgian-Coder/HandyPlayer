@@ -52,6 +52,7 @@ public class FilenameNormalizer : IFilenameNormalizer
 
             // Lowercase
             name.ToLowerInvariant(buffer);
+            var isVr = HasWord(buffer, VrWords); // before the brackets and the tags go: "Scene (VR) 180"
 
             // Remove bracket groups: [...] and (...) (each replaced by one space)
             int w = 0;
@@ -76,7 +77,6 @@ public class FilenameNormalizer : IFilenameNormalizer
             var text = buffer[..w];
 
             // Remove known tags: blank out every whole word that is a tag
-            var isVr = HasWord(text, VrWords); // before the loop: that removes the tags
             for (int i = 0; i < text.Length;)
             {
                 if (!IsBoundaryWordChar(text[i])) { i++; continue; }

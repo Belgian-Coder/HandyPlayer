@@ -61,6 +61,7 @@ public class FilenameNormalizerTests
     [InlineData("Cool_Scene_1080p_60fps_hevc.mp4", "Cool_Scene.funscript", true)]
     [InlineData("Cafe\u0301.mp4", "Caf\u00e9.funscript", true)] // macOS and Windows store this name differently
     [InlineData("Scene_VR_180.mp4", "Scene.funscript", true)]
+    [InlineData("Scene 180 (VR).mp4", "Scene.funscript", true)]
     [InlineData("Session_180.mp4", "Session_360.funscript", false)]
     [InlineData("Session 180.mp4", "Session 360.funscript", false)]
     [InlineData("Session-180.mp4", "Session.funscript", false)]
