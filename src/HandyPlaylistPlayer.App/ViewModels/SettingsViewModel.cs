@@ -1077,6 +1077,14 @@ public partial class SettingsViewModel : ObservableObject
         };
     }
 
+    /// <summary>The server's own judgment: 0 up to date, 1 update required, 2 update available.</summary>
+    internal static string FirmwareAdvice(int fwStatus) => fwStatus switch
+    {
+        1 => "\nThe Handy needs a firmware update before it works well. Install it on handyfeeling.com.",
+        2 => "\nA firmware update for the Handy is available on handyfeeling.com.",
+        _ => "",
+    };
+
     private void RefreshDeviceInfo()
     {
         var info = _handyClient.DeviceInfo;
@@ -1085,7 +1093,7 @@ public partial class SettingsViewModel : ObservableObject
 
         if (info != null)
         {
-            DeviceInfoText = $"Model: {info.Model}  FW: {info.FwVersion}  HW: {info.HwVersion}  Branch: {info.Branch}";
+            DeviceInfoText = $"Model: {info.Model}  FW: {info.FwVersion}  HW: {info.HwVersion}  Branch: {info.Branch}{FirmwareAdvice(info.FwStatus)}";
         }
         else
         {
