@@ -317,6 +317,18 @@ public class QueueServiceTests
     }
 
     [Fact]
+    public void Enqueue_WithShuffleOn_KeepsPlayNextInFront()
+    {
+        var svc = new QueueService { ShuffleMode = ShuffleMode.ContinuousShuffle };
+        svc.Enqueue([MakeItem(0, "First")]);
+        svc.Next();
+        svc.EnqueueNext(MakeItem(100, "Chosen"));
+        svc.Enqueue(Enumerable.Range(1, 50).Select(i => MakeItem(i, $"Item{i}")).ToList());
+
+        Assert.Equal(100, svc.Items[1].Video.Id);
+    }
+
+    [Fact]
     public void ContinuousShuffle_DoesNotPlayTheLastVideoTwice()
     {
         var svc = new QueueService { ShuffleMode = ShuffleMode.ContinuousShuffle };

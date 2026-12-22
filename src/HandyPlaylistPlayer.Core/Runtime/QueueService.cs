@@ -39,9 +39,11 @@ public class QueueService : IQueueService
             return;
         }
 
+        while (first < Items.Count && _playNext.Contains(Items[first])) first++; // "Play next" keeps its place
         var list = Items.ToList();
         foreach (var item in items)
             list.Insert(Random.Shared.Next(first, list.Count + 1), item);
+        if (list.Count == Items.Count) return; // nothing new
         Items.Clear();
         foreach (var item in list)
             Items.Add(item);
@@ -49,11 +51,14 @@ public class QueueService : IQueueService
         _history.RemoveAll(index => index >= first); // the others stand where they stood
     }
 
+    private readonly HashSet<QueueItem> _playNext = [];
+
     public void EnqueueNext(QueueItem item)
     {
         var insertIndex = CurrentIndex + 1;
         if (insertIndex > Items.Count) insertIndex = Items.Count;
         item.QueueIndex = insertIndex;
+        _playNext.Add(item);
         Items.Insert(insertIndex, item);
         ReindexFrom(insertIndex);
 
@@ -110,6 +115,7 @@ public class QueueService : IQueueService
     public void Clear()
     {
         Items.Clear();
+        _playNext.Clear();
         CurrentIndex = -1;
         CurrentItem = null;
         _history.Clear();

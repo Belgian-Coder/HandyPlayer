@@ -369,19 +369,21 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         });
     }
 
-    [Fact]
-    public void RestoredQueue_OpensTheSameVideo_WhenEarlierOnesAreGone()
+    [Theory]
+    [InlineData(ShuffleMode.Off)]
+    [InlineData(ShuffleMode.ContinuousShuffle)] // chosen before the queue was back
+    public void RestoredQueue_OpensTheSameVideo_WhenEarlierOnesAreGone(ShuffleMode shuffle)
     {
         _avalonia.RunOnUiThread(() =>
         {
             var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>
             {
                 [SettingKeys.RestoreQueueOnStartup] = "true",
-                [SettingKeys.QueueState] = """{"VideoIds":[1,2,3,4],"CurrentIndex":2,"WasPlaying":true}""",
+                [SettingKeys.QueueState] = """{"VideoIds":[1,2,3,4,5,6,7,8,9,10,11,12],"CurrentIndex":2,"WasPlaying":true}""",
             });
             var media = Substitute.For<IMediaFileRepository>();
-            media.GetByIdsAsync(default!).ReturnsForAnyArgs([Queued(3).Video, Queued(4).Video]);
-            var queue = new QueueService();
+            media.GetByIdsAsync(default!).ReturnsForAnyArgs(Enumerable.Range(3, 10).Select(i => Queued(i).Video).ToList());
+            var queue = new QueueService { ShuffleMode = shuffle };
             var main = new MainViewModel(
                 ViewModelTestHelpers.CreatePlayer(dispatcher, ViewModelTestHelpers.CreateHandy()),
                 CreateLibraryVm().Vm, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher, media, queue,

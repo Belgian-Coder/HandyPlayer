@@ -195,7 +195,8 @@ public partial class MainViewModel : ObservableObject
                         || _coordinator.StopCount != stops; // stopped during the lookup
                     // Videos that are gone must not move the position: count those before it that are still there.
                     var index = videoIds.Take(currentIndex).Count(mediaMap.ContainsKey);
-                    _queue.JumpTo(Math.Min(index, _queue.Items.Count - 1));
+                    // Shuffle can be on already, and then the videos came in another order.
+                    _queue.JumpTo(_queue.Items.IndexOf(queueItems[Math.Min(index, queueItems.Count - 1)]));
                 }
 
                 // Restored once: closing with an empty queue must not bring it back again.
