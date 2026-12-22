@@ -46,6 +46,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private readonly MpvWaits _waits = new();
     private long _stoppedAtMs;          // where StopAsync unloaded the file, so Play can continue there
     private int _stops;
+    private int _loads;
     private Task<bool> _reload = Task.FromResult(true); // by Play, after StopAsync
     private long _lastPositionMs;       // mpv has none any more when a file broke off
     private bool _waitsForData;         // event thread only
@@ -244,6 +245,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private async Task<bool> LoadCoreAsync(string filePath)
     {
         _logger.LogInformation("LoadAsync: {Path}", filePath);
+        Interlocked.Increment(ref _loads);
         // On a slow start the video of the last session can come before the window that mpv draws in.
         if (!_ready.Task.IsCompleted) await Task.WhenAny(_ready.Task, Task.Delay(10_000));
         _currentFilePath = filePath;
@@ -277,9 +279,9 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     public async Task PlayAsync()
     {
         _logger.LogDebug("PlayAsync");
-        var (stops, file) = (Volatile.Read(ref _stops), _currentFilePath);
+        var (stops, loads) = (Volatile.Read(ref _stops), Volatile.Read(ref _loads));
         // Play was pressed twice, and then came a stop or another video.
-        if (!_reload.IsCompleted && !await _reload && (stops != Volatile.Read(ref _stops) || file != _currentFilePath)) return;
+        if (!_reload.IsCompleted && !await _reload && (stops != Volatile.Read(ref _stops) || loads != Volatile.Read(ref _loads))) return;
         if (_currentFilePath is { } path && IsIdle)
         {
             // StopAsync (emergency stop) unloaded the file. Unpausing alone would "play" nothing.
@@ -302,16 +304,18 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     {
         var positionMs = _stoppedAtMs;
         var ready = false;
+        var load = LoadCoreAsync(path);
+        var loads = Volatile.Read(ref _loads); // another load, also of the same video, begins at its own place
         try
         {
-            ready = await LoadCoreAsync(path) && (positionMs <= 1000 || await SeekCoreAsync(positionMs));
+            ready = await load && (positionMs <= 1000 || await SeekCoreAsync(positionMs));
         }
         catch
         {
-            if (_currentFilePath == path) _stoppedAtMs = positionMs; // the next Play tries again, at the same place
+            if (loads == Volatile.Read(ref _loads)) _stoppedAtMs = positionMs; // the next Play tries again, at the same place
             throw;
         }
-        if (!ready && _currentFilePath == path && _stoppedAtMs == 0) _stoppedAtMs = positionMs; // stopped before it was there again
+        if (!ready && loads == Volatile.Read(ref _loads) && _stoppedAtMs == 0) _stoppedAtMs = positionMs; // stopped before it was there again
         return ready;
     }
 

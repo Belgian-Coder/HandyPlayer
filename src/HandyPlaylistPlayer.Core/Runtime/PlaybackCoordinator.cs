@@ -749,14 +749,18 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private bool DeviceHasScript => IsStreamingMode || (_deviceScript != null && ReferenceEquals(_deviceScript, _currentScript));
 
     /// <summary>A stop, a disconnect or the end of the video that came during a start must win.</summary>
-    private async Task StopIfNotWantedAsync(IDeviceBackend device)
+    private async Task StopIfNotWantedAsync(IDeviceBackend device, int intent)
     {
         if (!DeviceShouldPlay || _disconnecting || device.ConnectionState == DeviceConnectionState.Disconnected)
             await device.StopPlaybackAsync();
         else if (IsVideoWaiting)
         {
+            Interlocked.Exchange(ref _startAfterWait, intent);
             StopDeviceUntilTheVideoGoesOn(); // the next start waits for it
             await DeviceStopped();
+            // The video can have gone on just before this stop. Then nothing else starts the device again.
+            if (!_videoWaits && Interlocked.CompareExchange(ref _startAfterWait, -1, intent) == intent)
+                await StartAfterWaitAsync(intent);
         }
     }
 
@@ -786,7 +790,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
             _logger.LogInformation("Starting device playback (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
             await device.StartPlaybackAsync(pos);
-            await StopIfNotWantedAsync(device);
+            await StopIfNotWantedAsync(device, intent);
             return true;
         }
         catch (Exception ex)
