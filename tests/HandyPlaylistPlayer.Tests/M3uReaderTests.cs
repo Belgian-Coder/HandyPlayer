@@ -78,5 +78,9 @@ public class M3uReaderTests
         MediaItem[] library = [new() { Id = 1, FullPath = Path.Combine(Folder, "Cafe\u0301.mp4"), Filename = "Cafe\u0301", Extension = ".mp4" }];
         Assert.Equal([1], M3uReader.Match(["Caf\u00e9.mp4"], Folder, library).Select(m => m.Id));
         Assert.Equal([1], M3uReader.Match(["/elsewhere/Caf\u00e9.mp4"], Folder, library).Select(m => m.Id));
+
+        library = [new() { Id = 1, FullPath = "/lib/Album/clip.mp4", Filename = "clip", Extension = ".mp4" },
+            new() { Id = 2, FullPath = "/lib/Cafe\u0301/clip.mp4", Filename = "clip", Extension = ".mp4" }];
+        Assert.Equal([2], M3uReader.Match(["/elsewhere/Caf\u00e9/clip.mp4"], Folder, library).Select(m => m.Id));
     }
 }
