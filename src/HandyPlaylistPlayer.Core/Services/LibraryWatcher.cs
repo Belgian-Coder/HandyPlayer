@@ -41,8 +41,12 @@ public class LibraryWatcher : IDisposable
         // One start at a time, so two of them cannot both add watchers.
         await _startLock.WaitAsync();
         try { await RestartWatchersAsync(); }
+        catch (Exception ex) { _logger.LogError(ex, "Failed to watch the library folders"); }
         finally { _startLock.Release(); }
     }
+
+    /// <summary>Starts, and waits only a moment for it: a network folder that is gone can take half a minute.</summary>
+    public Task StartSoonAsync() => Task.WhenAny(Task.Run(StartAsync), Task.Delay(TimeSpan.FromSeconds(3)));
 
     private async Task RestartWatchersAsync()
     {
@@ -54,58 +58,61 @@ public class LibraryWatcher : IDisposable
         StopWatchers();
 
         var roots = await _rootRepo.GetAllAsync();
-        foreach (var root in roots.Where(r => r.IsEnabled))
+        // Beside each other: one that does not answer must not hold up the others.
+        await Task.WhenAll(roots.Where(r => r.IsEnabled).Select(root => Task.Run(() => Watch(root))));
+    }
+
+    private void Watch(Models.LibraryRoot root)
+    {
+        lock (_lock)
         {
-            lock (_lock)
+            if (_disposed) return;
+        }
+
+        try
+        {
+            if (!Directory.Exists(root.Path))
             {
-                if (_disposed) return;
+                _logger.LogWarning("Skipping watcher for offline root: {Path}", root.Path);
+                return;
             }
 
-            try
+            var watcher = new FileSystemWatcher(root.Path)
             {
-                if (!Directory.Exists(root.Path))
-                {
-                    _logger.LogWarning("Skipping watcher for offline root: {Path}", root.Path);
-                    continue;
-                }
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size, // reading or editing in place changes no list
+                InternalBufferSize = BufferSize
+            };
 
-                var watcher = new FileSystemWatcher(root.Path)
-                {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size, // reading or editing in place changes no list
-                    InternalBufferSize = BufferSize
-                };
+            watcher.Created += OnFileChanged;
+            watcher.Changed += OnFileChanged;
+            watcher.Deleted += OnFileChanged;
+            watcher.Renamed += OnFileRenamed;
+            watcher.Error += OnWatcherError;
 
-                watcher.Created += OnFileChanged;
-                watcher.Changed += OnFileChanged;
-                watcher.Deleted += OnFileChanged;
-                watcher.Renamed += OnFileRenamed;
-                watcher.Error += OnWatcherError;
+            if (!Keep(watcher)) return;
+            watcher.EnableRaisingEvents = true;
 
-                if (!Keep(watcher)) return;
-                watcher.EnableRaisingEvents = true;
-
-                // Folders have their own watcher: their events carry no extension to tell them apart by.
-                var folderWatcher = new FileSystemWatcher(root.Path)
-                {
-                    IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.DirectoryName,
-                    InternalBufferSize = BufferSize
-                };
-
-                folderWatcher.Created += OnFolderChanged; // also a folder moved in
-                folderWatcher.Deleted += OnFolderChanged;
-                folderWatcher.Renamed += OnFolderChanged;
-                folderWatcher.Error += OnWatcherError;
-
-                if (!Keep(folderWatcher)) return;
-                folderWatcher.EnableRaisingEvents = true;
-                _logger.LogInformation("Watching library root: {Path}", root.Path);
-            }
-            catch (Exception ex)
+            // Folders have their own watcher: their events carry no extension to tell them apart by.
+            var folderWatcher = new FileSystemWatcher(root.Path)
             {
-                _logger.LogWarning(ex, "Failed to create watcher for {Path} (network share?)", root.Path);
-            }
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.DirectoryName,
+                InternalBufferSize = BufferSize
+            };
+
+            folderWatcher.Created += OnFolderChanged; // also a folder moved in
+            folderWatcher.Deleted += OnFolderChanged;
+            folderWatcher.Renamed += OnFolderChanged;
+            folderWatcher.Error += OnWatcherError;
+
+            if (!Keep(folderWatcher)) return;
+            folderWatcher.EnableRaisingEvents = true;
+            _logger.LogInformation("Watching library root: {Path}", root.Path);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to create watcher for {Path} (network share?)", root.Path);
         }
     }
 

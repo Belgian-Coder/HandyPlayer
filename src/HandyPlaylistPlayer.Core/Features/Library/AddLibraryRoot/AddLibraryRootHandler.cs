@@ -13,7 +13,7 @@ public class AddLibraryRootHandler(ILibraryRootRepository repo, LibraryWatcher w
         if ((await repo.GetAllAsync()).Find(r => LibraryIndexer.PathComparer.Equals(LibraryIndexer.FolderPath(r.Path), path)) is { } same)
             return same.Id;
         var id = await repo.AddAsync(path);
-        await Task.Run(watcher.StartAsync, CancellationToken.None);
+        await watcher.StartSoonAsync();
         return id;
     }
 }

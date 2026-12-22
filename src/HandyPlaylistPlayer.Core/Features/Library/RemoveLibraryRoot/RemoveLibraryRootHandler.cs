@@ -9,7 +9,7 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
     public async Task<Unit> HandleAsync(RemoveLibraryRootCommand command, CancellationToken ct = default)
     {
         await repo.RemoveAsync(command.RootId);
-        await Task.Run(watcher.StartAsync, CancellationToken.None);
+        await watcher.StartSoonAsync();
         return Unit.Value;
     }
 }
