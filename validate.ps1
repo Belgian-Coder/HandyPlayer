@@ -83,9 +83,10 @@ function Invoke-Step([string]$Name, [string[]]$Arguments) {
     & dotnet @Arguments
     $code = $LASTEXITCODE
     if ($watch) {
-        if (Receive-Job $watch) { Write-Host "The tests did not end within $TestTimeoutMinutes minutes and were stopped." -ForegroundColor Red }
+        if (Receive-Job $watch) { if (-not $code) { $code = 124 }; Write-Host "The tests did not end within $TestTimeoutMinutes minutes and were stopped." -ForegroundColor Red }
         Remove-Job $watch -Force
     }
+    if ($null -eq $code) { $code = 1 }
     if ($code -ne 0) {
         if ($Name -eq 'test') { Write-FailedTests $started }
         Write-Host "FAILED: $Name (exit $code)" -ForegroundColor Red

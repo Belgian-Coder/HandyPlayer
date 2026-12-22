@@ -18,7 +18,7 @@ function Assert([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
 }
 if ($global:HarnessHangs) {
-    & "$root/validate.ps1" -NoBuild -TestTimeoutMinutes 0.05 6>$null
+    & "$root/validate.ps1" -NoBuild -TestTimeoutMinutes 0.05
     exit $LASTEXITCODE
 }
 if ($FailureStep) {
@@ -93,8 +93,8 @@ try {
         Assert ($LASTEXITCODE -eq 19) "$step failure must preserve exit code and stop later stages."
     }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    & (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -File $PSCommandPath -FailureStep hang
-    Assert ($LASTEXITCODE -ne 0 -and $clock.Elapsed.TotalSeconds -lt 50) 'A test that hangs must be stopped and fail.'
+    $output = & (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -File $PSCommandPath -FailureStep hang 2>&1 | Out-String
+    Assert ($LASTEXITCODE -ne 0 -and $output -match 'did not end within' -and $clock.Elapsed.TotalSeconds -lt 50) 'A test that hangs must be stopped and fail.'
     $global:LASTEXITCODE = 0
     $cacheContractShell = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
     & $cacheContractShell -NoProfile -NonInteractive -File "$root/tests/CacheRoot.Tests.ps1"
