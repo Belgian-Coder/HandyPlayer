@@ -1925,7 +1925,6 @@ public partial class SettingsViewModel : ObservableObject
     public void ApplyCapturedKey(string keyName)
     {
         if (EditingKeybinding == null) return;
-        keyName = KeybindingMap.KeyName(keyName);
 
         if (ActionUsing(keyName, EditingKeybinding.Action) is { } other)
         {

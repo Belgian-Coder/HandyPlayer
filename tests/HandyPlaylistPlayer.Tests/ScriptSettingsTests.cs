@@ -227,7 +227,8 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         device.ClearReceivedCalls();
 
         await coordinator.LoadAsync("video.mp4", null, TestContext.Current.CancellationToken);
-        await device.Received(1).SetPlaybackRateAsync(2);
+        await device.Received().SetPlaybackRateAsync(2);
+        await device.DidNotReceive().SetPlaybackRateAsync(1);
     }
 
     [Theory]
