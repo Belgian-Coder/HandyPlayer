@@ -41,6 +41,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         await d.ClickAsync("Nav.Settings");
         // Not the sidebar: a list keeps this key for itself
         Assert.True(d.Window.GetVisualDescendants().OfType<SettingsView>().Last().GetVisualDescendants().OfType<TabItem>().First(t => t.IsEffectivelyVisible).Focus());
+        d.Press(Key.PageUp, PhysicalKey.PageUp);
         d.Press(Key.PageDown, PhysicalKey.PageDown);
         await Task.Delay(100);
         UiDriver.Pump();

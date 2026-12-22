@@ -142,7 +142,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PlayAfterAPattern_OpensTheVideoAgain_WithItsPosition(bool duringTheLoad)
+    public async Task PlayAfterAPattern_GoesBackToThePlaceOfTheVideo(bool duringTheLoad)
     {
         _media.GetByIdAsync(1).Returns(Item(1, 60_000).Video);
         var script = new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] };
@@ -155,6 +155,11 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Pump();
         _coordinator.IsPatternMode.Returns(false);
         _dispatcher.ClearReceivedCalls();
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekPosition = 0;
+            _player.PlaybackSpeed = 1.5;
+        });
 
         for (var i = 0; i < 2; i++)
         {
@@ -163,10 +168,47 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         }
 
         // The first time from where the user was, the second time it is just Play
-        await _dispatcher.Received(1).SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+        await _dispatcher.Received(duringTheLoad ? 1 : 0).SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
         await _dispatcher.Received(1).SendAsync(new SeekCommand(60_000), Arg.Any<CancellationToken>());
         await _dispatcher.Received(2).SendAsync(new PlayPauseCommand(false), Arg.Any<CancellationToken>());
         Assert.Same(script, _player.CurrentScript);
+        if (!duringTheLoad) Assert.Equal(1.5, _player.PlaybackSpeed); // what the user set stays
+    }
+
+    [Fact]
+    public async Task PlayAfterAPattern_StaysAtAPlaceThatTheUserChose()
+    {
+        _media.GetByIdAsync(1).Returns(Item(1, 60_000).Video);
+        await PlayFromAQueue();
+        _coordinator.IsPatternMode.Returns(true);
+        _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
+        _coordinator.IsPatternMode.Returns(false);
+        _dispatcher.ClearReceivedCalls();
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekPosition = 2000;
+            _player.PlayPauseCommand.Execute(null);
+        });
+        await Pump();
+        await _dispatcher.Received(1).SendAsync(new PlayPauseCommand(false), Arg.Any<CancellationToken>());
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The load looked for its saved position in that moment, and then played the pattern.</summary>
+    [Fact]
+    public async Task APattern_AtTheEndOfALoad_IsNotPlayedByThatLoad()
+    {
+        var reading = new TaskCompletionSource<MediaItem?>();
+        var opened = HoldLoad(1);
+        await PlayFromAQueue();
+        _media.GetByIdAsync(1).Returns(reading.Task);
+        opened.SetResult(Unit.Value);
+        await Pump();
+        _coordinator.IsPatternMode.Returns(true);
+        reading.SetResult(Item(1, 60_000).Video);
+        await Pump();
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

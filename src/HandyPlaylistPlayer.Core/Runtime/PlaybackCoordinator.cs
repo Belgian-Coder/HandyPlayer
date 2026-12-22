@@ -153,6 +153,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await StopCoreAsync();
             ScriptSetupFailed = false;
             _isPatternMode = false;
+            _hasPatternRate = false;
             _ = _deviceBackend?.SetPlaybackRateAsync(PlaybackRate);
             _patternClock?.Dispose();
             _patternClock = null;
@@ -297,6 +298,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 LeavePattern();
                 return;
             }
+            _hasPatternRate = true;
             _ = _deviceBackend?.SetPlaybackRateAsync(1.0);
             _patternClock?.Dispose();
             _patternClock = new PatternClockMediaPlayer(pattern.DurationMs);
@@ -322,8 +324,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         if (!_isPatternMode) return;
         _currentScript = _videoScript;
-        _isPatternMode = false; // loading a video gives the device the speed of the video again
+        _isPatternMode = false;
     }
+
+    private volatile bool _hasPatternRate; // the device; it gets the speed of the video before that plays again
 
     private volatile FunscriptDocument? _deviceScript; // the script that the device has; it plays that one, whatever the video
 
@@ -815,6 +819,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
 
             if (IsLeftForLater(intent)) return true;
+            if (_hasPatternRate && !_isPatternMode)
+            {
+                _hasPatternRate = false;
+                await device.SetPlaybackRateAsync(PlaybackRate);
+            }
             // With a negative offset the script starts later than the video. The device cannot start before 0.
             while (CurrentPositionMs + TransformSettings.OffsetMs is < 0 and var early
                    && IsLatest(intent) && DeviceShouldPlay && IsDeviceReady && !IsLeftForLater(intent))
