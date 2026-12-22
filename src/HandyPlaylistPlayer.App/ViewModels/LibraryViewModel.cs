@@ -248,7 +248,7 @@ public partial class LibraryViewModel : ObservableObject
 
             // Always generate .jpg files in the background so they are ready
             // before the user opens grid view (startup, scan, add folder)
-            var pictureFiles = new CancellationTokenSource(); // two loads can be here at once
+            var pictureFiles = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token); // two loads can be here at once
             Interlocked.Exchange(ref _bgThumbnailCts, pictureFiles)?.Cancel();
             _ = EnsureThumbnailFilesAsync(pictureFiles.Token);
         }

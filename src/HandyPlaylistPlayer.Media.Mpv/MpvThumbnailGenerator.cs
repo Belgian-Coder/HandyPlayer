@@ -151,6 +151,7 @@ public class MpvThumbnailGenerator : IThumbnailService
 
             return await Task.Run(async () =>
             {
+                if (_disposed) return null;
                 if (handle == IntPtr.Zero) handle = CreateHandle();
                 if (handle != IntPtr.Zero)
                 {
@@ -203,8 +204,7 @@ public class MpvThumbnailGenerator : IThumbnailService
             if (opened != true) return (null, opened == false);
 
             var duration = MpvInterop.GetPropertyDouble(mpv, "duration");
-            if (duration <= 0) return (null, true);
-            lengthMs = (long)(duration * 1000);
+            if (duration > 0) lengthMs = (long)(duration * 1000); // some files do not say it, and still have a picture
             if (File.Exists(outputPath)) return (lengthMs, false);
 
             // PlaybackRestart signals that the frame at the start position is decoded/ready
@@ -267,9 +267,9 @@ public class MpvThumbnailGenerator : IThumbnailService
             if (ev.EventId == MpvEventId.StartFile) afterStart = false;
             if (afterStart) continue;
             if (ev.EventId == targetEvent) return true;
-            // An unreadable video never loads: go on with the next one instead of waiting for the timeout.
+            // An unreadable video never loads, and a very short one can be over: go on instead of waiting for the timeout.
             if (ev.EventId == MpvEventId.EndFile && ev.Data != IntPtr.Zero
-                && Marshal.PtrToStructure<MpvEventEndFile>(ev.Data).Reason == MpvEndFileReason.Error) return false;
+                && Marshal.PtrToStructure<MpvEventEndFile>(ev.Data).Reason is MpvEndFileReason.Error or MpvEndFileReason.Eof) return false;
         }
         return null;
     }

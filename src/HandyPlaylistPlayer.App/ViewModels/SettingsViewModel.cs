@@ -1572,7 +1572,7 @@ public partial class SettingsViewModel : ObservableObject
             await ImportJsonAsync(await reader.ReadToEndAsync());
             imported = true;
 
-            var (gpuApi, iccProfile) = (MpvGpuApiIndex, MpvIccProfile);
+            var before = AfterARestart();
 
             // Show and apply the imported settings now instead of after a restart.
             await LoadSettingsAsync();
@@ -1584,8 +1584,10 @@ public partial class SettingsViewModel : ObservableObject
             if (GetWindow?.Invoke() is Views.MainWindow mainWindow)
                 mainWindow.ReloadKeybindings(_keybindingMap);
 
-            StatusText = (gpuApi, iccProfile) == (MpvGpuApiIndex, MpvIccProfile) ? "Imported successfully."
-                : "Imported successfully. The GPU rendering API and ICC color profile change after a restart.";
+            StatusText = before.Equals(AfterARestart()) ? "Imported successfully."
+                : "Imported successfully. Some video settings change after a restart.";
+            if (_handyClient.Protocol != (SelectedProtocolIndex == 1 ? HandyProtocol.HSSP : HandyProtocol.HDSP))
+                StatusText += " The new protocol is used the next time you connect.";
         }
         catch (Exception ex) when (imported)
         {
@@ -1608,6 +1610,9 @@ public partial class SettingsViewModel : ObservableObject
     private bool _importBegan; // from then on something can be saved
 
     /// <summary>Reads the whole file before anything is saved, so a damaged file changes nothing.</summary>
+    /// <summary>The settings that the player reads only when it starts.</summary>
+    private object AfterARestart() => (MpvGpuApiIndex, MpvIccProfile, MpvVoBackendIndex, MpvVideoSync, MpvDither, MpvSubAuto, ThumbnailWidth, ThumbnailHeight);
+
     internal async Task ImportJsonAsync(string json)
     {
         _importBegan = false;
