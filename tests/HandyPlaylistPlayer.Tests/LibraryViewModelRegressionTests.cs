@@ -126,7 +126,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(1, rebuilds);
-            Assert.Equal(5000, added);
+            Assert.Equal(0, added); // one message for the whole list
             Assert.Equal(queue.Items, panel.Items.Select(i => i.QueueItem));
         });
     }
