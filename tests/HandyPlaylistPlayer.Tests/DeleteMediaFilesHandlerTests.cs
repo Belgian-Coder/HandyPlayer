@@ -58,6 +58,20 @@ public class DeleteMediaFilesHandlerTests
     }
 
     [Fact]
+    public async Task ScriptThatAScanReplacedMeanwhile_IsKept()
+    {
+        var video = new MediaItem { Id = 1, FullPath = "/nonexistent/video.mp4", IsScript = false };
+        var old = new MediaItem { Id = 2, FullPath = "/nonexistent/old.funscript", IsScript = true };
+        _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([]);
+        _pairingRepo.GetForVideoAsync(1).Returns(new Pairing { VideoFileId = 1, ScriptFileId = 3 });
+
+        await _handler.HandleAsync(new DeleteMediaFilesCommand([video, old]));
+
+        await _mediaRepo.Received(1).DeleteByIdAsync(1);
+        await _mediaRepo.DidNotReceive().DeleteByIdAsync(2);
+    }
+
+    [Fact]
     public async Task ContinuesOnPartialFailure()
     {
         var item1 = new MediaItem { Id = 1, FullPath = "/nonexistent/a.mp4", IsScript = false };

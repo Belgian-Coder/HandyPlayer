@@ -57,6 +57,7 @@ mkdir -p "$APP_BUNDLE/Contents/Resources"
 # Copy published files into the bundle
 cp -R "$PUBLISH_DIR/"* "$APP_BUNDLE/Contents/MacOS/" || { echo "ERROR: copying the app failed"; exit 1; }
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME" || { echo "ERROR: $APP_NAME is missing from the publish output"; exit 1; }
+[ -f "$APP_BUNDLE/Contents/MacOS/$APP_NAME.dll" ] || { echo "ERROR: $APP_NAME.dll is missing from the publish output"; exit 1; }
 [ -f "$APP_BUNDLE/Contents/MacOS/createdump" ] && chmod +x "$APP_BUNDLE/Contents/MacOS/createdump"
 
 # --- Bundle libmpv and ALL its dependencies from Homebrew ---

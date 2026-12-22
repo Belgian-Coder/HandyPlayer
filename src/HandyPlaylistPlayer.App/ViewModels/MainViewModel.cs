@@ -61,6 +61,7 @@ public partial class MainViewModel : ObservableObject
     private readonly IMediaFileRepository _mediaFileRepo;
     private readonly IQueueService _queue;
     private readonly LibraryWatcher _libraryWatcher;
+    private readonly IPlaybackCoordinator _coordinator;
     private readonly ILogger<MainViewModel> _logger;
 
     public PlayerViewModel Player => _playerViewModel;
@@ -76,6 +77,7 @@ public partial class MainViewModel : ObservableObject
         IMediaFileRepository mediaFileRepo,
         IQueueService queue,
         LibraryWatcher libraryWatcher,
+        IPlaybackCoordinator coordinator,
         ILogger<MainViewModel> logger)
     {
         _playerViewModel = playerViewModel;
@@ -88,6 +90,7 @@ public partial class MainViewModel : ObservableObject
         _mediaFileRepo = mediaFileRepo;
         _queue = queue;
         _libraryWatcher = libraryWatcher;
+        _coordinator = coordinator;
         _logger = logger;
 
         _playlistListViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
@@ -142,6 +145,7 @@ public partial class MainViewModel : ObservableObject
         try
         {
             await Task.Delay(delayMs); // Let UI settle and settings load
+            var stops = _coordinator.StopCount;
 
             var restoreEnabled = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.RestoreQueueOnStartup));
             if (restoreEnabled != "true") return;
@@ -180,7 +184,8 @@ public partial class MainViewModel : ObservableObject
                 // PlayerViewModel listens to CurrentItemChanged and loads it.
                 if (currentIndex >= 0)
                 {
-                    _playerViewModel.LoadNextItemPaused = root.TryGetProperty("WasPlaying", out var playing) && !playing.GetBoolean();
+                    _playerViewModel.LoadNextItemPaused = root.TryGetProperty("WasPlaying", out var playing) && !playing.GetBoolean()
+                        || _coordinator.StopCount != stops; // stopped during the lookup
                     _queue.JumpTo(Math.Min(currentIndex, _queue.Items.Count - 1));
                 }
 

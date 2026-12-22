@@ -18,13 +18,18 @@ public class DeleteMediaFilesHandler(
         // When scripts are requested without any video, delete them directly as before.
         var scriptVideoIds = new Dictionary<int, List<int>>();
         var failedScriptLookups = new HashSet<int>();
+        var replacedScripts = new HashSet<int>();
         if (videos.Count > 0)
         {
             foreach (var script in scripts)
             {
                 try
                 {
-                    scriptVideoIds[script.Id] = await pairingRepo.GetVideoIdsForScriptAsync(script.Id) ?? [];
+                    var linked = scriptVideoIds[script.Id] = await pairingRepo.GetVideoIdsForScriptAsync(script.Id) ?? [];
+                    if (linked.Count > 0) continue;
+                    // A scan can have paired the video with another script since the user was asked: keep this one.
+                    foreach (var video in videos)
+                        if (await pairingRepo.GetForVideoAsync(video.Id) != null) replacedScripts.Add(script.Id);
                 }
                 catch (Exception ex)
                 {
@@ -45,7 +50,7 @@ public class DeleteMediaFilesHandler(
         {
             if (videos.Count > 0)
             {
-                if (failedScriptLookups.Contains(script.Id))
+                if (failedScriptLookups.Contains(script.Id) || replacedScripts.Contains(script.Id))
                     continue;
 
                 // No stored pair (a video opened directly): the script belongs to the videos in this request.

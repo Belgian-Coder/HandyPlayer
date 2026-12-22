@@ -1604,7 +1604,7 @@ public partial class SettingsViewModel : ObservableObject
             foreach (var r in roots.EnumerateArray())
             {
                 var path = r.GetString();
-                if (!string.IsNullOrEmpty(path) && existingPaths.Add(path))
+                if (!string.IsNullOrWhiteSpace(path) && existingPaths.Add(path))
                     steps.Add(() => _dispatcher.SendAsync(new AddLibraryRootCommand(path)));
             }
         }

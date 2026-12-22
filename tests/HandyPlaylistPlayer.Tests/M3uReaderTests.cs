@@ -40,6 +40,20 @@ public class M3uReaderTests
     }
 
     [Fact]
+    public void RelativePath_WinsFromAnotherVideoWithTheSameName()
+    {
+        MediaItem[] library = [Video(1, "/other/near.mkv"), Video(2, "/lists/near.mkv")];
+        Assert.Equal([2], M3uReader.Match(["near.mkv"], Folder, library).Select(m => m.Id));
+    }
+
+    [Fact]
+    public void NamesThatDifferOnlyInCapitals_AreTwoVideos()
+    {
+        MediaItem[] library = [Video(1, "/v/Clip.mp4"), Video(2, "/v/clip.mp4")];
+        Assert.Equal([2, 1], M3uReader.Match([library[1].FullPath, library[0].FullPath], Folder, library).Select(m => m.Id));
+    }
+
+    [Fact]
     public void FindsAFileAddress() => Assert.Equal([6], Ids(new Uri(Library[5].FullPath).AbsoluteUri));
 
     [Theory]

@@ -49,20 +49,30 @@ public partial class QueuePanelView : UserControl
     }
 
     private QueueItemViewModel? _pictureItem;
+    private Control? _pictureRow;
 
     private void OnPictureOpening(object? sender, CancelRoutedEventArgs e)
     {
-        if (DataContext is not QueuePanelViewModel vm || (sender as Control)?.DataContext is not QueueItemViewModel item) return;
-        if (_pictureItem != null) QueuePanelViewModel.HidePicture(_pictureItem);
+        if (DataContext is not QueuePanelViewModel vm || sender is not Control { DataContext: QueueItemViewModel item } row) return;
+        FreePicture();
         _pictureItem = item;
+        _pictureRow = row;
+        row.DetachedFromVisualTree += OnPictureRowGone;
         vm.ShowPicture(item);
         e.Cancel = item.Thumbnail == null; // no empty box
     }
 
-    private void OnPictureClosing(object? sender, RoutedEventArgs e)
+    private void OnPictureClosing(object? sender, RoutedEventArgs e) => FreePicture();
+
+    // A row that is scrolled away closes its tooltip without the closing event.
+    private void OnPictureRowGone(object? sender, VisualTreeAttachmentEventArgs e) => FreePicture();
+
+    /// <summary>Frees the picture that was opened, not the one of the row: the row can have moved on to another video.</summary>
+    private void FreePicture()
     {
-        // Not the item of the row: scrolling can have given the row to another video.
+        if (_pictureRow != null) _pictureRow.DetachedFromVisualTree -= OnPictureRowGone;
         if (_pictureItem != null) QueuePanelViewModel.HidePicture(_pictureItem);
+        _pictureRow = null;
         _pictureItem = null;
     }
 

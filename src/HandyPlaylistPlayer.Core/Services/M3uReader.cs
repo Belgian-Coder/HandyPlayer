@@ -14,7 +14,12 @@ public static class M3uReader
     {
         var videos = library.Where(m => !m.IsScript).ToList();
         var byPath = new Dictionary<string, MediaItem>(StringComparer.OrdinalIgnoreCase);
-        foreach (var video in videos) byPath.TryAdd(Slashes(video.FullPath), video);
+        var bySpelling = new Dictionary<string, MediaItem>(); // Linux and macOS can hold both Clip.mp4 and clip.mp4
+        foreach (var video in videos)
+        {
+            byPath.TryAdd(Slashes(video.FullPath), video);
+            bySpelling.TryAdd(Slashes(video.FullPath), video);
+        }
         var byName = videos.ToLookup(v => v.Filename, StringComparer.OrdinalIgnoreCase);
 
         var result = new List<MediaItem>();
@@ -29,12 +34,14 @@ public static class M3uReader
         }
         return result;
 
+        MediaItem? AtPath(string path) => bySpelling.GetValueOrDefault(Slashes(path)) ?? byPath.GetValueOrDefault(Slashes(path));
+
         MediaItem? Find(string path)
         {
-            if (byPath.TryGetValue(Slashes(path), out var exact)) return exact;
+            if (AtPath(path) is { } exact) return exact;
             try
             {
-                if (byPath.TryGetValue(Slashes(Path.GetFullPath(path.Replace('\\', '/'), folder)), out var relative)) return relative;
+                if (AtPath(Path.GetFullPath(Slashes(path), folder)) is { } relative) return relative;
             }
             catch (ArgumentException) { /* not a path on this computer */ }
 
