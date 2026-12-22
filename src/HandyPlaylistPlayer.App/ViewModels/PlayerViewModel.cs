@@ -369,7 +369,7 @@ public partial class PlayerViewModel : ObservableObject
 
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                IsPlaying = state == PlaybackState.Playing;
+                IsPlaying = IsRunning(state);
                 StatusText = state switch
                 {
                     PlaybackState.Playing => "",
@@ -417,7 +417,7 @@ public partial class PlayerViewModel : ObservableObject
                     DeviceConnectionState.Error => "Not connected",
                     _ => "Disconnected"
                 };
-                if (state == DeviceConnectionState.Error) ShowDeviceProblem(userConnects ? CouldNotConnectText : ConnectionLostText);
+                if (state == DeviceConnectionState.Error) ShowDeviceProblem(userConnects ? CouldNotConnectText(_handyClient.ConnectProblem) : ConnectionLostText);
                 else ShowDeviceProblem(_coordinator.ScriptSetupFailed ? ScriptNotOnDeviceText : null);
 
                 // Update connection health indicator
@@ -433,6 +433,15 @@ public partial class PlayerViewModel : ObservableObject
                 {
                     StopAdaptiveOffset();
                 }
+            });
+        };
+
+        _coordinator.MediaFailed += (_, error) =>
+        {
+            var load = _loadVersion;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (load == _loadVersion) ErrorText = $"The video stopped ({error}). Click Play to try again.";
             });
         };
 
@@ -786,12 +795,16 @@ public partial class PlayerViewModel : ObservableObject
         });
     }
 
-    [RelayCommand]
+    /// <summary>A video that waits for data goes on by itself: the button must pause it.</summary>
+    private static bool IsRunning(PlaybackState state) => state is PlaybackState.Playing or PlaybackState.Buffering;
+
+    // Play can take a while (a slow video, a script that starts later): pause must work during that time.
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task PlayPause()
     {
         try
         {
-            var isCurrentlyPlaying = _coordinator.State == PlaybackState.Playing;
+            var isCurrentlyPlaying = IsRunning(_coordinator.State);
             if (!isCurrentlyPlaying && _videoRemoved && !_coordinator.IsPatternMode)
             {
                 StatusText = "Open a video first";
@@ -801,7 +814,7 @@ public partial class PlayerViewModel : ObservableObject
 
             // Sync button state with actual coordinator state after command completes,
             // in case the async Post() from PlaybackStateChanged hasn't arrived yet
-            IsPlaying = _coordinator.State == PlaybackState.Playing;
+            IsPlaying = IsRunning(_coordinator.State);
         }
         catch (Exception ex)
         {
@@ -852,7 +865,7 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     private async Task MoveToBottomAndPause()
     {
-        var wasPlaying = _coordinator.State == PlaybackState.Playing;
+        var wasPlaying = IsRunning(_coordinator.State);
         await _coordinator.PauseAsync();
         // Pausing already sends the device to the bottom.
         if (!wasPlaying && _handyClient != null && _handyClient.ConnectionState == DeviceConnectionState.Connected)
@@ -901,9 +914,7 @@ public partial class PlayerViewModel : ObservableObject
                 if (dir != null)
                 {
                     var baseName = Path.GetFileNameWithoutExtension(videoPath);
-                    var paired = Path.Combine(dir, baseName + ".funscript");
-                    if (File.Exists(paired))
-                        scriptPath = paired;
+                    scriptPath = new[] { Path.Combine(dir, baseName + ".funscript"), videoPath + ".funscript" }.FirstOrDefault(File.Exists);
                 }
 
                 // Clear queue and enqueue as a single item so LoadAndPlayItem handles
@@ -968,6 +979,16 @@ public partial class PlayerViewModel : ObservableObject
             return;
         }
         ClearMediaError();
+        if (_opening is { } opening) // still busy: open it again with this script, for the saved position and the start
+        {
+            LoadNextItemPaused = opening.Paused || _coordinator.StopCount != opening.Stops;
+            await LoadAndPlayItem(new QueueItem
+            {
+                Video = opening.Item.Video,
+                Script = new MediaItem { FullPath = scriptPath, Filename = Path.GetFileName(scriptPath), Extension = ".funscript", IsScript = true },
+            });
+            return;
+        }
         var load = _loadVersion;
         var playing = IsVideoPlaying;
         var positionMs = (long)SeekPosition;
@@ -1044,6 +1065,7 @@ public partial class PlayerViewModel : ObservableObject
 
     private int _seekNumber;      // only the newest seek may move the seek bar and end the seeking
     private long? _stepTarget;    // where the running step goes: the next quick step starts there
+    private long _stepAt;
 
     public void OnSeekStarted()
     {
@@ -1139,8 +1161,11 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>The next queue item is loaded but waits for Play. Used when the last session was not playing.</summary>
     public bool LoadNextItemPaused { get; set; }
 
+    private (QueueItem Item, bool Paused, int Stops)? _opening; // the video that the player is opening now
+
     private async Task LoadAndPlayItem(QueueItem item)
     {
+        _opening = null;
         var load = ++_loadVersion;
         var stops = _coordinator.StopCount;
         var paused = LoadNextItemPaused;
@@ -1154,6 +1179,7 @@ public partial class PlayerViewModel : ObservableObject
         _mediaJustEnded = false;
         _currentMediaFileId = 0; // set again once the new video is loaded
         SeekPosition = 0;
+        _stepTarget = null;
 
         // Clear A-B loop, speed, equalizer, and per-video flags when loading a new track
         LoopStartMs = null;
@@ -1195,9 +1221,17 @@ public partial class PlayerViewModel : ObservableObject
         CurrentVideoPath = item.Video.FullPath;
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ClearMediaError();
-        await _dispatcher.SendAsync(new LoadMediaCommand(
-            CurrentVideoPath, string.IsNullOrEmpty(CurrentScriptPath) ? null : CurrentScriptPath));
-        if (load != _loadVersion) return;
+        _opening = (item, paused, stops);
+        try
+        {
+            await _dispatcher.SendAsync(new LoadMediaCommand(
+                CurrentVideoPath, string.IsNullOrEmpty(CurrentScriptPath) ? null : CurrentScriptPath));
+        }
+        finally
+        {
+            if (load == _loadVersion) _opening = null;
+        }
+        if (load != _loadVersion || _coordinator.IsPatternMode) return; // a pattern was started meanwhile
 
         // Update heatmap with loaded script (direct assignment — already on UI thread)
         CurrentScript = _coordinator.CurrentScript;
@@ -1354,7 +1388,13 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    internal const string CouldNotConnectText = "Could not connect. Check the key, and that the Handy is on and online.";
+    internal static string CouldNotConnectText(HandyConnectProblem problem) => problem switch
+    {
+        HandyConnectProblem.NoInternet => "Could not connect: the Handy server gives no answer. Check your internet connection.",
+        HandyConnectProblem.TooManyRequests => "Could not connect: too many requests in a short time. Wait a minute, then click Connect again.",
+        HandyConnectProblem.ServerProblem => "Could not connect: the Handy server has a problem. Your key can be right. Try again in a few minutes.",
+        _ => "Could not connect. Check the key, and that the Handy is on and online.",
+    };
     internal const string ConnectionLostText = "The connection with the Handy was lost. Click Connect to try again.";
     internal const string ScriptNotOnDeviceText =
         "The Handy did not take the script, so it does not move. Check your internet connection. HandyPlayer tries again while the video plays.";
@@ -1406,9 +1446,13 @@ public partial class PlayerViewModel : ObservableObject
 
     private async Task SeekStepAsync(Func<long, long> step)
     {
-        var target = step(_stepTarget ?? _coordinator.CurrentPositionMs);
+        // From the target only while the video is not there yet. The step itself can take longer: it waits for the device.
+        var now = _coordinator.CurrentPositionMs;
+        var arrived = _stepTarget is not { } goal || (now >= goal && now < goal + _seekStepMs / 2) || Environment.TickCount64 - _stepAt > 3000;
+        var target = step(arrived ? now : _stepTarget!.Value);
         var seek = BeginSeeking();
         _stepTarget = target;
+        _stepAt = Environment.TickCount64;
         SeekPosition = target;
         TimeDisplay = FormatTime(target, _coordinator.DurationMs);
         try { await _dispatcher.SendAsync(new SeekCommand(target)); }

@@ -527,6 +527,81 @@ public class PlaybackCoordinatorTests
         _backend.ClearReceivedCalls();
     }
 
+    private void RaiseVideo(PlaybackState state) =>
+        _player.StateChanged += Raise.EventWith(_player, new PlaybackStateChangedEventArgs(state));
+
+    /// <summary>In HSSP the device plays by itself: it went on while a slow network folder kept the video waiting.</summary>
+    [Fact]
+    public async Task AVideoThatWaitsForData_StopsTheDevice_UntilItGoesOn()
+    {
+        await PlayWithScriptAsync();
+        _player.PositionMs.Returns(20_000);
+
+        RaiseVideo(PlaybackState.Buffering);
+        Assert.Equal(PlaybackState.Buffering, _coordinator.State);
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+
+        RaiseVideo(PlaybackState.Playing);
+        Assert.Equal(PlaybackState.Playing, _coordinator.State);
+        await _backend.Received(1).StartPlaybackAsync(20_000, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AVideoThatWaitsForData_AfterASeek_StartsTheDeviceWhenItGoesOn()
+    {
+        await PlayWithScriptAsync();
+        var video = new TaskCompletionSource();
+        _player.SeekAsync(20_000).Returns(video.Task);
+        var seek = _coordinator.SeekAsync(20_000);
+        RaiseVideo(PlaybackState.Buffering);
+        _player.PositionMs.Returns(20_000);
+        video.SetResult();
+        await seek;
+        Assert.Equal(PlaybackState.Buffering, _coordinator.State);
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+
+        RaiseVideo(PlaybackState.Playing);
+        await _backend.Received(1).StartPlaybackAsync(20_000, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AVideoThatWaitsForData_AndIsPaused_DoesNotStartTheDevice()
+    {
+        await PlayWithScriptAsync();
+        RaiseVideo(PlaybackState.Buffering);
+        await _coordinator.PauseAsync();
+
+        RaiseVideo(PlaybackState.Playing); // mpv reports late
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        Assert.Equal(PlaybackState.Paused, _coordinator.State);
+    }
+
+    [Fact]
+    public async Task AVideoThatBreaksOff_StopsTheDevice_AndIsNotSeenAsWatched()
+    {
+        await PlayWithScriptAsync();
+        var (ended, reason) = (false, "");
+        _coordinator.MediaEnded += (_, _) => ended = true;
+        _coordinator.MediaFailed += (_, text) => reason = text;
+
+        _player.MediaFailed += Raise.Event<EventHandler<string>>(_player, "loading failed");
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        Assert.Equal(PlaybackState.Stopped, _coordinator.State);
+        Assert.Equal("loading failed", reason);
+        Assert.False(ended);
+    }
+
+    /// <summary>When mpv refuses the seek, the video goes on where it was, and so must the device.</summary>
+    [Fact]
+    public async Task ASeekThatDoesNotHappen_LeavesTheDeviceWithTheVideo()
+    {
+        await PlayWithScriptAsync();
+        _player.PositionMs.Returns(3000);
+        await _coordinator.SeekAsync(40_000);
+        await _backend.Received(1).StartPlaybackAsync(3000, Arg.Any<CancellationToken>());
+    }
+
     /// <summary>In HSSP the device plays by itself. It went on at the old place while a slow video was still seeking.</summary>
     [Fact]
     public async Task Seek_StopsTheDeviceFirst_AndOnlyTheNewestSeekStartsIt()
@@ -541,12 +616,38 @@ public class PlaybackCoordinatorTests
         var newer = _coordinator.SeekAsync(9000);
         first.SetResult();
         await older;
-        await _backend.DidNotReceive().SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
 
+        _player.PositionMs.Returns(9010);
         second.SetResult();
         await newer;
-        await _backend.Received(1).SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
-        await _backend.Received(1).SeekPlaybackAsync(9000, Arg.Any<CancellationToken>());
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        await _backend.Received(1).StartPlaybackAsync(9010, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A start that waited for something else must not run while the video is still seeking.</summary>
+    [Fact]
+    public async Task AStartThatWaits_IsLeftToTheSeek()
+    {
+        var position = 0L;
+        _player.PositionMs.Returns(_ => Interlocked.Read(ref position));
+        _coordinator.TransformSettings = new TransformSettings { OffsetMs = -300 };
+        _parser.ParseFileAsync("script.funscript").Returns(new FunscriptDocument { Actions = [new(0, 0), new(60_000, 100)] });
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadAsync("video.mp4", "script.funscript");
+        var play = _coordinator.PlayAsync(); // waits for the script to begin
+        var video = new TaskCompletionSource();
+        _player.SeekAsync(30_000).Returns(video.Task);
+
+        var seek = _coordinator.SeekAsync(30_000);
+        Interlocked.Exchange(ref position, 30_000); // mpv names the target before the picture is there
+        await play;
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+
+        video.SetResult();
+        await seek;
+        await _backend.Received(1).StartPlaybackAsync(29_700, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -563,7 +664,6 @@ public class PlaybackCoordinatorTests
         await seek;
         await play;
 
-        await _backend.DidNotReceive().SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
@@ -630,14 +730,14 @@ public class PlaybackCoordinatorTests
         await LoadScriptAsync();
         await _coordinator.PlayAsync();
         _backend.ClearReceivedCalls();
-        _backend.SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("no script")));
+        _backend.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("no script")), Task.CompletedTask);
 
         await _coordinator.SeekAsync(500);
         await Task.Delay(50, TestContext.Current.CancellationToken);
 
         await _backend.Received(1).SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>());
-        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        await _backend.Received(2).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -712,11 +812,12 @@ public class PlaybackCoordinatorTests
         _backend.DisconnectAsync().Returns(stopping.Task);
 
         var disconnect = _coordinator.DisconnectDeviceAsync();
+        _backend.ClearReceivedCalls();
         await _coordinator.SeekAsync(5000);
         stopping.SetResult();
         await disconnect;
 
-        await _backend.DidNotReceive().SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -726,9 +827,10 @@ public class PlaybackCoordinatorTests
         await _coordinator.PlayAsync();
         _backend.ClearReceivedCalls();
         var seeking = new TaskCompletionSource();
-        _backend.SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(seeking.Task);
+        _backend.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(seeking.Task);
 
         var seek = _coordinator.SeekAsync(5000);
+        _backend.ClearReceivedCalls(); // the stop that begins the seek
         await _coordinator.DisconnectDeviceAsync();
         _backend.ConnectionState.Returns(DeviceConnectionState.Disconnected);
         seeking.SetResult(); // the play of the seek reaches the device last
@@ -787,7 +889,7 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
-    public async Task Reconnect_WhileTheVideoBuffers_StartsTheDeviceAgain()
+    public async Task Reconnect_WhileTheVideoBuffers_StartsTheDeviceWhenTheVideoGoesOn()
     {
         await LoadScriptAsync();
         await _coordinator.PlayAsync();
@@ -798,6 +900,9 @@ public class PlaybackCoordinatorTests
 
         RaiseConnection(DeviceConnectionState.Connected);
 
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+
+        RaiseVideo(PlaybackState.Playing);
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 

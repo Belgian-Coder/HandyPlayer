@@ -397,6 +397,28 @@ public class HandyApiClientTests
         await hosting.Received(2).UploadScriptAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Every failure said "Check the key", also when the key was right.</summary>
+    [Theory]
+    [InlineData(200, """{"connected":false}""", HandyConnectProblem.DeviceOffline, "Check the key")]
+    [InlineData(400, "", HandyConnectProblem.DeviceOffline, "Check the key")]
+    [InlineData(429, "", HandyConnectProblem.TooManyRequests, "Wait a minute")]
+    [InlineData(503, "", HandyConnectProblem.ServerProblem, "server has a problem")]
+    [InlineData(0, "", HandyConnectProblem.NoInternet, "internet connection")]
+    public async Task AFailedConnect_SaysWhatToCheck(int status, string body, HandyConnectProblem problem, string text)
+    {
+        var http = new ScriptedHandler((_, _) => status == 0
+            ? Task.FromException<HttpResponseMessage>(new HttpRequestException("no such host"))
+            : Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") }));
+        var client = new HandyApiClient(Substitute.For<IScriptHostingService>(), new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+
+        Assert.False(await client.ConnectAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(problem, client.ConnectProblem);
+        Assert.Contains(text, HandyPlaylistPlayer.App.ViewModels.PlayerViewModel.CouldNotConnectText(problem), StringComparison.Ordinal);
+    }
+
     private sealed class ScriptedHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
         : HttpMessageHandler
     {

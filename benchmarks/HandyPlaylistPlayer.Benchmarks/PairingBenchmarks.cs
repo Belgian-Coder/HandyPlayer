@@ -84,6 +84,10 @@ public class AutoPairingBenchmarks
         public Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths) => throw new NotSupportedException();
         public Task DeleteByIdAsync(int id) => throw new NotSupportedException();
         public Task MarkWatchedAsync(int id, DateTime? watchedAt) => throw new NotSupportedException();
+        public Task MarkWatchedAsync(IReadOnlyCollection<int> ids, DateTime? watchedAt) => throw new NotSupportedException();
+        public Task SaveDurationAsync(int id, long? fileSize, long durationMs) => throw new NotSupportedException();
+        public Task RenamePathAsync(int id, string newFullPath, int rootId) => throw new NotSupportedException();
+        public Task MergeIntoAsync(int id, int targetId) => throw new NotSupportedException();
         public Task SaveLastPositionAsync(int id, long? positionMs) => throw new NotSupportedException();
         public Task UpdateFileHashAsync(int id, string hash) => throw new NotSupportedException();
         public Task RelocateAsync(int id, string newFullPath) => throw new NotSupportedException();

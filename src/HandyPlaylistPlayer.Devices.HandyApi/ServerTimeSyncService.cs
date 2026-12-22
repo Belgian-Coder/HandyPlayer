@@ -25,13 +25,34 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
 
     private const long ClockJumpMs = 250; // more than what a slow network makes of it
 
+    // The clock of the computer against a timer that it cannot change, as they were at the last measurement
+    private (DateTimeOffset Clock, long Timer)? _measured;
+    private readonly Lock _measuredLock = new();
+
+    private void Measured()
+    {
+        lock (_measuredLock) _measured = (UtcNow(), Stopwatch.GetTimestamp());
+    }
+
+    /// <summary>The computer slept or its clock was set since the last measurement: the server time can be wrong.</summary>
+    public bool ClockJumped
+    {
+        get
+        {
+            lock (_measuredLock)
+                return _measured is { } then
+                    && Math.Abs((UtcNow() - then.Clock - Stopwatch.GetElapsedTime(then.Timer)).TotalMilliseconds) > ClockJumpMs;
+        }
+    }
+
     /// <summary>
     /// Quick RTT probe (5 rounds) — updates AvgRoundTripMs without full time sync. When the clock of the computer
     /// jumped since that sync, the offset follows it; otherwise the device would play its script too early or too late.
     /// </summary>
     public async Task<long> ProbeRttAsync(HttpClient client, CancellationToken ct = default)
     {
-        var rounds = new List<(long Rtd, long Offset)>(5);
+        var rtds = new List<long>(5);
+        var clock = new List<(long Rtd, long Offset)>(5);
         for (int i = 0; i < 5; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -44,22 +65,25 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
                 var rtd = (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 // An error reply never reached the device, so its round trip is not a measurement.
                 if (HandyApiException.FromResponse(resp, body) != null) continue;
+                rtds.Add(rtd);
                 var time = System.Text.Json.JsonSerializer.Deserialize(body, HandyApiJsonContext.Default.HandyServerTimeResponse);
-                if (time is { ServerTime: > 0 }) rounds.Add((rtd, time.ServerTime - (sent + rtd / 2)));
+                if (time is { ServerTime: > 0 }) clock.Add((rtd, time.ServerTime - (sent + rtd / 2)));
             }
             catch { /* skip failed round */ }
         }
 
-        if (rounds.Count == 0) return Interlocked.Read(ref _avgRtdMs);
+        if (rtds.Count == 0) return Interlocked.Read(ref _avgRtdMs);
 
-        // Use the median to avoid outlier spikes, and the fastest round for the clock: it is the most precise one.
-        rounds.Sort();
-        var median = rounds[rounds.Count / 2].Rtd;
+        // Use median to avoid outlier spikes
+        rtds.Sort();
+        var median = rtds[rtds.Count / 2];
         Interlocked.Exchange(ref _avgRtdMs, median);
 
-        var (fastest, offset) = rounds[0];
+        if (!_synced || clock.Count < 3) return median;
+        Measured();
+        var (fastest, offset) = clock.Min(); // the fastest round is the most precise one
         var jump = offset - Interlocked.Read(ref _offsetMs);
-        if (_synced && rounds.Count >= 3 && Math.Abs(jump) > ClockJumpMs + fastest / 2)
+        if (Math.Abs(jump) > ClockJumpMs + fastest / 2)
         {
             logger.LogWarning("The clock of this computer jumped by {Jump}ms; the server time follows it", -jump);
             Interlocked.Exchange(ref _offsetMs, offset);
@@ -142,6 +166,7 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
 
         Interlocked.Exchange(ref _offsetMs, (long)((double)sum / filteredCount));
         _synced = true;
+        Measured();
 
         long rtdSum = 0;
         foreach (var r in rtds) rtdSum += r;

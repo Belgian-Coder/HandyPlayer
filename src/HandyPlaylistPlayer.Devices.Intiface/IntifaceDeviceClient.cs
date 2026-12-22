@@ -57,11 +57,6 @@ public class IntifaceDeviceClient(ILogger<IntifaceDeviceClient> logger) : IDevic
         return Task.CompletedTask;
     }
 
-    public Task SeekPlaybackAsync(long positionMs, CancellationToken ct = default)
-    {
-        return Task.CompletedTask;
-    }
-
     public async Task SendPositionAsync(int position, int durationMs, CancellationToken ct = default)
     {
         // Will send LinearCmd via Buttplug in Phase 4

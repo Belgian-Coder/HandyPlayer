@@ -74,7 +74,6 @@ public class DeviceSafetyTests
 
     [Theory]
     [InlineData("start")]
-    [InlineData("seek")]
     [InlineData("resync")]
     public async Task Stop_WhilePlayIsOnItsWay_LeavesTheDeviceStopped(string source)
     {
@@ -92,7 +91,6 @@ public class DeviceSafetyTests
         var play = source switch
         {
             "start" => client.StartPlaybackAsync(0, Ct),
-            "seek" => client.SeekPlaybackAsync(60_000, Ct),
             _ => client.ResyncAsync(60_000, Ct),
         };
         await WaitFor(() => api.Count("play") > plays, "the play command");
@@ -680,6 +678,39 @@ public class DeviceSafetyTests
         Assert.Equal(4, api.Count("xpt"));
     }
 
+    /// <summary>The first attempt gets no answer at all. It also counts as one failure, not as three.</summary>
+    [Fact]
+    public async Task Hdsp_ALastMoveWithoutAnAnswer_IsSentAgain()
+    {
+        var hang = 1;
+        var api = new FakeApi(async c =>
+        {
+            if (c == "xpt" && Interlocked.Decrement(ref hang) >= 0) await Task.Delay(Timeout.Infinite, Ct);
+            return Ok;
+        });
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+
+        await client.SendPositionAsync(0, 500, Ct);
+
+        await WaitFor(() => api.Count("xpt") == 2, "the second attempt");
+        Assert.Equal(DeviceConnectionState.Connected, client.ConnectionState);
+    }
+
+    [Fact]
+    public async Task Hdsp_OneRefusedMove_StartsNoReconnect()
+    {
+        var api = new FakeApi(c => Task.FromResult(c == "xpt" ? PlayFailed : Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+
+        await client.SendPositionAsync(0, 500, Ct);
+        await WaitFor(() => api.Count("xpt") == 3, "three attempts");
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(DeviceConnectionState.Connected, client.ConnectionState);
+    }
+
     /// <summary>After a restart of the device it is in another mode: it refused everything while the app said "Connected".</summary>
     [Fact]
     public async Task Hdsp_ADeviceInAnotherMode_GetsItsModeAgain()
@@ -728,8 +759,27 @@ public class DeviceSafetyTests
         await sync.ProbeRttAsync(http, Ct);
         Assert.InRange(sync.GetEstimatedServerTime() - before, -50, 50);
 
+        Assert.False(sync.ClockJumped);
         clock += TimeSpan.FromSeconds(90); // the fake server stays at its time
+        Assert.True(sync.ClockJumped); // a play measures again first
         await sync.ProbeRttAsync(http, Ct);
         Assert.InRange(sync.GetEstimatedServerTime() - before, -250, 250);
+        Assert.False(sync.ClockJumped);
+    }
+
+    [Fact]
+    public async Task Hdsp_ShortCommandsAfterALongOne_DoNotHideThatItStillRuns()
+    {
+        var api = new FakeApi(command => command == "xpt" ? throw new HttpRequestException("offline") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.SendPositionAsync(100, 5000, Ct);
+        for (var i = 0; i < 3; i++) await client.SendPositionAsync(50, 20, Ct);
+        await WaitFor(() => client.ConnectionState == DeviceConnectionState.Connecting, "the reconnect");
+        await Task.Delay(1100, Ct); // the short ones are over, the long one is not
+
+        var modes = api.Count("mode:1");
+        await client.DisconnectAsync();
+        Assert.True(api.Count("mode:1") > modes);
     }
 }

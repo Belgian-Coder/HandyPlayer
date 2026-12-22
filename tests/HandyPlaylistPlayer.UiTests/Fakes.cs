@@ -89,7 +89,6 @@ public sealed class FakeDevice : IDeviceBackend
     public Task SetupScriptAsync(FunscriptDocument script, CancellationToken ct = default) { Calls.Enqueue("SetupScript"); return Task.CompletedTask; }
     public Task StartPlaybackAsync(long startTimeMs, CancellationToken ct = default) { Calls.Enqueue("Start"); return Task.CompletedTask; }
     public Task StopPlaybackAsync(CancellationToken ct = default) { Calls.Enqueue("Stop"); return Task.CompletedTask; }
-    public Task SeekPlaybackAsync(long positionMs, CancellationToken ct = default) => Task.CompletedTask;
     public Task ResyncAsync(long mediaTimeMs, CancellationToken ct = default) => Task.CompletedTask;
     public Task EmergencyStopAsync() { Calls.Enqueue("EmergencyStop"); return Task.CompletedTask; }
 

@@ -60,7 +60,13 @@ public class FilenameNormalizerTests
     [Theory]
     [InlineData("Cool_Scene_1080p_60fps_hevc.mp4", "Cool_Scene.funscript", true)]
     [InlineData("Cafe\u0301.mp4", "Caf\u00e9.funscript", true)] // macOS and Windows store this name differently
+    [InlineData("Scene_VR_180.mp4", "Scene.funscript", true)]
+    [InlineData("Session_180.mp4", "Session_360.funscript", false)]
     [InlineData("Movie.trailer.mp4", "Movie.funscript", false)]
+    [InlineData("Movie (Trailer).mp4", "Movie.funscript", false)]
+    [InlineData("Movie [HD Preview].mp4", "Movie.funscript", false)]
+    [InlineData("Movie (Trailer).mp4", "Movie [trailer].funscript", true)]
+    [InlineData("Movie (2023) [Studio].mp4", "Movie.funscript", true)]
     [InlineData("Movie.mp4", "Movie_preview.funscript", false)]
     public void Normalize_VideoAndScript(string video, string script, bool same) =>
         Assert.Equal(same, _normalizer.Normalize(video) == _normalizer.Normalize(script));

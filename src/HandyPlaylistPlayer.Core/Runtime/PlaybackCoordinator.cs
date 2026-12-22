@@ -11,7 +11,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private readonly ILogger<PlaybackCoordinator> _logger;
     private readonly Lock _engineLock = new();
     private readonly SemaphoreSlim _loadLock = new(1, 1);
-    private volatile bool _isSeeking;
+    private bool _isSeeking => Volatile.Read(ref _seeksDone) != Volatile.Read(ref _seekNumber);
 
     // Every play, pause, stop, load and emergency stop is a new intent. Work that awaited something checks that
     // its intent is still the latest before it moves the device, so a late play can never undo a stop.
@@ -88,6 +88,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public event EventHandler<long>? PositionChanged;
     public event EventHandler<DeviceConnectionState>? DeviceStateChanged;
     public event EventHandler? MediaEnded;
+    public event EventHandler<string>? MediaFailed;
     public event EventHandler? ScriptSetupFailedChanged;
 
     private int _scriptSetupFailed;
@@ -116,12 +117,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _mediaPlayer.StateChanged -= OnMediaStateChanged;
             _mediaPlayer.PositionChanged -= OnMediaPositionChanged;
             _mediaPlayer.MediaEnded -= OnMediaEnded;
+            _mediaPlayer.MediaFailed -= OnMediaFailed;
         }
 
         _mediaPlayer = mediaPlayer;
         _mediaPlayer.StateChanged += OnMediaStateChanged;
         _mediaPlayer.PositionChanged += OnMediaPositionChanged;
         _mediaPlayer.MediaEnded += OnMediaEnded;
+        _mediaPlayer.MediaFailed += OnMediaFailed;
     }
 
     public void SetDeviceBackend(IDeviceBackend backend)
@@ -369,7 +372,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         // Before the device: a reconnect that finishes right now starts the device only when the state is "playing".
         SetState(PlaybackState.Playing);
 
-        await SeekStopped(); // the stop of a seek that runs now would end this start
+        await DeviceStopped(); // the stop of a seek that runs now would end this start
         var sync = Volatile.Read(ref _syncTask);
         if (!IsDeviceReady)
             _logger.LogWarning("Device playback NOT started: connected={Conn}, hasScript={Script}",
@@ -585,21 +588,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogInformation("SeekAsync: position={Position}ms, isStreaming={IsStream}", positionMs, IsStreamingMode);
 
         var intent = Volatile.Read(ref _intent);
-        var seek = Interlocked.Increment(ref _seekNumber);
-        bool IsNewest() => Volatile.Read(ref _seekNumber) == seek;
-        bool DevicePlaysTheScript() => DeviceShouldPlay && State == PlaybackState.Playing && !IsStreamingMode && IsDeviceReady && DeviceHasScript;
-
-        // Suppress HSSP resync during the entire seek operation (media seek + device seek)
-        _isSeeking = true;
+        Interlocked.Exchange(ref _seekIntent, intent);
+        var seek = Interlocked.Increment(ref _seekNumber); // from here on: no resync, and no start by anything else
         try
         {
             // The device plays the script by itself: it must not go on at the old place while a slow video seeks.
             // Only when playing: seeking while paused or stopped just shows another frame.
-            if (DevicePlaysTheScript())
-            {
-                var stop = CatchAsync(() => _deviceBackend!.StopPlaybackAsync());
-                lock (_seekStopLock) _seekStop = _seekStop.IsCompleted ? stop : Task.WhenAll(_seekStop, stop);
-            }
+            if (DevicePlaysTheScript) StopDeviceUntilTheVideoGoesOn();
 
             if (_isPatternMode)
             {
@@ -611,39 +606,42 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 await _mediaPlayer.SeekAsync(positionMs);
             }
 
-            if (!IsNewest()) return; // that one starts the device, at the right place
-            await SeekStopped(); // a late stop would end the new start
-
-            if (DevicePlaysTheScript()) await WaitForScriptStartAsync(() => IsNewest() && IsLatest(intent) && DeviceShouldPlay);
-
-            // After a new play or another video, that play starts the device.
-            if (IsNewest() && IsLatest(intent) && DevicePlaysTheScript())
-            {
-                var now = CurrentPositionMs; // the video plays on while the device stops
-                if (now < positionMs || now > positionMs + 5000) now = positionMs;
-                await _deviceBackend!.SeekPlaybackAsync(Math.Max(0, now + TransformSettings.OffsetMs));
-                await StopIfNotWantedAsync(_deviceBackend);
-            }
-            // Streaming engine automatically picks up the new position on next tick
+            if (seek == Volatile.Read(ref _seekNumber)) await DeviceStopped(); // a late stop would end the new start
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to seek device playback");
-            if (IsNewest() && DeviceShouldPlay && !IsStreamingMode && IsDeviceReady) _ = StartDeviceSync(); // it may have lost the script
+            _logger.LogError(ex, "Failed to seek"); // the device goes on where the video is
         }
         finally
         {
-            if (IsNewest()) _isSeeking = false;
+            int done;
+            while ((done = Volatile.Read(ref _seeksDone)) < seek && Interlocked.CompareExchange(ref _seeksDone, seek, done) != done) { }
         }
+
+        if (seek != Volatile.Read(ref _seekNumber)) return; // that one starts the device, at the right place
+        ShowWhetherTheVideoWaits();
+        // The streaming engine follows the video by itself.
+        var left = Interlocked.CompareExchange(ref _startAfterSeek, -1, intent) == intent;
+        if ((left || DevicePlaysTheScript) && !await StartDeviceAsync(intent) && IsLatest(intent)) _ = StartDeviceSync();
     }
 
-    private int _seekNumber;
-    private readonly Lock _seekStopLock = new();
-    private Task _seekStop = Task.CompletedTask; // the stops that seeks sent; never fails
+    private int _seekNumber; // the newest seek
+    private int _seeksDone;  // the newest seek that is done
+    private readonly Lock _deviceStopLock = new();
+    private Task _deviceStop = Task.CompletedTask; // the stops for a seek or a video that waits; never fails
 
-    private Task SeekStopped()
+    private bool DevicePlaysTheScript => DeviceShouldPlay && State is (PlaybackState.Playing or PlaybackState.Buffering)
+        && !IsStreamingMode && IsDeviceReady && DeviceHasScript;
+
+    private void StopDeviceUntilTheVideoGoesOn()
     {
-        lock (_seekStopLock) return _seekStop;
+        var stop = CatchAsync(() => _deviceBackend!.StopPlaybackAsync());
+        lock (_deviceStopLock) _deviceStop = _deviceStop.IsCompleted ? stop : Task.WhenAll(_deviceStop, stop);
+    }
+
+    private Task DeviceStopped()
+    {
+        lock (_deviceStopLock) return _deviceStop;
     }
 
     public async Task ConnectDeviceAsync(CancellationToken ct = default)
@@ -753,7 +751,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     /// <summary>A stop, a disconnect or the end of the video that came during a start must win.</summary>
     private async Task StopIfNotWantedAsync(IDeviceBackend device)
     {
-        if (!DeviceShouldPlay || _disconnecting || device.ConnectionState == DeviceConnectionState.Disconnected)
+        if (!DeviceShouldPlay || _disconnecting || IsVideoWaiting || device.ConnectionState == DeviceConnectionState.Disconnected)
             await device.StopPlaybackAsync();
     }
 
@@ -774,8 +772,12 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 return true;
             }
 
-            await WaitForScriptStartAsync(() => IsLatest(intent) && DeviceShouldPlay);
-            if (!IsLatest(intent) || !DeviceShouldPlay || !IsDeviceReady) return true;
+            if (IsLeftForLater(intent)) return true;
+            // With a negative offset the script starts later than the video. The device cannot start before 0.
+            while (CurrentPositionMs + TransformSettings.OffsetMs is < 0 and var early
+                   && IsLatest(intent) && DeviceShouldPlay && IsDeviceReady && !IsLeftForLater(intent))
+                await Task.Delay((int)Math.Clamp(-early, 5, 50));
+            if (!IsLatest(intent) || !DeviceShouldPlay || !IsDeviceReady || IsLeftForLater(intent)) return true;
             var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
             _logger.LogInformation("Starting device playback (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
             await device.StartPlaybackAsync(pos);
@@ -789,12 +791,40 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
     }
 
-    /// <summary>With a negative offset the script starts later than the video. The device cannot start before 0.</summary>
-    private async Task WaitForScriptStartAsync(Func<bool> wanted)
+    private int _seekIntent = -1;    // the play in which the running seek began
+    private int _startAfterSeek = -1; // the play whose start was left to that seek
+
+    /// <summary>During a seek the video is not there yet: the end of the seek starts the device.</summary>
+    private bool IsLeftToSeek(int intent)
     {
-        var limit = Environment.TickCount64 + 5000; // a video that does not run must not keep the device waiting
-        while (CurrentPositionMs + TransformSettings.OffsetMs is < 0 and var early && wanted() && Environment.TickCount64 < limit)
-            await Task.Delay((int)Math.Clamp(-early, 5, 50));
+        if (!_isSeeking || Volatile.Read(ref _seekIntent) != intent) return false;
+        Interlocked.Exchange(ref _startAfterSeek, intent);
+        return _isSeeking; // when it just ended, it may not have seen this
+    }
+
+    private volatile bool _videoWaits; // for data, for example from a slow network folder
+    private int _startAfterWait = -1;  // the play whose start was left to the moment that the video goes on
+
+    private bool IsVideoWaiting => _videoWaits && !_isPatternMode;
+
+    private bool IsLeftForLater(int intent)
+    {
+        if (IsLeftToSeek(intent)) return true;
+        if (!IsVideoWaiting) return false;
+        Interlocked.Exchange(ref _startAfterWait, intent);
+        return _videoWaits; // when it just went on, that may not have seen this
+    }
+
+    private async Task StartAfterWaitAsync(int intent)
+    {
+        await DeviceStopped(); // a late stop would end the new start
+        if (!await StartDeviceAsync(intent) && IsLatest(intent)) _ = StartDeviceSync();
+    }
+
+    private void ShowWhetherTheVideoWaits()
+    {
+        if (State == PlaybackState.Playing && IsVideoWaiting) SetState(PlaybackState.Buffering);
+        else if (State == PlaybackState.Buffering && !IsVideoWaiting) SetState(PlaybackState.Playing);
     }
 
     private async Task StartDeviceAfterSyncAsync(Task sync, int intent)
@@ -894,14 +924,21 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private void OnMediaStateChanged(object? sender, PlaybackStateChangedEventArgs e)
     {
-        // Ignore transient state changes during seeks (e.g. stopped-state seek does Play→Time→Pause)
-        // or while pattern-only playback owns the coordinator state
-        if (_isSeeking || _isPatternMode) return;
+        _videoWaits = e.State == PlaybackState.Buffering;
+        // Pattern playback owns the state, and the end of a seek looks at it itself.
+        if (_isPatternMode) return;
+        if (!_isSeeking && e.State is (PlaybackState.Buffering or PlaybackState.Playing)) ShowWhetherTheVideoWaits();
 
-        if (e.State == PlaybackState.Buffering)
-            SetState(PlaybackState.Buffering);
-        else if (e.State == PlaybackState.Playing && State == PlaybackState.Buffering)
-            SetState(PlaybackState.Playing);
+        var intent = Volatile.Read(ref _intent);
+        if (_videoWaits)
+        {
+            // In HSSP the device plays by itself: it would go on without the video.
+            if (_isSeeking || !DevicePlaysTheScript) return;
+            Interlocked.Exchange(ref _startAfterWait, intent);
+            StopDeviceUntilTheVideoGoesOn();
+        }
+        else if (e.State == PlaybackState.Playing && Interlocked.CompareExchange(ref _startAfterWait, -1, intent) == intent)
+            _ = StartAfterWaitAsync(intent);
     }
 
     private void OnMediaPositionChanged(object? sender, PositionChangedEventArgs e)
@@ -911,7 +948,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         PositionChanged?.Invoke(this, e.PositionMs);
 
         // HSSP: forward position for periodic resync / drift detection
-        // Skip during seeks — SeekPlaybackAsync handles its own stop+play
+        // Not during a seek: the device is stopped until the video is there.
         if (!_isSeeking && !IsStreamingMode && State == PlaybackState.Playing
             && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
         {
@@ -919,7 +956,12 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
     }
 
-    private async void OnMediaEnded(object? sender, EventArgs e)
+    private void OnMediaEnded(object? sender, EventArgs e) => _ = EndMediaAsync(() => MediaEnded?.Invoke(this, EventArgs.Empty));
+
+    /// <summary>The video broke off, for example because its network folder is gone. The device must not play on alone.</summary>
+    private void OnMediaFailed(object? sender, string error) => _ = EndMediaAsync(() => MediaFailed?.Invoke(this, error));
+
+    private async Task EndMediaAsync(Action tell)
     {
         if (_isPatternMode) return;
 
@@ -949,7 +991,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         _playRequested = false;
         SetState(PlaybackState.Stopped);
-        MediaEnded?.Invoke(this, EventArgs.Empty);
+        tell();
     }
 
     private void OnDeviceStateChanged(object? sender, DeviceConnectionState state)
@@ -974,6 +1016,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _mediaPlayer.StateChanged -= OnMediaStateChanged;
             _mediaPlayer.PositionChanged -= OnMediaPositionChanged;
             _mediaPlayer.MediaEnded -= OnMediaEnded;
+            _mediaPlayer.MediaFailed -= OnMediaFailed;
         }
 
         if (_deviceBackend != null)
@@ -999,6 +1042,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     /// </summary>
     private sealed class PatternClockMediaPlayer(long durationMs) : IMediaPlayer
     {
+        public event EventHandler<string>? MediaFailed { add { } remove { } }
         private readonly Lock _clockLock = new();
         private readonly System.Diagnostics.Stopwatch _stopwatch = new();
         private long _basePositionMs;

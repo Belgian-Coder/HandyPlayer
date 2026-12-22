@@ -23,7 +23,8 @@ public partial class OptimizationEquivalenceTests
         var name = Path.GetFileNameWithoutExtension(filename);
         name = name.Normalize().ToLowerInvariant();
         name = RefBracket().Replace(name, " ");
-        name = RefTags().Replace(name, " ");
+        if (!RefVr().IsMatch(name)) name = RefNumber().Replace(name, m => m.Value == "180" ? "\uE000" : "\uE001"); // kept: not a VR tag
+        name = RefTags().Replace(name, " ").Replace("\uE000", "180").Replace("\uE001", "360");
         name = RefSeparator().Replace(name, " ");
         name = RefWhitespace().Replace(name, " ");
         return name.Trim();
@@ -31,6 +32,8 @@ public partial class OptimizationEquivalenceTests
 
     [GeneratedRegex(@"\[[^\]]*\]|\([^\)]*\)")] private static partial Regex RefBracket();
     [GeneratedRegex(@"(?<![\p{L}\p{Mn}\p{Nd}\u200C\u200D])(?:1080p|2160p|4k|720p|480p|uhd|hd|sd|x264|x265|h264|h265|hevc|avc|av1|60fps|30fps|120fps|vr|lr|tb|sbs|180|360|bluray|bdrip|webrip|webdl|dvdrip|hdtv|aac|ac3|dts|flac|mp3|remastered|extended|uncut|directors)(?![\p{L}\p{Mn}\p{Nd}\u200C\u200D])", RegexOptions.IgnoreCase)] private static partial Regex RefTags();
+    [GeneratedRegex(@"(?<![\p{L}\p{Mn}\p{Nd}\u200C\u200D])(?:vr|lr|tb|sbs)(?![\p{L}\p{Mn}\p{Nd}\u200C\u200D])")] private static partial Regex RefVr();
+    [GeneratedRegex(@"(?<=_)(?:180|360)(?![\p{L}\p{Mn}\p{Nd}\u200C\u200D])|(?<![\p{L}\p{Mn}\p{Nd}\u200C\u200D])(?:180|360)(?=_)")] private static partial Regex RefNumber();
     [GeneratedRegex(@"[_\-.]")] private static partial Regex RefSeparator();
     [GeneratedRegex(@"\s+")] private static partial Regex RefWhitespace();
 

@@ -61,7 +61,9 @@ public class FilenameNormalizer : IFilenameNormalizer
                 if (c == '[' || c == '(')
                 {
                     int close = buffer[(r + 1)..length].IndexOf(c == '[' ? ']' : ')');
-                    if (close >= 0)
+                    if (close >= 0 && HasWord(buffer.Slice(r + 1, close), OtherVideoWords))
+                        buffer[r + 1 + close] = c = ' '; // "Movie (Trailer)" is not "Movie"
+                    else if (close >= 0)
                     {
                         buffer[w++] = ' ';
                         r += close + 2;
@@ -74,6 +76,7 @@ public class FilenameNormalizer : IFilenameNormalizer
             var text = buffer[..w];
 
             // Remove known tags: blank out every whole word that is a tag
+            var isVr = HasWord(text, VrWords); // before the loop: that removes the tags
             for (int i = 0; i < text.Length;)
             {
                 if (!IsBoundaryWordChar(text[i])) { i++; continue; }
@@ -82,7 +85,10 @@ public class FilenameNormalizer : IFilenameNormalizer
                 while (j < text.Length && IsBoundaryWordChar(text[j])) j++;
 
                 int wordLength = j - i;
-                if (wordLength <= MaxTagLength && TagLookup.Contains(text[i..j]))
+                // "Session_180" and "Session_360" are two videos; "Scene_180_LR" is a VR video.
+                var isNumber = text[i..j] is "180" or "360" && ((i > 0 && text[i - 1] == '_') || (j < text.Length && text[j] == '_'));
+                if (isVr) isNumber = false;
+                if (!isNumber && wordLength <= MaxTagLength && TagLookup.Contains(text[i..j]))
                     text[i..j].Fill(' ');
                 i = j;
             }
@@ -113,6 +119,21 @@ public class FilenameNormalizer : IFilenameNormalizer
         {
             if (rented != null) ArrayPool<char>.Shared.Return(rented);
         }
+    }
+
+    private static readonly string[] VrWords = ["vr", "lr", "tb", "sbs"];
+    private static readonly string[] OtherVideoWords = ["trailer", "teaser", "preview", "sample"];
+
+    private static bool HasWord(ReadOnlySpan<char> text, string[] words)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            int start = i;
+            while (i < text.Length && IsBoundaryWordChar(text[i])) i++;
+            foreach (var word in words)
+                if (text[start..i].SequenceEqual(word)) return true;
+        }
+        return false;
     }
 
     /// <summary>Letters, digits and what belongs to them. "_" separates words here, as in "Scene_1080p_60fps".</summary>

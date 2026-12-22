@@ -21,7 +21,6 @@ public interface IDeviceBackend : IDisposable
     Task PreUploadScriptAsync(FunscriptDocument script, CancellationToken ct = default) => Task.CompletedTask;
     Task StartPlaybackAsync(long startTimeMs, CancellationToken ct = default);
     Task StopPlaybackAsync(CancellationToken ct = default);
-    Task SeekPlaybackAsync(long positionMs, CancellationToken ct = default);
     Task SendPositionAsync(int position, int durationMs, CancellationToken ct = default);
     Task ResyncAsync(long mediaTimeMs, CancellationToken ct = default);
 

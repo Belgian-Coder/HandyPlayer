@@ -148,10 +148,11 @@ public class HandyIntegrationTests
         await _coordinator.LoadAsync("video.mp4", "script.funscript");
         await _coordinator.PlayAsync();
 
+        _player.PositionMs.Returns(10000);
         await _coordinator.SeekAsync(10000);
 
         await _player.Received(1).SeekAsync(10000);
-        await _backend.Received(1).SeekPlaybackAsync(10000);
+        await _backend.Received(1).StartPlaybackAsync(10000);
     }
 
     [Fact]
@@ -165,7 +166,7 @@ public class HandyIntegrationTests
         await _coordinator.SeekAsync(5000);
 
         await _player.Received(1).SeekAsync(5000);
-        await _backend.DidNotReceive().SeekPlaybackAsync(Arg.Any<long>());
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>());
     }
 
     [Fact]
@@ -176,7 +177,7 @@ public class HandyIntegrationTests
         await _coordinator.SeekAsync(5000);
 
         await _player.Received(1).SeekAsync(5000);
-        await _backend.DidNotReceive().SeekPlaybackAsync(Arg.Any<long>());
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>());
     }
 
     // ────────────────────────────────────────────────────
@@ -265,7 +266,7 @@ public class HandyIntegrationTests
     public async Task Seek_DeviceSeekFails_MediaPlayerStillSeeks()
     {
         await _coordinator.LoadAsync("video.mp4", "script.funscript");
-        _backend.SeekPlaybackAsync(Arg.Any<long>())
+        _backend.StartPlaybackAsync(Arg.Any<long>())
             .Returns(Task.FromException(new HttpRequestException("Timeout")));
 
         await _coordinator.SeekAsync(5000);

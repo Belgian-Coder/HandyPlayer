@@ -45,6 +45,11 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private int _disposing;
     private readonly MpvWaits _waits = new();
     private long _stoppedAtMs;          // where StopAsync unloaded the file, so Play can continue there
+    private int _stops;
+    private Task<bool> _reload = Task.FromResult(true); // by Play, after StopAsync
+    private long _lastPositionMs;       // mpv has none any more when a file broke off
+    private bool _waitsForData;         // event thread only
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Thread? _eventThread;
     private string? _currentFilePath;
 
@@ -58,6 +63,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private const ulong ObsPause     = 2;
     private const ulong ObsDuration  = 3;
     private const ulong ObsEofReached = 4;
+    private const ulong ObsWaitsForData = 5;
 
     public long PositionMs => (long)(MpvInterop.GetPropertyDouble(_mpv, "time-pos") * 1000);
     public long DurationMs => (long)(MpvInterop.GetPropertyDouble(_mpv, "duration") * 1000);
@@ -85,6 +91,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     public event EventHandler<PlaybackStateChangedEventArgs>? StateChanged;
     public event EventHandler<PositionChangedEventArgs>? PositionChanged;
     public event EventHandler? MediaEnded;
+    public event EventHandler<string>? MediaFailed;
 
     public MpvMediaPlayerAdapter(MpvSettings settings, ILogger<MpvMediaPlayerAdapter> logger)
     {
@@ -215,9 +222,11 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         MpvInterop.ObserveProperty(mpv, ObsPause,     "pause",       MpvFormat.Flag);
         MpvInterop.ObserveProperty(mpv, ObsDuration,  "duration",    MpvFormat.Double);
         MpvInterop.ObserveProperty(mpv, ObsEofReached, "eof-reached", MpvFormat.Flag);
+        MpvInterop.ObserveProperty(mpv, ObsWaitsForData, "paused-for-cache", MpvFormat.Flag);
 
         _eventThread = new Thread(() => _mpv.Use(EventLoop)) { IsBackground = true, Name = "mpv-events" };
         _eventThread.Start();
+        _ready.TrySetResult();
     }
 
     // ── IMediaPlayer ──────────────────────────────────────────────────────
@@ -235,6 +244,8 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private async Task<bool> LoadCoreAsync(string filePath)
     {
         _logger.LogInformation("LoadAsync: {Path}", filePath);
+        // On a slow start the video of the last session can come before the window that mpv draws in.
+        if (!_ready.Task.IsCompleted) await Task.WhenAny(_ready.Task, Task.Delay(10_000));
         _currentFilePath = filePath;
 
         // Ensure we start paused regardless of previous playback state.
@@ -265,26 +276,39 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     public async Task PlayAsync()
     {
         _logger.LogDebug("PlayAsync");
+        var stops = Volatile.Read(ref _stops);
+        if (!_reload.IsCompleted && !await _reload && stops != Volatile.Read(ref _stops)) return; // Play was pressed twice, then stop
         if (_currentFilePath is { } path && IsIdle)
         {
             // StopAsync (emergency stop) unloaded the file. Unpausing alone would "play" nothing.
-            var positionMs = _stoppedAtMs;
-            if (!await LoadCoreAsync(path)) return;
-            if (positionMs > 1000 && !await SeekCoreAsync(positionMs)) return;
+            _reload = ReloadAsync(path);
+            if (!await _reload) return;
         }
         else if (IsFlagSet("eof-reached"))
         {
             // keep-open pauses again at once when unpaused on the last frame: start over instead.
             if (!await SeekCoreAsync(0)) return;
         }
-        else
+        while (_waits.RunningSeek is { IsCompleted: false } running) // a newer seek can take over
         {
-            while (_waits.RunningSeek is { IsCompleted: false } running) // a newer seek can take over
-            {
-                if (!await running) return; // stopped, or another video
-            }
+            if (!await running) return; // stopped, or another video
         }
         MpvInterop.SetPropertyString(_mpv, "pause", "no");
+    }
+
+    private async Task<bool> ReloadAsync(string path)
+    {
+        var positionMs = _stoppedAtMs;
+        try
+        {
+            if (await LoadCoreAsync(path)) return positionMs <= 1000 || await SeekCoreAsync(positionMs);
+        }
+        catch
+        {
+            if (_currentFilePath == path) _stoppedAtMs = positionMs; // the next Play tries again, at the same place
+            throw;
+        }
+        return false;
     }
 
     /// <summary>True when mpv has no file loaded.</summary>
@@ -301,6 +325,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     public Task StopAsync()
     {
         _logger.LogDebug("StopAsync");
+        Interlocked.Increment(ref _stops);
         if (!IsIdle) _stoppedAtMs = IsFlagSet("eof-reached") ? 0 : PositionMs;
         MpvInterop.Command(_mpv, "stop");
         // mpv sends no event for a file it had not started yet, so a waiting load would sit out its timeout.
@@ -385,7 +410,12 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                         var error = MpvInterop.GetErrorString(endFile.Error);
                         _logger.LogWarning("mpv could not play {Path}: {Error}", _currentFilePath, error);
                         SetState(PlaybackState.Stopped);
-                        if (loading != null) _ = FailLoadAsync(loading, _currentFilePath, error);
+                        if (loading is { Task.IsCompleted: false }) _ = FailLoadAsync(loading, _currentFilePath, error);
+                        else if (loading != null) // it was playing already
+                        {
+                            _stoppedAtMs = _lastPositionMs;
+                            MediaFailed?.Invoke(this, error);
+                        }
                     }
                     break;
 
@@ -405,19 +435,29 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
             case ObsTimePos when prop.Format == MpvFormat.Double && prop.Data != IntPtr.Zero:
             {
                 var secs = Marshal.PtrToStructure<double>(prop.Data);
-                PositionChanged?.Invoke(this, new PositionChangedEventArgs((long)(secs * 1000)));
+                _lastPositionMs = (long)(secs * 1000);
+                PositionChanged?.Invoke(this, new PositionChangedEventArgs(_lastPositionMs));
                 break;
             }
 
             case ObsPause when prop.Format == MpvFormat.Flag && prop.Data != IntPtr.Zero:
             {
                 var isPaused = Marshal.PtrToStructure<int>(prop.Data) != 0;
-                var newState = isPaused ? PlaybackState.Paused : PlaybackState.Playing;
+                var newState = isPaused ? PlaybackState.Paused : _waitsForData ? PlaybackState.Buffering : PlaybackState.Playing;
                 if (_state != newState)
                 {
                     _logger.LogDebug("mpv: pause property={IsPaused} → {State}", isPaused, newState);
                     SetState(newState);
                 }
+                break;
+            }
+
+            case ObsWaitsForData when prop.Format == MpvFormat.Flag && prop.Data != IntPtr.Zero:
+            {
+                _waitsForData = Marshal.PtrToStructure<int>(prop.Data) != 0;
+                _logger.LogDebug("mpv: paused-for-cache={Waits}", _waitsForData);
+                if (_state is PlaybackState.Playing or PlaybackState.Buffering)
+                    SetState(_waitsForData ? PlaybackState.Buffering : PlaybackState.Playing);
                 break;
             }
 

@@ -300,6 +300,43 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Contains("cannot be read", _player.ScriptName, StringComparison.Ordinal); // the fake loads no script
     }
 
+    /// <summary>The video was opened twice at once; the saved position was lost and the script called unreadable.</summary>
+    [Fact]
+    public async Task OpenScript_WhileTheVideoStillOpens_OpensItWithThatScript_AtTheSavedPosition()
+    {
+        CreateViewModel();
+        var hold = HoldLoad(1);
+        Select(Item(1, position: 123_000));
+        await Pump();
+        var again = new TaskCompletionSource<Unit>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.SendAsync(new LoadMediaCommand("/v/1.mp4", "/v/other.funscript"), Arg.Any<CancellationToken>()).Returns(again.Task);
+
+        var done = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => done = _player.UseScriptAsync("/v/other.funscript"));
+        await Pump();
+        hold.SetResult(Unit.Value); // the first one ends because of the second
+        await Pump();
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+
+        again.SetResult(Unit.Value);
+        await Pump();
+        await done;
+        await _dispatcher.Received(1).SendAsync(new SeekCommand(123_000), Arg.Any<CancellationToken>());
+        await _dispatcher.Received(1).SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PlayPause_WhileTheVideoWaitsForData_Pauses()
+    {
+        CreateViewModel();
+        Select(Item(1));
+        await Pump();
+        _coordinator.State.Returns(PlaybackState.Buffering);
+        await _player.PlayPauseCommand.ExecuteAsync(null);
+        await _dispatcher.Received(1).SendAsync(new PlayPauseCommand(true), Arg.Any<CancellationToken>());
+        Assert.True(_player.IsPlaying);
+    }
+
     [Fact]
     public async Task OpenScript_WithoutAVideo_SaysWhatToDo()
     {
@@ -495,6 +532,27 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.True(step > 0);
         Assert.Equal([100_000 + step, 100_000 + 2 * step, 100_000 + step, 300_000], targets);
         Assert.Equal(400_000, _player.SeekPosition);
+    }
+
+    /// <summary>The device can take seconds after the video is there; the next step then starts where the video is.</summary>
+    [Fact]
+    public void AStep_AfterTheVideoArrived_StartsAtTheVideo()
+    {
+        CreateViewModel();
+        _coordinator.DurationMs.Returns(600_000);
+        _coordinator.CurrentPositionMs.Returns(100_000);
+        var targets = new List<long>();
+        _dispatcher.SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>())
+            .Returns(ci => { targets.Add(ci.Arg<SeekCommand>().PositionMs); return new TaskCompletionSource<Unit>().Task; });
+
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekForwardCommand.Execute(null);
+            _coordinator.CurrentPositionMs.Returns(targets[0] + 400);
+            _player.SeekForwardCommand.Execute(null);
+        });
+
+        Assert.Equal(targets[0] - 100_000 + 400, targets[1] - targets[0]);
     }
 
     private sealed class MovementCounter : HttpMessageHandler

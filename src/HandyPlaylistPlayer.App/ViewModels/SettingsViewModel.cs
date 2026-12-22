@@ -1129,7 +1129,7 @@ public partial class SettingsViewModel : ObservableObject
             CalibrationStatusText = "Calibration is for HDSP. With HSSP the Handy keeps the time itself: leave the offset at 0.";
             return;
         }
-        if (_coordinator.State == Core.Models.PlaybackState.Playing)
+        if (_coordinator.State is Core.Models.PlaybackState.Playing or Core.Models.PlaybackState.Buffering)
         {
             CalibrationStatusText = "Pause playback first.";
             return;
@@ -1213,7 +1213,7 @@ public partial class SettingsViewModel : ObservableObject
 
         // Emergency stop, a lost connection or a started video ends the calibration without a new movement.
         if (_coordinator.StopCount != _calibrationStopCount
-            || _coordinator.State == Core.Models.PlaybackState.Playing
+            || _coordinator.State is Core.Models.PlaybackState.Playing or Core.Models.PlaybackState.Buffering
             || _handyClient.ConnectionState != Core.Models.DeviceConnectionState.Connected)
         {
             EndCalibration(moveToBottom: false);
@@ -1291,7 +1291,7 @@ public partial class SettingsViewModel : ObservableObject
         await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
         ConnectionKeyHint = _handyClient.ConnectionState == Core.Models.DeviceConnectionState.Connected
             ? "Connected."
-            : PlayerViewModel.CouldNotConnectText;
+            : PlayerViewModel.CouldNotConnectText(_handyClient.ConnectProblem);
     }
 
     private const int ConnectionTabIndex = 1;

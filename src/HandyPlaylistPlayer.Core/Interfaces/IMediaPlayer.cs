@@ -26,4 +26,6 @@ public interface IMediaPlayer : IDisposable
     event EventHandler<PlaybackStateChangedEventArgs> StateChanged;
     event EventHandler<PositionChangedEventArgs> PositionChanged;
     event EventHandler MediaEnded;
+    /// <summary>The video broke off while it was loaded; the text is the reason.</summary>
+    event EventHandler<string> MediaFailed;
 }

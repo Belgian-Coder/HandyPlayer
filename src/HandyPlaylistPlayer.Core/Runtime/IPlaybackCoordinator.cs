@@ -39,6 +39,8 @@ public interface IPlaybackCoordinator
     event EventHandler<long> PositionChanged;
     event EventHandler<DeviceConnectionState> DeviceStateChanged;
     event EventHandler? MediaEnded;
+    /// <summary>The video broke off; the text is the reason. Play opens it again at the same place.</summary>
+    event EventHandler<string>? MediaFailed;
 
     Task LoadAsync(string videoPath, string? scriptPath, CancellationToken ct = default);
 

@@ -18,6 +18,9 @@ public sealed class HandyApiException : Exception
     /// <summary>The device is there but does not take this command, for example a script that it cannot download.</summary>
     public bool IsRefused { get; private init; }
 
+    /// <summary>The HTTP status, when the server answered with an error status and no reason.</summary>
+    public HttpStatusCode? Status { get; private init; }
+
     private HandyApiException(string message, bool isDeviceUnreachable) : base(message)
         => IsDeviceUnreachable = isDeviceUnreachable;
 
@@ -48,6 +51,16 @@ public sealed class HandyApiException : Exception
         return response.IsSuccessStatusCode
             ? null
             : new HandyApiException($"Handy server returned HTTP {(int)response.StatusCode}",
-                isDeviceUnreachable: response.StatusCode != HttpStatusCode.TooManyRequests);
+                isDeviceUnreachable: response.StatusCode != HttpStatusCode.TooManyRequests) { Status = response.StatusCode };
     }
+}
+
+/// <summary>Why a connect failed, so that the user is told what to check.</summary>
+public enum HandyConnectProblem
+{
+    None,
+    DeviceOffline,
+    NoInternet,
+    TooManyRequests,
+    ServerProblem,
 }
