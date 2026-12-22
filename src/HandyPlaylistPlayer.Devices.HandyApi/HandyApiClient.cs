@@ -342,14 +342,14 @@ public class HandyApiClient : IDeviceBackend
                 }
                 catch (HandyApiException ex) when (ex.IsRefused && !fresh && sha256 != _uploadedAgainSha256)
                 {
-                    // The saved address can be gone from the server. Upload the script again, once: when that does not
-                    // help, the next attempts would only send the same file again and again.
-                    _uploadedAgainSha256 = sha256;
+                    // The saved address can be gone from the server: upload the script again.
                     _logger.LogWarning(ex, "HSSP: the device refused the script; uploading it again");
                     continue;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
+                    // That did not help: the next attempts would only send the same file again and again.
+                    if (fresh && ex is HandyApiException { IsRefused: true }) _uploadedAgainSha256 = sha256;
                     OnHsspSendFailed(ex); // the device is out of reach; a failed upload says nothing about the device
                     throw;
                 }
@@ -358,6 +358,7 @@ public class HandyApiClient : IDeviceBackend
                     _hsspModeLock.Release();
                 }
 
+                _uploadedAgainSha256 = null;
                 _logger.LogInformation("HSSP script setup complete: url={Url}", url);
                 return;
             }

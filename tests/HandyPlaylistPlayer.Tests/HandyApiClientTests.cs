@@ -266,7 +266,7 @@ public class HandyApiClientTests
         var http = new ScriptedHandler((request, _) =>
         {
             var path = request.RequestUri!.AbsolutePath;
-            if (isDown && path.EndsWith("/hssp/play", StringComparison.Ordinal)) throw new HttpRequestException("drop");
+            if (isDown && path.EndsWith("/hssp/setup", StringComparison.Ordinal)) throw new HttpRequestException("drop");
             var reply = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
                 : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? isTimeKnown ? """{"time":1700000000000}""" : "{}"
                 : """{"result":0}""";
@@ -283,7 +283,7 @@ public class HandyApiClientTests
         var states = new ConcurrentQueue<DeviceConnectionState>();
         client.ConnectionStateChanged += (_, state) => states.Enqueue(state);
         for (var i = 0; i < 3 && states.IsEmpty; i++)
-            await Record.ExceptionAsync(() => client.StartPlaybackAsync(0, TestContext.Current.CancellationToken));
+            await Record.ExceptionAsync(() => client.SetupScriptAsync(new FunscriptDocument { Actions = [new(0, 0)] }, TestContext.Current.CancellationToken));
         await Task.Delay(1600, TestContext.Current.CancellationToken); // the first attempt comes after 1 s
 
         Assert.Contains(DeviceConnectionState.Connecting, states);
@@ -367,6 +367,7 @@ public class HandyApiClientTests
         var hosting = Substitute.For<IScriptHostingService>();
         hosting.UploadScriptAsync(default!, default, default).ReturnsForAnyArgs(call => (call.ArgAt<bool>(1) ? "new" : "saved", "sha"));
         var setups = new List<string>();
+        var refuseAll = false;
         var http = new ScriptedHandler(async (request, ct) =>
         {
             var reply = """{"result":0}""";
@@ -374,7 +375,7 @@ public class HandyApiClientTests
             {
                 var body = await request.Content!.ReadAsStringAsync(ct);
                 setups.Add(body);
-                if (body.Contains("saved", StringComparison.Ordinal)) reply = """{"error":{"code":2000,"message":"download failed","connected":true}}""";
+                if (refuseAll || body.Contains("saved", StringComparison.Ordinal)) reply = """{"error":{"code":2000,"message":"download failed","connected":true}}""";
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) };
         });
@@ -388,10 +389,12 @@ public class HandyApiClientTests
         Assert.Contains("new", setups[^1]);
         await hosting.Received(1).UploadScriptAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
 
-        // Refused again: no third upload of the same script
-        await Assert.ThrowsAnyAsync<Exception>(() => client.SetupScriptAsync(
-            new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, TestContext.Current.CancellationToken));
-        await hosting.Received(1).UploadScriptAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
+        // The new address is refused as well: one more upload, not one for every attempt
+        refuseAll = true;
+        for (var i = 0; i < 2; i++)
+            await Assert.ThrowsAnyAsync<Exception>(() => client.SetupScriptAsync(
+                new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, TestContext.Current.CancellationToken));
+        await hosting.Received(2).UploadScriptAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
     }
 
     private sealed class ScriptedHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)

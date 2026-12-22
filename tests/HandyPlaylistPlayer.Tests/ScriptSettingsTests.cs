@@ -76,7 +76,7 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         parser.ParseFileAsync(default!, default).ReturnsForAnyArgs(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] });
         var coordinator = new PlaybackCoordinator(parser, NullLogger<PlaybackCoordinator>.Instance)
         {
-            TransformSettings = new TransformSettings { SpeedLimit = 500 }
+            TransformSettings = new TransformSettings { SpeedLimit = 200 }
         };
         coordinator.SetMediaPlayer(player);
         coordinator.SetDeviceBackend(device);
@@ -85,23 +85,26 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         device.ClearReceivedCalls();
 
         await coordinator.PlayAsync();
-        await Task.Delay(500, TestContext.Current.CancellationToken);
+        await Task.Delay(800, TestContext.Current.CancellationToken);
         var moves = device.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IDeviceBackend.SendPositionAsync))
             .Select(call => (call.GetArguments()[0], call.GetArguments()[1])).ToList();
         await coordinator.StopAsync();
 
-        Assert.Equal((0, 200), moves[0]);
-        Assert.Single(moves, move => move.Equals((0, 200)));
+        Assert.Equal((0, 500), moves[0]);
+        Assert.Single(moves, move => move.Equals((0, 500)));
         Assert.True(moves.Count > 1);
 
-        // A normal stop leaves it at 0: no detour
+        // A normal stop leaves it at 0: no detour, and that move keeps the limit too
         device.ClearReceivedCalls();
+        coordinator.TransformSettings = new TransformSettings { SpeedLimit = 50 };
         await coordinator.PlayAsync();
         await Task.Delay(300, TestContext.Current.CancellationToken);
+        await device.DidNotReceive().SendPositionAsync(0, 2000, Arg.Any<CancellationToken>());
         await coordinator.StopAsync();
-        await device.DidNotReceive().SendPositionAsync(0, 200, Arg.Any<CancellationToken>());
+        await device.Received(1).SendPositionAsync(0, 2000, Arg.Any<CancellationToken>());
     }
 
+<<<<<<< HEAD
     [Fact]
     public async Task APattern_RunsAtItsOwnSpeed_AndTheVideoAtItsOwnAgain()
     {
@@ -165,4 +168,13 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
 
         await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
     }
+=======
+    [Theory]
+    [InlineData(null, 500)]
+    [InlineData(400.0, 500)]
+    [InlineData(100.0, 1000)]
+    [InlineData(1.0, 10_000)]
+    public void MoveToTheBottom_KeepsTheSpeedLimit(double? limit, int expected) =>
+        Assert.Equal(expected, new TransformSettings { SpeedLimit = limit }.MoveToBottomMs);
+>>>>>>> feature/r8
 }

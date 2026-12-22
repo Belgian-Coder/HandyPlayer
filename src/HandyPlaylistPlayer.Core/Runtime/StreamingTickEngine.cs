@@ -117,11 +117,11 @@ public class StreamingTickEngine : IDisposable
         const long SummaryIntervalMs = 5000;
         try
         {
-            if (BottomReached != null && _pipeline.Settings.SpeedLimit is > 0 and var limit)
+            if (BottomReached != null && _pipeline.Settings.SpeedLimit is > 0)
             {
                 try
                 {
-                    var ms = (int)Math.Min(100_000 / limit, int.MaxValue);
+                    var ms = _pipeline.Settings.MoveToBottomMs;
                     await _device.SendPositionAsync(0, ms, ct);
                     await Task.Delay(ms, ct);
                     BottomReached();
