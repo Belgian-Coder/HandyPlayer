@@ -259,7 +259,7 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             var path = request.RequestUri!.AbsolutePath;
             lock (paths) paths.Add(path);
             var body = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
-                : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? """{"serverTime":1700000000000}"""
+                : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? """{"time":1700000000000}"""
                 : """{"result":0}""";
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
         }

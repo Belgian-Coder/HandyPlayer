@@ -48,8 +48,9 @@ public class DeleteMediaFilesHandler(
                 if (failedScriptLookups.Contains(script.Id))
                     continue;
 
-                if (scriptVideoIds.TryGetValue(script.Id, out var linkedIds)
-                    && linkedIds.Any(vid => !deletedVideoIds.Contains(vid)))
+                // No stored pair (a video opened directly): the script belongs to the videos in this request.
+                var linkedIds = scriptVideoIds[script.Id];
+                if (linkedIds.Count == 0 ? deletedVideoIds.Count < videos.Count : linkedIds.Any(vid => !deletedVideoIds.Contains(vid)))
                 {
                     logger.LogInformation("Keeping script still linked to another or undeleted video: {Path}", script.FullPath);
                     continue;

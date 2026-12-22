@@ -72,11 +72,41 @@ public class DeleteMediaFilesHandlerTests
         await _mediaRepo.Received(1).DeleteByIdAsync(2);
     }
 
-    [Fact]
-    public async Task LockedVideo_KeepsPairedScriptOnDiskAndInDb()
+    /// <summary>
+    /// Makes a file impossible to delete until disposed. Windows refuses to delete an open file; macOS and Linux
+    /// allow that, so there its folder becomes read-only. Put the file in a folder of its own.
+    /// </summary>
+    private sealed class Undeletable : IDisposable
+    {
+        private readonly FileStream? _lock;
+        private readonly string? _dir;
+
+        public Undeletable(string path)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                _lock = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                return;
+            }
+            _dir = Path.GetDirectoryName(path)!;
+            File.SetUnixFileMode(_dir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        public void Dispose()
+        {
+            _lock?.Dispose();
+            if (_dir != null && !OperatingSystem.IsWindows())
+                File.SetUnixFileMode(_dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // opened with "Open Video": the pair is not in the database
+    public async Task LockedVideo_KeepsPairedScriptOnDiskAndInDb(bool pairStored)
     {
         var dir = Directory.CreateTempSubdirectory("hp-del-locked-").FullName;
-        var videoPath = Path.Combine(dir, "locked.mp4");
+        var videoPath = Path.Combine(Directory.CreateDirectory(Path.Combine(dir, "locked")).FullName, "locked.mp4");
         var scriptPath = Path.Combine(dir, "locked.funscript");
         await File.WriteAllTextAsync(videoPath, "video");
         await File.WriteAllTextAsync(scriptPath, "{}");
@@ -85,9 +115,9 @@ public class DeleteMediaFilesHandlerTests
         {
             var video = new MediaItem { Id = 1, FullPath = videoPath, IsScript = false };
             var script = new MediaItem { Id = 2, FullPath = scriptPath, IsScript = true };
-            _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([1]);
+            _pairingRepo.GetVideoIdsForScriptAsync(2).Returns(pairStored ? [1] : []);
 
-            using (var lockStream = new FileStream(videoPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new Undeletable(videoPath))
             {
                 await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
             }
@@ -138,7 +168,7 @@ public class DeleteMediaFilesHandlerTests
     {
         var dir = Directory.CreateTempSubdirectory("hp-del-two-").FullName;
         var video1Path = Path.Combine(dir, "v1.mp4");
-        var video2Path = Path.Combine(dir, "v2.mp4");
+        var video2Path = Path.Combine(Directory.CreateDirectory(Path.Combine(dir, "locked")).FullName, "v2.mp4");
         var scriptPath = Path.Combine(dir, "shared.funscript");
         await File.WriteAllTextAsync(video1Path, "v1");
         await File.WriteAllTextAsync(video2Path, "v2");
@@ -151,7 +181,7 @@ public class DeleteMediaFilesHandlerTests
             var script = new MediaItem { Id = 3, FullPath = scriptPath, IsScript = true };
             _pairingRepo.GetVideoIdsForScriptAsync(3).Returns([1, 2]);
 
-            using (var lockStream = new FileStream(video2Path, FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new Undeletable(video2Path))
             {
                 await _handler.HandleAsync(new DeleteMediaFilesCommand([video1, video2, script]));
             }

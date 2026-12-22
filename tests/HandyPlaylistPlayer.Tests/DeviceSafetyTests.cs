@@ -94,11 +94,13 @@ public class DeviceSafetyTests
             _ => client.ResyncAsync(60_000, Ct),
         };
         await WaitFor(() => api.Count("play") > plays, "the play command");
+        var stops = api.Count("stop");
         await client.StopPlaybackAsync(Ct);
         hold.SetResult(Ok); // the device handles the late play only now
         await play;
 
         Assert.Equal("stop", api.Commands.Last());
+        Assert.Equal(stops + 2, api.Count("stop")); // the user's stop, and one more after the late play
         // Nothing may start it again on the next position update.
         var before = api.Commands.Count;
         await client.ResyncAsync(90_000, Ct);
@@ -283,10 +285,14 @@ public class DeviceSafetyTests
         Assert.DoesNotContain("mode:2", api.Commands);
     }
 
-    [Fact]
-    public async Task MoveToBottom_Hssp_RestoresTheModeAfterAFailure()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MoveToBottom_Hssp_RestoresTheModeAfterAFailure(bool networkDrop)
     {
-        var api = new FakeApi(command => Task.FromResult(command == "xpt" ? PlayFailed : Ok));
+        var api = new FakeApi(command => command != "xpt" ? Task.FromResult(Ok)
+            : networkDrop ? throw new HttpRequestException("network drop")
+            : Task.FromResult(PlayFailed));
         var client = Create(api, HandyProtocol.HSSP);
 
         await client.SendPositionAsync(0, 500, Ct);

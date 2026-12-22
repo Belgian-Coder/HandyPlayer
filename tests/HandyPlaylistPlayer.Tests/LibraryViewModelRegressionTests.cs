@@ -289,6 +289,8 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.Equal([2, 3, 1, 4], queue.Items.Select(i => i.Video.Id));
             Assert.Equal(1, queue.CurrentIndex);
             Dispatcher.UIThread.RunJobs();
+            Assert.Equal([2, 3, 1, 4], panel.Items.Select(i => i.QueueItem.Video.Id));
+            Assert.Equal(3, Assert.Single(panel.Items, i => i.IsCurrent).QueueItem.Video.Id);
 
             // Current is last (index 3 = d); moving index 0 (b) should land right after d -> [c, a, d, b] with current=2.
             queue.JumpTo(3);

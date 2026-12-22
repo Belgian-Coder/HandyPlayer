@@ -167,7 +167,7 @@ public class HandyApiClientTests
             if (path.EndsWith("/connected", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"connected":true}""") });
             if (path.EndsWith("/hstp/time", StringComparison.Ordinal))
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"serverTime":1700000000000}""") });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"time":1700000000000}""") });
             if (path.EndsWith("/hdsp/xpt", StringComparison.Ordinal))
                 throw new HttpRequestException("drop");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") });

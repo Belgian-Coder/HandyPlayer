@@ -104,8 +104,7 @@ public partial class QueuePanelViewModel : ObservableObject
         if (index < 0 || index == _queue.CurrentIndex) return;
         // Removing an item before CurrentIndex shifts the current item left by one slot.
         var targetIndex = index < _queue.CurrentIndex ? _queue.CurrentIndex : _queue.CurrentIndex + 1;
-        if (index != targetIndex && targetIndex < _queue.Items.Count)
-            _queue.Reorder(index, targetIndex);
+        MoveItem(index, targetIndex);
     }
 
     [RelayCommand]
