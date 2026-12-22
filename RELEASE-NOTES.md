@@ -13,7 +13,8 @@ the device when you close the app. It has no new dependencies.
 - Play, pressed while the app is reconnecting, now also starts the device after the
   reconnect.
 - When the device refuses the script or the start, the app now tries again by itself.
-- After five failed tries, the app now keeps trying to reconnect every 30 seconds.
+- After five failed tries, the app now keeps trying to reconnect every 30 seconds. The
+  Disconnect button ends that.
 - The choice "Intiface" is now marked as not available yet. It never worked.
 
 ## Device safety
@@ -22,6 +23,10 @@ the device when you close the app. It has no new dependencies.
 - Pause and Stop in HSSP mode now also send a stop while the connection is lost.
   Before, the device could continue its script. If the stop does not arrive, the app
   sends it again after it reconnects.
+- When the device does not take a new script, it no longer plays the script of the
+  previous video.
+- Emergency Stop now also works after a disconnect during which the device could not be
+  reached.
 - Closing the app now stops the device first, and waits up to 5 seconds for it. Before,
   the device could finish its movement or go on with its script.
 - Opening a video without a script, or another key, now also stops a device that was
