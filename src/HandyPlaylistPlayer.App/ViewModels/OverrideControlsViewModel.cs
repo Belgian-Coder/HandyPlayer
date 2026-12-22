@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Dispatching;
 using IDispatcher = HandyPlaylistPlayer.Core.Dispatching.IDispatcher;
 using HandyPlaylistPlayer.Core.Features.Playlists.GetAllPlaylists;
@@ -9,6 +11,8 @@ using HandyPlaylistPlayer.Core.Features.Presets.CreatePreset;
 using HandyPlaylistPlayer.Core.Features.Presets.DeletePreset;
 using HandyPlaylistPlayer.Core.Features.Presets.GetAllPresets;
 using HandyPlaylistPlayer.Core.Features.Library.UpdatePairingOffset;
+using HandyPlaylistPlayer.Core.Features.Settings.GetSetting;
+using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -61,8 +65,87 @@ public partial class OverrideControlsViewModel : ObservableObject
         _coordinator = coordinator;
         _dispatcher = dispatcher;
         _logger = logger;
-        _ = LoadPresetsAsync();
+        SettingsRestored = RestoreSettingsAsync();
         _ = LoadPlaylistsAsync();
+    }
+
+    /// <summary>The settings, and those that the preset of a playlist replaced.</summary>
+    private sealed record SavedSettings(Preset Now, Preset? BeforePlaylist, Preset? OfPlaylist);
+
+    /// <summary>Done when the settings of the last time are in use again. Never fails.</summary>
+    internal Task SettingsRestored { get; }
+    private bool _isRestored;
+    private string _savedJson = "";
+    private bool _isSaving;
+
+    /// <summary>
+    /// A range and a speed limit were gone after a restart, and the device moved further and faster than the user had chosen.
+    /// The offset is not kept: it belongs to the video.
+    /// </summary>
+    private async Task RestoreSettingsAsync()
+    {
+        try
+        {
+            _savedJson = SettingsJson();
+            await LoadPresetsAsync();
+            var json = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.ScriptSettings));
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                // The user can be faster than this
+                if (!string.IsNullOrEmpty(json) && SettingsJson() == _savedJson
+                    && JsonSerializer.Deserialize<SavedSettings>(json) is { Now: { } now } saved) Restore(now, saved);
+                _savedJson = json ?? "";
+                _isRestored = true;
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The script settings of the last time could not be read");
+            _isRestored = true;
+        }
+    }
+
+    private void Restore(Preset now, SavedSettings saved)
+    {
+        _reloading = true; // only show the name: the values follow
+        try { SelectedPreset = Presets.FirstOrDefault(p => p.Id == now.Id); }
+        finally { _reloading = false; }
+        _suppressApply = true;
+        RangeMin = Math.Clamp(Math.Min(now.RangeMin, now.RangeMax), 0, 100);
+        RangeMax = Math.Clamp(Math.Max(now.RangeMin, now.RangeMax), 0, 100);
+        SpeedLimit = now.SpeedLimit ?? 0;
+        Intensity = (now.Intensity ?? 1) * 100;
+        Invert = now.Invert;
+        EdgeThreshold = now.EdgeThreshold ?? 0;
+        EdgeReduction = (now.EdgeReduction ?? 0.5) * 100;
+        _suppressApply = false;
+        (_beforePlaylist, _ofPlaylist) = (saved.BeforePlaylist, saved.OfPlaylist);
+        ApplyToCoordinator();
+    }
+
+    private string SettingsJson() => JsonSerializer.Serialize(new SavedSettings(Now(SelectedPreset?.Id ?? 0), _beforePlaylist, _ofPlaylist));
+
+    /// <summary>Saves what is different since the last time. Also called when the app closes.</summary>
+    internal async Task SaveSettingsAsync()
+    {
+        if (!_isRestored || SettingsJson() is var json && json == _savedJson) return;
+        var before = _savedJson;
+        _savedJson = json;
+        try { await Task.Run(() => _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ScriptSettings, json))); }
+        catch (Exception ex)
+        {
+            _savedJson = before; // tried again at the next change
+            _logger.LogWarning(ex, "The script settings could not be saved");
+        }
+    }
+
+    private async Task SaveSettingsSoonAsync()
+    {
+        if (!_isRestored || _isSaving) return;
+        _isSaving = true; // a slider gives many values
+        await Task.Delay(1000);
+        _isSaving = false;
+        await SaveSettingsAsync();
     }
 
     internal async Task LoadPresetsAsync()
@@ -148,6 +231,7 @@ public partial class OverrideControlsViewModel : ObservableObject
             EdgeThreshold = IsEdgingOn ? EdgeThreshold : null,
             EdgeReduction = EdgeReduction / 100.0
         };
+        _ = SaveSettingsSoonAsync();
     }
 
     [RelayCommand]

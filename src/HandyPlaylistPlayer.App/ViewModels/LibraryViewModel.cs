@@ -1159,6 +1159,8 @@ public partial class LibraryViewModel : ObservableObject
         if (gone.Count > 20) Items.ReplaceAll(Items.Where(i => !ids.Contains(i.MediaItem.Id)).ToList());
         else foreach (var item in gone) Items.Remove(item);
         _allItems.RemoveAll(i => ids.Contains(i.MediaItem.Id));
+        var queued = _queue.Items.Where(q => ids.Contains(q.Video.Id)).ToHashSet();
+        if (queued.Count > 0) _queue.Remove(queued);
         foreach (var id in ids) _removed[id] = Volatile.Read(ref _loadsStarted);
         foreach (var item in gone)
         {

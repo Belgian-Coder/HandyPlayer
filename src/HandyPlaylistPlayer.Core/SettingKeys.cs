@@ -22,6 +22,7 @@ public static class SettingKeys
 
     // Queue persistence
     public const string QueueState = "queue_state";
+    public const string ScriptSettings = "script_settings";
 
     // Keybindings
     public const string Keybindings = "keybindings";

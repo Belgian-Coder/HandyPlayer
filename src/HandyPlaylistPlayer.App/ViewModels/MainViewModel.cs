@@ -119,6 +119,9 @@ public partial class MainViewModel : ObservableObject
             catch (Exception ex) { _logger.LogDebug(ex, "Library watcher refresh failed"); }
         };
 
+        _queue.CurrentItemChanged += (_, _) => _ = SaveQueueSoonAsync();
+        _queue.Items.CollectionChanged += (_, _) => _ = SaveQueueSoonAsync();
+
         // Fire-and-forget background library scan on startup
         _ = ScanLibraryOnStartupAsync();
         _ = RestoreQueueOnStartupAsync();
@@ -142,15 +145,14 @@ public partial class MainViewModel : ObservableObject
             // Refresh library and playlist views with updated data
             await _libraryViewModel.RefreshAsync(checkFiles: true);
             await _playlistListViewModel.ReloadAsync();
-
-            // Start file watchers after initial scan
-            _ = _libraryWatcher.StartAsync();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { } // the app closes; the next start scans again
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Background library scan failed — not critical");
         }
+        // After the first scan, also when that failed: else no change was seen until the next start.
+        if (!ct.IsCancellationRequested) _ = _libraryWatcher.StartAsync();
     }
 
     /// <summary>False until then: closing must not clear a saved queue that was not brought back yet.</summary>
@@ -162,6 +164,7 @@ public partial class MainViewModel : ObservableObject
         try
         {
             await Task.Delay(delayMs); // Let UI settle and settings load
+            await _playerViewModel.OverrideControls.SettingsRestored; // the range and speed limit go first
             var stops = _coordinator.StopCount;
 
             var restoreEnabled = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.RestoreQueueOnStartup));
@@ -208,9 +211,6 @@ public partial class MainViewModel : ObservableObject
                     // Shuffle can be on already, and then the videos came in another order.
                     _queue.JumpTo(_queue.Items.IndexOf(queueItems[Math.Min(index, queueItems.Count - 1)]));
                 }
-
-                // Restored once: closing with an empty queue must not bring it back again.
-                await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.QueueState, ""));
             }
         }
         catch (Exception ex)
@@ -219,6 +219,30 @@ public partial class MainViewModel : ObservableObject
             _logger.LogWarning(ex, "Failed to restore queue — not critical");
         }
         finally { QueueRestoreDone = !failed; }
+    }
+
+    internal static TimeSpan QueueSaveDelay { get; set; } = TimeSpan.FromSeconds(2);
+    private bool _queueSaveWaits;
+
+    internal static string QueueStateJson(IQueueService queue, bool wasPlaying) => queue.Items.Count == 0
+        ? "" // else an older queue comes back
+        : JsonSerializer.Serialize(new { VideoIds = queue.Items.Select(i => i.Video.Id).ToArray(), queue.CurrentIndex, WasPlaying = wasPlaying });
+
+    /// <summary>After a crash or a power cut the queue is there again, paused.</summary>
+    private async Task SaveQueueSoonAsync()
+    {
+        if (!QueueRestoreDone || _queueSaveWaits) return;
+        _queueSaveWaits = true;
+        try
+        {
+            await Task.Delay(QueueSaveDelay, _startupScan.Token);
+            _queueSaveWaits = false;
+            var json = QueueStateJson(_queue, wasPlaying: false);
+            await Task.Run(() => _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.QueueState, json)));
+        }
+        catch (OperationCanceledException) { } // closing saves it
+        catch (Exception ex) { _logger.LogWarning(ex, "The queue could not be saved"); }
+        finally { _queueSaveWaits = false; }
     }
 
     partial void OnSelectedNavIndexChanged(int value)
@@ -257,6 +281,7 @@ public partial class MainViewModel : ObservableObject
             // Auto-refresh when navigating to page
             if (value == 1) _ = _libraryViewModel.RefreshAsync();
             if (value == 2) _ = _playlistListViewModel.ReloadAsync();
+            if (value == 4) _ = _settingsViewModel.LoadRootsAsync(); // folders can be added and removed on the library page
             if (value == 5) _ = _statsViewModel.Refresh();
             IsOverlayVisible = OverlayPage != null;
         }

@@ -1392,7 +1392,7 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     /// <summary>Only the folders: loading every setting again would undo a connection key that is typed but not saved.</summary>
-    private async Task LoadRootsAsync()
+    internal async Task LoadRootsAsync()
     {
         var roots = await _dispatcher.QueryAsync(new GetLibraryRootsQuery());
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>

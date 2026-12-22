@@ -1,3 +1,5 @@
+using HandyPlaylistPlayer.Core.Features.Presets.GetAllPresets;
+using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
 using System.Collections.Specialized;
 using System.Diagnostics;
@@ -561,6 +563,74 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             WaitFor(main.RestoreQueueOnStartupAsync(0));
 
             Assert.Equal(3, queue.CurrentItem?.Video.Id);
+            // After a crash it must be there again: it was emptied here, and only written again when the app closed.
+            dispatcher.DidNotReceive().SendAsync(new SaveSettingCommand(SettingKeys.QueueState, ""), Arg.Any<CancellationToken>());
+            var delay = MainViewModel.QueueSaveDelay;
+            MainViewModel.QueueSaveDelay = TimeSpan.FromMilliseconds(20);
+            try
+            {
+                queue.Clear();
+                queue.Enqueue([Queued(12)]);
+                WaitFor(Task.Run(async () =>
+                {
+                    while (!dispatcher.ReceivedCalls().Any(call => call.GetArguments()[0] is SaveSettingCommand { Key: SettingKeys.QueueState } save
+                               && save.Value.Contains("[12]", StringComparison.Ordinal) && save.Value.Contains("\"WasPlaying\":false", StringComparison.Ordinal)))
+                        await Task.Delay(10);
+                }));
+            }
+            finally { MainViewModel.QueueSaveDelay = delay; }
+        });
+    }
+
+    /// <summary>After a restart the device moved over its whole range without a speed limit.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the user was faster than the database
+    public void TheScriptSettings_AreThereAfterARestart(bool changedMeanwhile)
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            List<Preset> presets = [new() { Id = 1, RangeMin = 20, RangeMax = 60 }, new() { Id = 2, PlaylistId = 5, RangeMax = 90, SpeedLimit = 300 }];
+            var settings = new Dictionary<string, string?>();
+            OverrideControlsViewModel Start(IPlaybackCoordinator coordinator, Task? before = null)
+            {
+                var dispatcher = ViewModelTestHelpers.CreateDispatcher(settings);
+                dispatcher.QueryAsync(Arg.Any<GetAllPresetsQuery>()).Returns(async _ =>
+                {
+                    if (before != null) await before;
+                    return presets;
+                });
+                dispatcher.SendAsync(Arg.Any<SaveSettingCommand>(), Arg.Any<CancellationToken>()).Returns(call =>
+                {
+                    settings[call.Arg<SaveSettingCommand>().Key] = call.Arg<SaveSettingCommand>().Value;
+                    return Unit.Value;
+                });
+                return new OverrideControlsViewModel(coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance);
+            }
+
+            var first = Start(Substitute.For<IPlaybackCoordinator>());
+            WaitFor(first.SettingsRestored);
+            first.SelectedPreset = first.Presets[0];
+            first.Invert = true;
+            first.OffsetMs = 40;
+            first.ApplyPlaylistPreset(5);
+            WaitFor(first.SaveSettingsAsync());
+
+            var coordinator = Substitute.For<IPlaybackCoordinator>();
+            var hold = new TaskCompletionSource();
+            var second = Start(coordinator, hold.Task);
+            if (changedMeanwhile) second.RangeMax = 10;
+            hold.SetResult();
+            WaitFor(second.SettingsRestored);
+            if (changedMeanwhile)
+            {
+                Assert.Equal((0, 10), (second.RangeMin, second.RangeMax));
+                return;
+            }
+            Assert.Equal((0, 90, 300, 2, 0), (second.RangeMin, second.RangeMax, second.SpeedLimit, second.SelectedPreset?.Id, second.OffsetMs));
+            Assert.Equal((90, 300), (coordinator.TransformSettings.RangeMax, coordinator.TransformSettings.SpeedLimit));
+            second.ApplyPlaylistPreset(null); // the settings from before the playlist
+            Assert.Equal((20, 60, 0, true), (second.RangeMin, second.RangeMax, second.SpeedLimit, second.Invert));
         });
     }
 
@@ -695,7 +765,8 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     {
         _avalonia.RunOnUiThread(() =>
         {
-            var (vm, dispatcher, _, _) = CreateLibraryVm(Videos(count + 1));
+            var (vm, dispatcher, _, queue) = CreateLibraryVm(Videos(count + 1));
+            queue.Enqueue([Queued(1), Queued(count + 1)]);
             foreach (var item in vm.Items.Take(count)) item.IsSelected = true;
             vm.OnItemSelectionChanged();
             dispatcher.SendAsync(Arg.Any<DeleteMediaFilesCommand>(), Arg.Any<CancellationToken>()).Returns(Enumerable.Range(1, count).ToHashSet());
@@ -713,6 +784,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             vm.SearchText = "0";
             vm.SearchText = "";
             Assert.Single(vm.Items);
+            Assert.Equal([count + 1], queue.Items.Select(q => q.Video.Id)); // a deleted video stayed in the queue
         });
     }
 

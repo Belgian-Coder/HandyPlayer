@@ -37,6 +37,8 @@ public partial class SettingsView : UserControl
 
     private void OnTabSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        // A choice in a list on the page comes here too, and moved the page away from it.
+        if (!ReferenceEquals(e.Source, sender)) return;
         // Scroll each newly selected tab's ScrollViewer to the top
         if (sender is TabControl tc && tc.SelectedItem is TabItem tab)
         {
