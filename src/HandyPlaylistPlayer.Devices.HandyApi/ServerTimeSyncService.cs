@@ -48,14 +48,14 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
     /// <summary>
     /// Quick RTT probe (5 rounds) — updates AvgRoundTripMs without full time sync. When the clock of the computer
     /// jumped since that sync, the offset follows it; otherwise the device would play its script too early or too late.
+    /// A cancel ends it with the rounds that were done.
     /// </summary>
     public async Task<long> ProbeRttAsync(HttpClient client, CancellationToken ct = default)
     {
         var rtds = new List<long>(5);
         var clock = new List<(long Rtd, long Offset)>(5);
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 5 && !ct.IsCancellationRequested; i++)
         {
-            ct.ThrowIfCancellationRequested();
             try
             {
                 var sent = UtcNow().ToUnixTimeMilliseconds();
@@ -79,7 +79,7 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
         var median = rtds[rtds.Count / 2];
         Interlocked.Exchange(ref _avgRtdMs, median);
 
-        if (!_synced || clock.Count < 3) return median;
+        if (!_synced || clock.Count < (ct.IsCancellationRequested ? 1 : 3)) return median; // on a slow network one is better than none
         Measured();
         var (fastest, offset) = clock.Min(); // the fastest round is the most precise one
         var jump = offset - Interlocked.Read(ref _offsetMs);

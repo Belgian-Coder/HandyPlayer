@@ -436,7 +436,10 @@ public class HandyApiClient : IDeviceBackend
     private volatile bool _deviceMayMove; // a play was sent and no stop has arrived since
 
     /// <summary>The last stop did not arrive, so the device can still move.</summary>
-    public bool IsStopMissing => _deviceMayMove && _lastStopFailed;
+    public bool IsStopMissing
+    {
+        get { lock (_hsspStateLock) return _deviceMayMove && !_hsspWanted; }
+    }
     private volatile int _reconnectsForStop; // slows down when the server keeps refusing only the stop
     private const int StopAttempts = 3;
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(4); // per attempt; a stalled stop or mode switch is sent again
@@ -469,11 +472,8 @@ public class HandyApiClient : IDeviceBackend
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(3000);
-        try { await _timeSync.ProbeRttAsync(client, limit.Token); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            _logger.LogWarning("The server time could not be measured in time; the device starts without it");
-        }
+        await _timeSync.ProbeRttAsync(client, limit.Token);
+        if (_timeSync.ClockJumped) _logger.LogWarning("The server time could not be measured in time; the device goes on without it");
     }
 
     /// <summary>
@@ -488,7 +488,12 @@ public class HandyApiClient : IDeviceBackend
         var rate = _playbackRate;
         try
         {
-            if (_timeSync.ClockJumped) await MeasureClockAsync(client, ct); // else the script plays at the wrong time
+            if (_timeSync.ClockJumped) // else the script plays at the wrong time
+            {
+                var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                await MeasureClockAsync(client, ct);
+                positionMs += (long)(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds * rate); // the video went on
+            }
             await RetryAsync(async () =>
             {
                 if (!IsCurrent(epoch)) throw new SupersededException();
@@ -758,16 +763,21 @@ public class HandyApiClient : IDeviceBackend
             if (now < newOffsetAt) return;
             // A speed chosen while the play command was on its way did not reach the device.
             var otherRate = Volatile.Read(ref _hsspSentRate) != _playbackRate;
-            Interlocked.Exchange(ref _hsspLastKnownTimeMs, mediaTimeMs);
-            Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
-
             var sinceLastResyncMs = (now - Interlocked.Read(ref _hsspLastResyncTicks)) * 1000
                 / System.Diagnostics.Stopwatch.Frequency;
+            var soft = drift <= HsspMaxDriftMs && !otherRate && (sinceLastResyncMs > HsspResyncIntervalMs || newOffsetAt != 0);
+            if (soft && _timeSync.ClockJumped)
+            {
+                await MeasureClockAsync(client, ct); // else the script goes to the wrong time
+                return; // the position is too old now; the next one comes soon
+            }
+            Interlocked.Exchange(ref _hsspLastKnownTimeMs, mediaTimeMs);
+            Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
 
             if (newOffsetAt != 0) Interlocked.CompareExchange(ref _hsspNewOffsetAtTicks, 0, newOffsetAt);
             if (drift > HsspMaxDriftMs || otherRate)
                 await HardResyncAsync(client, mediaTimeMs, drift, epoch, ct);
-            else if (sinceLastResyncMs > HsspResyncIntervalMs || newOffsetAt != 0)
+            else if (soft)
                 await SoftResyncAsync(client, mediaTimeMs, drift, ct);
         }
         finally

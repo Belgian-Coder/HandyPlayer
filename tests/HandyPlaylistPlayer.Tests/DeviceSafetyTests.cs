@@ -28,6 +28,8 @@ public class DeviceSafetyTests
     {
         public ConcurrentQueue<string> Commands { get; } = new();
         public volatile bool TimeFails;
+        public Func<Task>? OnTime { get; set; }
+        public string LastPlay { get; private set; } = "";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -37,6 +39,8 @@ public class DeviceSafetyTests
                 ? $"mode:{JsonDocument.Parse(body).RootElement.GetProperty("mode").GetInt32()}"
                 : path[(path.LastIndexOf('/') + 1)..];
             Commands.Enqueue(command);
+            if (command == "play") LastPlay = body;
+            if (command == "time" && OnTime is { } onTime) await onTime();
             var reply = command switch
             {
                 "connected" => """{"connected":true}""",
@@ -50,11 +54,11 @@ public class DeviceSafetyTests
         public string Order => string.Join(" ", Commands);
     }
 
-    private static HandyApiClient Create(FakeApi api, HandyProtocol protocol)
+    private static HandyApiClient Create(FakeApi api, HandyProtocol protocol, Func<DateTimeOffset>? utcNow = null)
     {
         var client = new HandyApiClient(
             Substitute.For<IScriptHostingService>(),
-            new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance) { UtcNow = utcNow ?? (() => DateTimeOffset.UtcNow) },
             NullLogger<HandyApiClient>.Instance,
             () => api);
         client.SetConnectionKey("test-key");
@@ -765,6 +769,88 @@ public class DeviceSafetyTests
         await sync.ProbeRttAsync(http, Ct);
         Assert.InRange(sync.GetEstimatedServerTime() - before, -250, 250);
         Assert.False(sync.ClockJumped);
+    }
+
+    /// <summary>Escape in a question only closed it in the seconds that the stop was tried again.</summary>
+    [Fact]
+    public async Task Hssp_AStopThatDidNotArriveYet_IsMissing()
+    {
+        var reply = new TaskCompletionSource<string>();
+        var api = new FakeApi(command => command == "stop" ? reply.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        var connecting = client.ConnectAsync(Ct);
+        reply.TrySetResult(Ok);
+        Assert.True(await connecting);
+        await client.StartPlaybackAsync(0, Ct);
+        Assert.False(client.IsStopMissing);
+
+        reply = new TaskCompletionSource<string>();
+        var stop = client.StopPlaybackAsync(Ct);
+        Assert.True(client.IsStopMissing);
+        reply.SetResult(Ok);
+        await stop;
+        Assert.False(client.IsStopMissing);
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>Otherwise every play would measure again, and wait for it again.</summary>
+    [Fact]
+    public async Task AMeasurementThatIsCutShort_StillCorrectsTheClock()
+    {
+        var clock = DateTimeOffset.UtcNow;
+        var sync = new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance) { UtcNow = () => clock };
+        var api = new FakeApi();
+        using var http = new HttpClient(api) { BaseAddress = new Uri("https://localhost/") };
+        await sync.SyncAsync(http, rounds: 5, ct: Ct);
+        var before = sync.GetEstimatedServerTime();
+        clock += TimeSpan.FromSeconds(90);
+        using var limit = new CancellationTokenSource();
+        var rounds = 0;
+        api.OnTime = () => { if (++rounds == 2) limit.Cancel(); return Task.CompletedTask; };
+
+        await sync.ProbeRttAsync(http, limit.Token);
+
+        Assert.False(sync.ClockJumped);
+        Assert.InRange(sync.GetEstimatedServerTime() - before, -250, 250);
+    }
+
+    [Fact]
+    public async Task Hssp_StartsWhereTheVideoIs_AfterTheClockWasMeasured()
+    {
+        var shift = TimeSpan.Zero;
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HSSP, () => DateTimeOffset.UtcNow + shift);
+        Assert.True(await client.ConnectAsync(Ct));
+        shift = TimeSpan.FromSeconds(90);
+        api.OnTime = () => Task.Delay(100, Ct); // five rounds
+
+        await client.StartPlaybackAsync(1000, Ct);
+
+        Assert.InRange(JsonDocument.Parse(api.LastPlay).RootElement.GetProperty("startTime").GetInt64(), 1400, 4500);
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>The correction every ten seconds would move the script by the whole jump.</summary>
+    [Fact]
+    public async Task Hssp_AJumpOfTheClock_IsMeasuredBeforeTheNextCorrection()
+    {
+        var shift = TimeSpan.Zero;
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HSSP, () => DateTimeOffset.UtcNow + shift);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        typeof(HandyApiClient).GetField("_hsspLastResyncTicks", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(client, System.Diagnostics.Stopwatch.GetTimestamp() - 11 * System.Diagnostics.Stopwatch.Frequency);
+        shift = TimeSpan.FromSeconds(90);
+        var measured = api.Count("time");
+
+        await client.ResyncAsync(0, Ct);
+        Assert.True(api.Count("time") > measured);
+        Assert.Equal(0, api.Count("synctime")); // the position is old after measuring
+
+        await client.ResyncAsync(0, Ct);
+        Assert.Equal(1, api.Count("synctime"));
+        await client.DisconnectAsync();
     }
 
     [Fact]
