@@ -79,12 +79,18 @@ public class MpvThumbnailGenerator : IThumbnailService
 
     /// <summary>
     /// Resets a handle after use so it is ready for the next file.
-    /// Stops playback and drains the event queue to prevent stale events
-    /// from confusing the next thumbnail's WaitForEvent calls.
+    /// Stops playback, waits until mpv has really stopped, and drains the event queue: a late event of this
+    /// video would count for the next one. Throws when mpv does not stop in time.
     /// </summary>
     private static void ResetHandle(IntPtr mpv)
     {
-        try { MpvInterop.Command(mpv, "stop"); } catch { }
+        MpvInterop.Command(mpv, "stop");
+        var limit = Environment.TickCount64 + 2000;
+        while (MpvInterop.GetPropertyString(mpv, "idle-active") != "yes")
+        {
+            if (Environment.TickCount64 > limit) throw new TimeoutException("mpv does not stop");
+            MpvInterop.mpv_wait_event(mpv, 0.05);
+        }
 
         // Drain all pending events
         while (true)
@@ -167,13 +173,14 @@ public class MpvThumbnailGenerator : IThumbnailService
         {
             try
             {
-                if (handle != IntPtr.Zero && !_disposed) ResetHandle(handle);
+                if (handle != IntPtr.Zero && !_disposed) await Task.Run(() => ResetHandle(handle), CancellationToken.None);
             }
             catch
             {
                 // Unknown state: destroy it, the next thumbnail makes a fresh one
-                Destroy(handle);
+                var broken = handle;
                 handle = IntPtr.Zero;
+                _ = Task.Run(() => Destroy(broken), CancellationToken.None); // can wait for a slow network folder
             }
             // Closed meanwhile: Dispose has already emptied the pool
             if (!_pool.Writer.TryWrite(handle)) Destroy(handle);
