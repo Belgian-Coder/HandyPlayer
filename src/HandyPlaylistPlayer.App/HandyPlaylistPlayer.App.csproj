@@ -37,6 +37,7 @@
   <!-- Focused view-model regression tests call internal offset-application methods directly. -->
   <ItemGroup>
     <InternalsVisibleTo Include="HandyPlaylistPlayer.Tests" />
+    <InternalsVisibleTo Include="HandyPlaylistPlayer.UiTests" />
   </ItemGroup>
 
   <!-- Anime4K + FSR + CAS GLSL shaders — bundled with the app -->

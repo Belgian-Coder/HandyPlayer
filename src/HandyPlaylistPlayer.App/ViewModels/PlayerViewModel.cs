@@ -78,16 +78,17 @@ public partial class PlayerViewModel : ObservableObject
     public string VideoName => Path.GetFileName(CurrentVideoPath);
     public string ScriptName => CurrentVideoPath.Length == 0 ? ""
         : CurrentScriptPath.Length == 0 ? "No script"
-        : $"Script: {Path.GetFileName(CurrentScriptPath)}{(CurrentScript == null ? " (cannot be read)" : "")}";
+        : $"Script: {Path.GetFileName(CurrentScriptPath)}{(IsScriptUnreadable ? " (cannot be read)" : "")}";
     [ObservableProperty] private bool _isDeviceConnected;
     /// <summary>Also while the app reconnects by itself, so the user can end that.</summary>
     [ObservableProperty] private bool _canDisconnect;
     [ObservableProperty] private bool _isConnecting;
     [ObservableProperty] private string _connectionHealthText = "";
     [ObservableProperty] private string _connectionQualityColor = "Gray";
+    [ObservableProperty] private FunscriptDocument? _currentScript;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScriptName))]
-    private FunscriptDocument? _currentScript;
+    private bool _isScriptUnreadable;
     [ObservableProperty] private string _errorText = string.Empty;
     [ObservableProperty] private bool _isVideoVisible = true;
     [ObservableProperty] private bool _isFullscreen;
@@ -900,11 +901,14 @@ public partial class PlayerViewModel : ObservableObject
         var load = _loadVersion;
         var playing = IsVideoPlaying;
         var positionMs = (long)SeekPosition;
+        IsScriptUnreadable = false;
         CurrentScriptPath = scriptPath;
         var stops = _coordinator.StopCount;
         await _dispatcher.SendAsync(new LoadMediaCommand(CurrentVideoPath, scriptPath));
         if (load != _loadVersion) return;
         CurrentScript = _coordinator.CurrentScript;
+        IsScriptUnreadable = CurrentScript == null;
+        if (_coordinator.StopCount != stops) return; // stopped meanwhile: stay at the start
         if (positionMs > 0) await _dispatcher.SendAsync(new SeekCommand(positionMs));
         if (!playing || load != _loadVersion || _coordinator.StopCount != stops) return;
         await _dispatcher.SendAsync(new PlayPauseCommand(false));
@@ -1085,6 +1089,7 @@ public partial class PlayerViewModel : ObservableObject
         await ApplyPairingOffsetAsync(item);
         if (load != _loadVersion) return;
 
+        IsScriptUnreadable = false;
         CurrentVideoPath = item.Video.FullPath;
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ErrorText = string.Empty;
@@ -1094,6 +1099,7 @@ public partial class PlayerViewModel : ObservableObject
 
         // Update heatmap with loaded script (direct assignment — already on UI thread)
         CurrentScript = _coordinator.CurrentScript;
+        IsScriptUnreadable = CurrentScript == null && CurrentScriptPath.Length > 0;
         if (CurrentScript == null)
             _logger.LogWarning("No funscript loaded for {Path} — heatmap will be empty", CurrentScriptPath);
         else

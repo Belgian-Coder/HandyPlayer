@@ -74,13 +74,14 @@
                            AutomationProperties.AutomationId="Pattern.DeviceStatus" />
                 <Button Content="Connect" Command="{Binding Player.ConnectDeviceCommand}"
                         AutomationProperties.AutomationId="Pattern.Connect"
+                        Classes="btn-primary"
                         IsVisible="{Binding !Player.IsDeviceConnected}"
                         ToolTip.Tip="Connect to device" />
             </StackPanel>
 
             <!-- Controls -->
             <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Content="Play Pattern" Command="{Binding PlayPatternCommand}" Classes="btn-primary"
+                <Button Content="Play Pattern" Command="{Binding PlayPatternCommand}" Classes.btn-primary="{Binding Player.IsDeviceConnected}"
                         AutomationProperties.AutomationId="Pattern.Play" HorizontalContentAlignment="Center"
                         IsVisible="{Binding !IsPlaying}" MinWidth="120" />
                 <Button Content="Stop" Command="{Binding StopPatternCommand}" HorizontalContentAlignment="Center"

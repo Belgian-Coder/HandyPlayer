@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -23,12 +24,11 @@ public partial class LibraryView : UserControl
         LibraryGrid.ContainerPrepared += (_, e) =>
         {
             if (DataContext is not LibraryViewModel vm || e.Index >= vm.Items.Count) return;
-            _cards[e.Container] = vm.Items[e.Index];
-            vm.ShowCard(vm.Items[e.Index]);
+            ShowCard(vm, e.Container, e.Index);
         };
         LibraryGrid.ContainerClearing += (_, e) =>
         {
-            if (_cards.Remove(e.Container, out var item)) (DataContext as LibraryViewModel)?.HideCard(item);
+            if (_cards.Remove(e.Container, out var item)) _shownBy?.HideCard(item);
         };
 
         // Bubble-routed event for all checkboxes in the list
@@ -39,6 +39,31 @@ public partial class LibraryView : UserControl
 
         if (LibraryGrid.ContextMenu is { } gridContextMenu)
             gridContextMenu.Opening += OnGridContextMenuOpening;
+    }
+
+    private LibraryViewModel? _shownBy;
+
+    private void ShowCard(LibraryViewModel vm, Control card, int index)
+    {
+        _shownBy = vm;
+        _cards[card] = vm.Items[index];
+        vm.ShowCard(vm.Items[index]);
+    }
+
+    /// <summary>Leaving the page does not clear the cards, so their pictures are freed here.</summary>
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        foreach (var item in _cards.Values) _shownBy?.HideCard(item);
+        _cards.Clear();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (DataContext is not LibraryViewModel vm) return;
+        foreach (var card in LibraryGrid.GetRealizedContainers())
+            if (LibraryGrid.IndexFromContainer(card) is >= 0 and var index && index < vm.Items.Count) ShowCard(vm, card, index);
     }
 
     private void OnItemCheckChanged(object? sender, RoutedEventArgs e)

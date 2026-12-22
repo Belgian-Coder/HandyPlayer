@@ -50,6 +50,41 @@ public sealed class LargeLibraryTests(UiFixture ui)
             var cards = grid.GetVisualDescendants().OfType<ListBoxItem>().Count();
             log.Add($"cards built: {cards}");
             Assert.InRange(cards, 10, 200);
+
+            // Scrolling uses the same cards again, for the right videos.
+            grid.ScrollIntoView(Count / 2);
+            UiDriver.Pump();
+            var middle = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(Count / 2));
+            Assert.Same(library.Items[Count / 2], middle.DataContext);
+            Assert.InRange(grid.GetVisualDescendants().OfType<ListBoxItem>().Count(), 10, 200);
+
+            // The keyboard goes on at the same video after the list was built again.
+            grid.SelectedIndex = Count / 2;
+            middle.Focus();
+            var selected = library.SelectedItem!.MediaItem.Id;
+            await library.RefreshAsync();
+            UiDriver.Pump();
+            var focused = Assert.IsType<ListBoxItem>(TopLevel.GetTopLevel(grid)!.FocusManager!.GetFocusedElement());
+            Assert.Equal(selected, ((LibraryItemViewModel)focused.DataContext!).MediaItem.Id);
+
+            // The selection bar only counts videos that are shown.
+            library.Items[0].IsSelected = library.Items[1].IsSelected = true;
+            library.OnItemSelectionChanged();
+            Assert.Equal(2, library.SelectedCount);
+            library.SearchText = library.Items[0].DisplayName;
+            Assert.Equal(1, library.SelectedCount);
+            library.SearchText = "";
+            Assert.Equal(2, library.SelectedCount);
+            await library.RefreshAsync();
+            Assert.False(library.HasSelection);
+
+            // Leaving the page frees the pictures, and coming back shows cards again.
+            await d.ClickAsync("Nav.Settings");
+            UiDriver.Pump();
+            Assert.Equal(0, library.ShownCards);
+            await d.ClickAsync("Nav.Library");
+            UiDriver.Pump();
+            Assert.InRange(library.ShownCards, 10, 200);
         }
         finally
         {

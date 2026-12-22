@@ -172,6 +172,29 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     }
 
     [Fact]
+    public async Task OpenScript_WhenStopIsPressedDuringTheLoad_DoesNotPlay()
+    {
+        CreateViewModel();
+        Select(Item(1));
+        await Pump();
+        _coordinator.State.Returns(PlaybackState.Playing);
+        _dispatcher.ClearReceivedCalls();
+        var hold = HoldLoad(1);
+        var done = Task.CompletedTask;
+
+        avalonia.RunOnUiThread(() => done = _player.UseScriptAsync("/v/other.funscript"));
+        Assert.Equal("Script: other.funscript", _player.ScriptName); // still loading: not "cannot be read"
+        _coordinator.StopCount.Returns(1);
+        hold.SetResult(Unit.Value);
+        await Pump();
+        await done;
+
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
+        Assert.Contains("cannot be read", _player.ScriptName, StringComparison.Ordinal); // the fake loads no script
+    }
+
+    [Fact]
     public async Task OpenScript_WithoutAVideo_SaysWhatToDo()
     {
         CreateViewModel();

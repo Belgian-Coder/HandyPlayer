@@ -1,8 +1,10 @@
 using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Threading;
 
 namespace HandyPlaylistPlayer.App.Controls;
 
@@ -98,8 +100,20 @@ public sealed class CardPanel : VirtualizingPanel
     protected override void OnItemsChanged(IReadOnlyList<object?> items, NotifyCollectionChangedEventArgs e)
     {
         // Only the cards in view are built again, so there is no need to follow single changes.
-        foreach (var index in _realized.Keys.ToList()) Recycle(index);
+        foreach (var (index, card) in _realized.ToList())
+        {
+            if (card.IsKeyboardFocusWithin) Dispatcher.UIThread.Post(() => FocusAgain(index), DispatcherPriority.Background);
+            Recycle(index);
+        }
         InvalidateMeasure();
+    }
+
+    /// <summary>The card with the keyboard focus was built again: go on at the selected card, or else at the same place.</summary>
+    private void FocusAgain(int index)
+    {
+        if (Items.Count == 0 || !IsEffectivelyVisible || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is ListBoxItem) return;
+        var selected = (ItemsControl as SelectingItemsControl)?.SelectedIndex ?? -1;
+        ScrollIntoView(selected >= 0 ? selected : Math.Min(index, Items.Count - 1))?.Focus();
     }
 
     protected override Control? ScrollIntoView(int index)
@@ -142,7 +156,7 @@ public sealed class CardPanel : VirtualizingPanel
             _ => current,
         };
         if (current < 0) next = 0;
-        if (wrap) next = (next + count) % count;
+        if (wrap) next = (next % count + count) % count;
         return next >= 0 && next < count ? ScrollIntoView(next) : from;
     }
 }

@@ -146,9 +146,8 @@ public partial class LibraryViewModel : ObservableObject
     private static readonly TimeSpan FileCheckInterval = TimeSpan.FromMinutes(5);
     private HashSet<int> _checkedIds = [];
     private DateTime _checkedAt;
-    private bool _checkFilesNow;
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(bool checkFiles = false)
     {
         try
         {
@@ -206,8 +205,7 @@ public partial class LibraryViewModel : ObservableObject
             // library changed or some time has passed.
             // Use the unfiltered query result so an active search filter never purges valid thumbnails.
             var activeIds = videos.Where(v => !v.IsScript).Select(v => v.Id).ToHashSet();
-            if (!_checkFilesNow && activeIds.SetEquals(_checkedIds) && DateTime.UtcNow - _checkedAt < FileCheckInterval) return;
-            _checkFilesNow = false;
+            if (!checkFiles && activeIds.SetEquals(_checkedIds) && DateTime.UtcNow - _checkedAt < FileCheckInterval) return;
             _checkedIds = activeIds;
             _checkedAt = DateTime.UtcNow;
 
@@ -264,8 +262,7 @@ public partial class LibraryViewModel : ObservableObject
 
             // Run scan on thread pool to keep UI responsive
             await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(progress)));
-            _checkFilesNow = true;
-            await LoadAsync();
+            await LoadAsync(checkFiles: true);
             if (OnScanCompleted != null) await OnScanCompleted();
 
             if (lastErrorFiles is { Count: > 0 })
@@ -310,8 +307,7 @@ public partial class LibraryViewModel : ObservableObject
             });
 
             await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId, progress)));
-            _checkFilesNow = true;
-            await LoadAsync();
+            await LoadAsync(checkFiles: true);
             if (OnScanCompleted != null) await OnScanCompleted();
 
             if (lastErrorFiles is { Count: > 0 })
@@ -947,6 +943,7 @@ public partial class LibraryViewModel : ObservableObject
         Items.ReplaceAll(sorted.ToList());
         StatusText = $"Library - {Items.Count} items";
         UpdateEmpty();
+        UpdateSelectionState(); // the buttons for the selection only act on videos that are shown
     }
 
     private void UpdateEmpty()
@@ -1023,6 +1020,8 @@ public partial class LibraryViewModel : ObservableObject
         }
     }
 
+    internal int ShownCards => _cards.Count;
+
     /// <summary>A card came on screen: load its picture.</summary>
     public void ShowCard(LibraryItemViewModel item)
     {
@@ -1035,8 +1034,12 @@ public partial class LibraryViewModel : ObservableObject
     /// <summary>A card left the screen: free its picture.</summary>
     public void HideCard(LibraryItemViewModel item)
     {
-        ReleasePicture(item);
-        _cards.Remove(item);
+        if (_cards.Remove(item, out var cts)) cts.Cancel();
+        // A new search or a deleted video builds all cards again: keep the pictures of those that come back at once.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!_cards.ContainsKey(item)) ReleasePicture(item);
+        }, DispatcherPriority.Background);
     }
 
     private void ReleasePicture(LibraryItemViewModel item)
