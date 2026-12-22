@@ -39,7 +39,7 @@
                         Command="{Binding Player.EmergencyStopActionCommand}"
                         Classes="btn-danger" Content="EMERGENCY STOP"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" MinHeight="44"
-                        Margin="8,0,8,8" ToolTip.Tip="Emergency Stop (Escape)" />
+                        Margin="8,0,8,8" ToolTip.Tip="{DynamicResource TipEmergencyStop}" />
 
                 <StackPanel DockPanel.Dock="Bottom" Margin="16,0,16,12">
                     <ItemsControl ItemsSource="{Binding ShortcutHints}" AutomationProperties.AutomationId="Sidebar.Shortcuts">

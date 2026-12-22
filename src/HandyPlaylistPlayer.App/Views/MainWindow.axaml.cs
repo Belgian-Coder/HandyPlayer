@@ -38,13 +38,23 @@ public partial class MainWindow : Window
     public void ReloadKeybindings(KeybindingMap map)
     {
         _keybindings = map;
-        (DataContext as MainViewModel)?.ShowKeys(map);
+        ShowKeys();
     }
 
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
+        ShowKeys();
+    }
+
+    private void ShowKeys()
+    {
         (DataContext as MainViewModel)?.ShowKeys(_keybindings);
+        Resources["TipEmergencyStop"] = $"Emergency Stop ({KeybindingMap.KeyLabel(_keybindings.Escape)})";
+        Resources["TipLoopStart"] = $"Loop: start here ({KeybindingMap.KeyLabel(_keybindings.SetLoopA)})";
+        Resources["TipLoopEnd"] = $"Loop: end here ({KeybindingMap.KeyLabel(_keybindings.SetLoopB)})";
+        Resources["TipLoopClear"] = $"Loop: remove ({KeybindingMap.KeyLabel(_keybindings.ClearLoop)})";
+        Resources["TipScriptSettings"] = $"Script settings: range, offset, intensity ({KeybindingMap.KeyLabel(_keybindings.ToggleOverrides)})";
     }
 
     private WindowState _stateBeforeFullscreen;

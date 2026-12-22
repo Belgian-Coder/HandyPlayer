@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.App.Views;
@@ -42,6 +43,7 @@ public sealed class SidebarTests(UiFixture ui)
             Assert.Contains(".: Emergency Stop", vm.ShortcutHints);
             Assert.Contains(new ShortcutHelpEntry("K", "Play / Pause"), vm.ShortcutHelp);
             Assert.Contains("Press . to leave", vm.FullscreenHint);
+            Assert.Equal("Emergency Stop (.)", ToolTip.GetTip(d.Find("Sidebar.EmergencyStop")));
         }
         finally
         {

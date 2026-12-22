@@ -62,7 +62,7 @@
                 </StackPanel>
                 <Button AutomationProperties.AutomationId="Player.EmergencyStop" Grid.Column="1" Command="{Binding EmergencyStopActionCommand}"
                         Classes="btn-danger" Content="EMERGENCY STOP" MinWidth="130" MinHeight="44" VerticalContentAlignment="Center"
-                        ToolTip.Tip="Emergency Stop (Escape)" />
+                        ToolTip.Tip="{DynamicResource TipEmergencyStop}" />
             </Grid>
         </Border>
 
@@ -287,14 +287,14 @@
                                         IsVisible="{Binding ShowAbLoopButtons}">
                                 <Button Command="{Binding SetLoopACommand}" Content="A" Padding="6,4"
                                         FontSize="{StaticResource FontSizeCaption}" FontWeight="Bold"
-                                        ToolTip.Tip="Loop: start here ([)" />
+                                        ToolTip.Tip="{DynamicResource TipLoopStart}" />
                                 <Button Command="{Binding SetLoopBCommand}" Content="B" Padding="6,4" Margin="2,0"
                                         FontSize="{StaticResource FontSizeCaption}" FontWeight="Bold"
-                                        ToolTip.Tip="Loop: end here (])" />
+                                        ToolTip.Tip="{DynamicResource TipLoopEnd}" />
                                 <Button Command="{Binding ClearLoopCommand}" Content="X" Padding="6,4"
                                         FontSize="{StaticResource FontSizeCaption}"
                                         IsVisible="{Binding LoopStartMs, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                        ToolTip.Tip="Loop: remove (\)" />
+                                        ToolTip.Tip="{DynamicResource TipLoopClear}" />
                                 <TextBlock Text="{Binding LoopStatusText}" VerticalAlignment="Center"
                                            FontSize="{StaticResource FontSizeCaption}" Opacity="0.7" Margin="6,0,0,0"
                                            IsVisible="{Binding LoopStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -344,7 +344,7 @@
                             <Button Padding="8,6" Margin="0,0,2,0"
                                     Command="{Binding OverrideControls.TogglePanelCommand}"
                                     IsVisible="{Binding ShowOverridesBtn}"
-                                    ToolTip.Tip="Script settings: range, offset, intensity (O)">
+                                    ToolTip.Tip="{DynamicResource TipScriptSettings}">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
                                     <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14" />
                                     <TextBlock Text="Script settings" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
