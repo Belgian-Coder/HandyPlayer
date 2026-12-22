@@ -79,18 +79,11 @@ public class MpvThumbnailGenerator : IThumbnailService
 
     /// <summary>
     /// Resets a handle after use so it is ready for the next file.
-    /// Stops playback, waits until mpv has really stopped, and drains the event queue: a late event of this
-    /// video would count for the next one. Throws when mpv does not stop in time.
+    /// Stops playback and drains the event queue. Events that come later are left out by <see cref="WaitForEventAsync"/>.
     /// </summary>
     private static void ResetHandle(IntPtr mpv)
     {
-        MpvInterop.Command(mpv, "stop");
-        var limit = Environment.TickCount64 + 2000;
-        while (MpvInterop.GetPropertyString(mpv, "idle-active") != "yes")
-        {
-            if (Environment.TickCount64 > limit) throw new TimeoutException("mpv does not stop");
-            MpvInterop.mpv_wait_event(mpv, 0.05);
-        }
+        try { MpvInterop.Command(mpv, "stop"); } catch { }
 
         // Drain all pending events
         while (true)
@@ -206,7 +199,7 @@ public class MpvThumbnailGenerator : IThumbnailService
             MpvInterop.SetPropertyString(mpv, "pause", "yes");
             MpvInterop.Command(mpv, "loadfile", videoPath, "replace");
 
-            var opened = await WaitForEventAsync(mpv, MpvEventId.FileLoaded, 8000, ct);
+            var opened = await WaitForEventAsync(mpv, MpvEventId.FileLoaded, 8000, ct, afterStart: true);
             if (opened != true) return (null, opened == false);
 
             var duration = MpvInterop.GetPropertyDouble(mpv, "duration");
@@ -256,9 +249,12 @@ public class MpvThumbnailGenerator : IThumbnailService
         }
     }
 
-    /// <summary>False when mpv cannot read the video, null when it took too long or was cancelled.</summary>
+    /// <summary>
+    /// False when mpv cannot read the video, null when it took too long or was cancelled. After start: events before
+    /// StartFile belong to the previous video of this handle, which can still be closing.
+    /// </summary>
     private static async Task<bool?> WaitForEventAsync(IntPtr mpv, MpvEventId targetEvent,
-        int timeoutMs, CancellationToken ct)
+        int timeoutMs, CancellationToken ct, bool afterStart = false)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (DateTime.UtcNow < deadline)
@@ -267,8 +263,10 @@ public class MpvThumbnailGenerator : IThumbnailService
             var eventPtr = MpvInterop.mpv_wait_event(mpv, 0.05);
             if (eventPtr == IntPtr.Zero) continue;
             var ev = Marshal.PtrToStructure<MpvEvent>(eventPtr);
-            if (ev.EventId == targetEvent) return true;
             if (ev.EventId == MpvEventId.Shutdown) return null;
+            if (ev.EventId == MpvEventId.StartFile) afterStart = false;
+            if (afterStart) continue;
+            if (ev.EventId == targetEvent) return true;
             // An unreadable video never loads: go on with the next one instead of waiting for the timeout.
             if (ev.EventId == MpvEventId.EndFile && ev.Data != IntPtr.Zero
                 && Marshal.PtrToStructure<MpvEventEndFile>(ev.Data).Reason == MpvEndFileReason.Error) return false;
