@@ -168,6 +168,33 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
     }
 
+    [Fact]
+    public async Task TheNextPlay_WaitsUntilTheDeviceIsDown_WithASpeedLimit()
+    {
+        var player = Substitute.For<IMediaPlayer>();
+        player.State.Returns(PlaybackState.Playing);
+        var device = Substitute.For<IDeviceBackend>();
+        device.IsStreamingMode.Returns(true);
+        device.ConnectionState.Returns(DeviceConnectionState.Connected);
+        var parser = Substitute.For<IFunscriptParser>();
+        parser.ParseFileAsync(default!, default).ReturnsForAnyArgs(new FunscriptDocument { Actions = [new(0, 80), new(1000, 100)] });
+        var coordinator = new PlaybackCoordinator(parser, NullLogger<PlaybackCoordinator>.Instance)
+        {
+            TransformSettings = new TransformSettings { SpeedLimit = 100 }
+        };
+        coordinator.SetMediaPlayer(player);
+        coordinator.SetDeviceBackend(device);
+        await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken); // down in 1 s
+        device.ClearReceivedCalls();
+
+        await coordinator.PlayAsync();
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
+        await Task.Delay(1000, TestContext.Current.CancellationToken);
+        await device.ReceivedWithAnyArgs().SendPositionAsync(default, default, default);
+        await coordinator.StopAsync();
+    }
+
     [Theory]
     [InlineData(null, 500)]
     [InlineData(400.0, 500)]
