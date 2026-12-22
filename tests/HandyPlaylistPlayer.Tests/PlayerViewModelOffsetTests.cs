@@ -78,6 +78,27 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
         });
     }
 
+    /// <summary>With HSSP every change moves the device, so 0 in between was felt.</summary>
+    [Fact]
+    public void Reset_GoesToTheUsualOffset_WithoutAMomentOfZero()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var player = CreatePlayer(CreateDispatcher(Settings("-75")), CreateHandy());
+            player.OverrideControls.OffsetMs = 42;
+            var seen = new List<int>();
+            player.OverrideControls.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(OverrideControlsViewModel.OffsetMs)) seen.Add(player.OverrideControls.OffsetMs);
+            };
+
+            player.OverrideControls.ResetToDefaultsCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal([-75], seen);
+        });
+    }
+
     [Fact]
     public void ChoosingDefaultOffsetZero_ReturnsToTheAutomaticOffset()
     {

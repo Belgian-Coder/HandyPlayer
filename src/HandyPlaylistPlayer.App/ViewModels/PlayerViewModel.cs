@@ -514,7 +514,7 @@ public partial class PlayerViewModel : ObservableObject
                             StatusText = "File not found — skipping");
                         // A session that was closed paused, or a stop meanwhile, must not start the next video by itself.
                         LoadNextItemPaused = paused || _coordinator.StopCount != stops;
-                        if (_queue.Next() == null)
+                        if (_queue.Next(byUser: true) == null) // not the same missing file again
                         {
                             LoadNextItemPaused = false;
                             ShowError(ex, "Playback failed");
@@ -682,7 +682,7 @@ public partial class PlayerViewModel : ObservableObject
             var currentItem = _queue.CurrentItem;
             if (currentItem != null)
             {
-                await ApplyPairingOffsetAsync(currentItem);
+                await ApplyUsualOffsetAsync();
                 if (!_offsetPinned && _handyClient.AvgRoundTripMs > 0 && IsDeviceConnected)
                 {
                     var autoOffset = AutoOffset(_handyClient.AvgRoundTripMs);
@@ -883,7 +883,7 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     private void NextTrack()
     {
-        _queue.Next();
+        _queue.Next(byUser: true);
     }
 
     [RelayCommand]
@@ -999,9 +999,14 @@ public partial class PlayerViewModel : ObservableObject
         var positionMs = (long)SeekPosition;
         IsScriptUnreadable = false;
         CurrentScriptPath = scriptPath;
+        // "Save to video" and the offset belong to the pair, and this can be another script.
+        var pair = _queue.CurrentItem is { } current ? ScriptInUse(current) : null;
+        _currentScriptFileId = OverrideControls.CurrentScriptId = pair?.Id ?? 0;
+        await ApplyUsualOffsetAsync();
+        if (load != _loadVersion) return;
         var stops = _coordinator.StopCount;
         await _dispatcher.SendAsync(new LoadMediaCommand(CurrentVideoPath, scriptPath));
-        if (load != _loadVersion) return;
+        if (load != _loadVersion || _coordinator.IsPatternMode) return; // a pattern was started meanwhile
         CurrentScript = _coordinator.CurrentScript;
         IsScriptUnreadable = CurrentScript == null;
         // Stopped meanwhile: stay at the start. Paused meanwhile: go back to the place, but do not play.
@@ -1179,6 +1184,8 @@ public partial class PlayerViewModel : ObservableObject
         // The track that is left: position and history belong to it, not to the new one.
         // Natural completion is already handled in MediaEnded (which also clears last_position_ms).
         var leftId = _mediaJustEnded ? 0 : _currentMediaFileId;
+        // Repeat: a position that was saved just before the end can still be there, and it belongs to the last time.
+        var fromTheStart = _mediaJustEnded && item.Video.Id == _currentMediaFileId;
         var leftPositionMs = (long)SeekPosition;
         var leftPlayedMs = TakePlayedMs();
         _mediaJustEnded = false;
@@ -1210,6 +1217,8 @@ public partial class PlayerViewModel : ObservableObject
 
         if (load != _loadVersion) return;
 
+        await UsePairOfNowAsync(item);
+        if (load != _loadVersion) return;
         _currentScriptFileId = item.Script?.Id ?? 0;
         _lastSavedPositionMs = 0;
 
@@ -1270,7 +1279,7 @@ public partial class PlayerViewModel : ObservableObject
 
         // LoadAsync always ends paused at the first frame.
         // Seek to resume position if setting is on and position is available (while still paused), then start playing.
-        if (_saveLastPosition && hasResumePos)
+        if (_saveLastPosition && hasResumePos && !fromTheStart)
         {
             await _dispatcher.SendAsync(new SeekCommand(resumePos!.Value));
             if (load != _loadVersion) return;
@@ -1295,14 +1304,33 @@ public partial class PlayerViewModel : ObservableObject
     /// item's script). With no saved offset — or 0 — resets to the default offset, or the
     /// RTT-based auto offset, so the previous video's offset never carries over.
     /// </summary>
-    internal async Task ApplyPairingOffsetAsync(QueueItem item)
+    internal Task ApplyPairingOffsetAsync(QueueItem item) =>
+        ApplyPairingOffsetAsync(item, item.Script);
+
+    /// <summary>The queue can be older than the pair: the user or a scan can have chosen another script meanwhile.</summary>
+    private async Task UsePairOfNowAsync(QueueItem item)
+    {
+        if (_pairingRepo == null || item.Video.Id <= 0 || item.Script is { Id: <= 0 }) return; // a script the user opened stays
+        try
+        {
+            if (await _pairingRepo.GetForVideoAsync(item.Video.Id) is { } pairing && pairing.ScriptFileId != item.Script?.Id
+                && await _mediaFileRepo.GetByIdAsync(pairing.ScriptFileId) is { IsScript: true } script)
+                item.Script = script;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to look up the script of video {VideoId}", item.Video.Id);
+        }
+    }
+
+    private async Task ApplyPairingOffsetAsync(QueueItem item, MediaItem? script)
     {
         try
         {
-            if (_pairingRepo != null && item.Script != null)
+            if (_pairingRepo != null && script != null)
             {
                 var pairing = await _pairingRepo.GetForVideoAsync(item.Video.Id);
-                if (pairing != null && pairing.ScriptFileId == item.Script.Id && pairing.OffsetMs != 0)
+                if (pairing != null && pairing.ScriptFileId == script.Id && pairing.OffsetMs != 0)
                 {
                     ApplyOffset(pairing.OffsetMs, pinned: true);
                     _logger.LogInformation("Applied saved pairing offset {Offset}ms for video {VideoId}",
@@ -1334,7 +1362,10 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     private Task ApplyUsualOffsetAsync() =>
-        _queue.CurrentItem is { } item ? ApplyPairingOffsetAsync(item) : ApplySavedDefaultOffsetAsync();
+        _queue.CurrentItem is { } item ? ApplyPairingOffsetAsync(item, ScriptInUse(item)) : ApplySavedDefaultOffsetAsync();
+
+    /// <summary>Null when the user opened another script for this video: its offset is not the one of the pair.</summary>
+    private MediaItem? ScriptInUse(QueueItem item) => CurrentScriptPath.Length == 0 || item.Script?.FullPath == CurrentScriptPath ? item.Script : null;
 
     /// <summary>Returns the time played since the last call, without pauses.</summary>
     private long TakePlayedMs()

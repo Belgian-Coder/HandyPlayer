@@ -14,9 +14,11 @@ public interface IQueueService
     void Enqueue(IEnumerable<QueueItem> items);
     void EnqueueNext(QueueItem item);
     void Remove(int index);
+    void Remove(IReadOnlySet<QueueItem> items);
     void Reorder(int oldIndex, int newIndex);
     void Clear();
-    QueueItem? Next();
+    /// <param name="byUser">The user wants the next one, also while one video is repeated.</param>
+    QueueItem? Next(bool byUser = false);
     QueueItem? Previous();
     QueueItem? JumpTo(int index);
     void Shuffle();

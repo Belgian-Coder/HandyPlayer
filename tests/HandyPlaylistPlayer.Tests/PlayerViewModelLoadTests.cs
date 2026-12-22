@@ -33,6 +33,8 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         new Dictionary<string, string?> { [SettingKeys.SaveLastPosition] = "true" });
     private PlayerViewModel _player = null!;
 
+    private readonly IPairingRepository _pairs = Substitute.For<IPairingRepository>();
+
     private void CreateViewModel(IQueueService? queue = null) => avalonia.RunOnUiThread(() =>
     {
         _queue.Items.Returns(new ObservableCollection<QueueItem>());
@@ -42,7 +44,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _player = new PlayerViewModel(_dispatcher, _coordinator, queue, CreateHandy(), mpv,
             new OverrideControlsViewModel(_coordinator, _dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
             new QueuePanelViewModel(queue, _dispatcher), _media,
-            Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance);
+            Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance, _pairs);
         Dispatcher.UIThread.RunJobs();
     });
 
@@ -300,6 +302,30 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Contains("cannot be read", _player.ScriptName, StringComparison.Ordinal); // the fake loads no script
     }
 
+    [Fact]
+    public async Task OpenScript_WhenAPatternStartsDuringTheLoad_LeavesThePattern()
+    {
+        CreateViewModel();
+        Select(Item(1));
+        await Pump();
+        _coordinator.State.Returns(PlaybackState.Playing);
+        _dispatcher.ClearReceivedCalls();
+        var hold = HoldLoad(1);
+        var done = Task.CompletedTask;
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekPosition = 42_000;
+            done = _player.UseScriptAsync("/v/other.funscript");
+        });
+        _coordinator.IsPatternMode.Returns(true);
+        hold.SetResult(Unit.Value);
+        await Pump();
+        await done;
+
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>The video was opened twice at once; the saved position was lost and the script called unreadable.</summary>
     [Fact]
     public async Task OpenScript_WhileTheVideoStillOpens_OpensItWithThatScript_AtTheSavedPosition()
@@ -400,6 +426,77 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
 
         await _media.Received(1).SaveLastPositionAsync(2, 120_000);
         await _media.DidNotReceive().SaveLastPositionAsync(3, Arg.Any<long?>());
+    }
+
+    /// <summary>The position is saved every five seconds, and the clearing at the end can come later than the new load.</summary>
+    [Fact]
+    public async Task Repeat_BeginsAtTheStart_NotNearTheEnd()
+    {
+        var queue = new QueueService { RepeatMode = RepeatMode.RepeatOne };
+        CreateViewModel(queue);
+        _media.GetByIdAsync(1).Returns(Item(1, position: 580_000).Video);
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(1)]);
+            queue.JumpTo(0);
+        });
+        await Pump();
+        await _dispatcher.Received(1).SendAsync(new SeekCommand(580_000), Arg.Any<CancellationToken>());
+        _dispatcher.ClearReceivedCalls();
+
+        avalonia.RunOnUiThread(() => _coordinator.MediaEnded += Raise.Event());
+        await Pump();
+
+        await _dispatcher.Received(1).SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    private static MediaItem Script(int id) => new()
+    {
+        Id = id, FullPath = $"/v/{id}.funscript", Filename = $"{id}.funscript", Extension = ".funscript", IsScript = true
+    };
+
+    /// <summary>"Save to video" stored the offset of the opened script with the pair of the first one.</summary>
+    [Fact]
+    public async Task OpenScript_IsNotTheScriptOfThePair()
+    {
+        CreateViewModel();
+        var item = Item(1);
+        item.Script = Script(7);
+        _pairs.GetForVideoAsync(1).Returns(new Pairing { VideoFileId = 1, ScriptFileId = 7, OffsetMs = -120 });
+        Select(item);
+        await Pump();
+        Assert.Equal((7, -120), (_player.OverrideControls.CurrentScriptId, _player.OverrideControls.OffsetMs));
+
+        await UseScript("/v/other.funscript");
+        Assert.Equal((0, 0), (_player.OverrideControls.CurrentScriptId, _player.OverrideControls.OffsetMs));
+
+        await UseScript("/v/7.funscript");
+        Assert.Equal((7, -120), (_player.OverrideControls.CurrentScriptId, _player.OverrideControls.OffsetMs));
+    }
+
+    private async Task UseScript(string path)
+    {
+        var done = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => done = _player.UseScriptAsync(path));
+        await Pump();
+        await done;
+    }
+
+    [Fact]
+    public async Task AVideoThatGotAnotherScriptWhileItWaitedInTheQueue_PlaysThatOne()
+    {
+        CreateViewModel();
+        var item = Item(1);
+        item.Script = Script(7);
+        _pairs.GetForVideoAsync(1).Returns(new Pairing { VideoFileId = 1, ScriptFileId = 8 });
+        _media.GetByIdAsync(8).Returns(Script(8));
+
+        Select(item);
+        await Pump();
+
+        await _dispatcher.Received(1).SendAsync(new LoadMediaCommand("/v/1.mp4", "/v/8.funscript"), Arg.Any<CancellationToken>());
+        Assert.Equal(8, _player.OverrideControls.CurrentScriptId);
     }
 
     [Fact]

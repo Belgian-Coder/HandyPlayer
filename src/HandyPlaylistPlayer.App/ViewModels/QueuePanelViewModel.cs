@@ -80,7 +80,7 @@ public partial class QueuePanelViewModel : ObservableObject
             item.SetDuration(durationMs);
             found = true;
         }
-        if (found) OnPropertyChanged(nameof(HeaderText));
+        if (found) UpdateHeader();
     }
 
     public QueuePanelViewModel(IQueueService queue, IDispatcher dispatcher)
@@ -136,13 +136,7 @@ public partial class QueuePanelViewModel : ObservableObject
     private void RemoveSelected(System.Collections.IList? selectedItems)
     {
         if (selectedItems == null || selectedItems.Count == 0) return;
-        var indices = selectedItems.OfType<QueueItemViewModel>()
-            .Select(vm => Items.IndexOf(vm))
-            .Where(i => i >= 0)
-            .OrderByDescending(i => i)
-            .ToList();
-        foreach (var index in indices)
-            _queue.Remove(index);
+        _queue.Remove(selectedItems.OfType<QueueItemViewModel>().Select(vm => vm.QueueItem).ToHashSet());
     }
 
     [RelayCommand]
@@ -354,29 +348,18 @@ public partial class QueuePanelViewModel : ObservableObject
     }
 
     /// <summary>Updates the watched indicator on queue items matching the given media file ID.</summary>
-    public void MarkWatched(int mediaFileId)
-    {
-        // The video itself too: sorting and every rebuild of the list read it from there.
-        foreach (var queued in _queue.Items.Where(q => q.Video.Id == mediaFileId))
-            queued.Video.WatchedAt ??= DateTime.UtcNow;
-        foreach (var item in Items)
-        {
-            if (item.QueueItem.Video.Id == mediaFileId)
-                item.IsWatched = true;
-        }
-        JumpToNextUnwatchedCommand.NotifyCanExecuteChanged();
-    }
+    public void MarkWatched(int mediaFileId) => MarkWatched([mediaFileId], watched: true);
 
     /// <summary>Clears the watched indicator on queue items matching the given media file ID.</summary>
-    public void MarkUnwatched(int mediaFileId)
+    public void MarkUnwatched(int mediaFileId) => MarkWatched([mediaFileId], watched: false);
+
+    public void MarkWatched(HashSet<int> mediaFileIds, bool watched)
     {
-        foreach (var queued in _queue.Items.Where(q => q.Video.Id == mediaFileId))
-            queued.Video.WatchedAt = null;
-        foreach (var item in Items)
-        {
-            if (item.QueueItem.Video.Id == mediaFileId)
-                item.IsWatched = false;
-        }
+        // The video itself too: sorting and every rebuild of the list read it from there.
+        foreach (var queued in _queue.Items.Where(q => mediaFileIds.Contains(q.Video.Id)))
+            queued.Video.WatchedAt = watched ? queued.Video.WatchedAt ?? DateTime.UtcNow : null;
+        foreach (var item in Items.Where(i => mediaFileIds.Contains(i.QueueItem.Video.Id)))
+            item.IsWatched = watched;
         JumpToNextUnwatchedCommand.NotifyCanExecuteChanged();
     }
 

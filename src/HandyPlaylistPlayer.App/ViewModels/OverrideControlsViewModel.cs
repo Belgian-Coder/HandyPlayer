@@ -148,7 +148,7 @@ public partial class OverrideControlsViewModel : ObservableObject
         _suppressApply = true;
         RangeMin = 0;
         RangeMax = 100;
-        OffsetMs = 0;
+        if (UsualOffsetWanted == null) OffsetMs = 0; // otherwise the usual offset follows at once, without a jump to 0
         SpeedLimit = 0;
         Intensity = 100;
         Invert = false;

@@ -317,6 +317,16 @@ public class QueueServiceTests
     }
 
     [Fact]
+    public void RepeatOne_RepeatsAtTheEnd_ButNextGoesOn()
+    {
+        var svc = new QueueService { RepeatMode = RepeatMode.RepeatOne };
+        svc.Enqueue([MakeItem(1, "A"), MakeItem(2, "B")]);
+        svc.JumpTo(0);
+        Assert.Equal(1, svc.Next()!.Video.Id);
+        Assert.Equal(2, svc.Next(byUser: true)!.Video.Id);
+    }
+
+    [Fact]
     public void Enqueue_WithShuffleOn_KeepsPlayNextInFront()
     {
         var svc = new QueueService { ShuffleMode = ShuffleMode.ContinuousShuffle };
@@ -410,6 +420,43 @@ public class QueueServiceTests
         var wrapped = svc.Next();
         Assert.NotNull(wrapped);
         Assert.Equal(ShuffleMode.Off, svc.ShuffleMode);
+    }
+
+    [Fact]
+    public void RemoveMany_TheCurrentOneToo_GoesOnWithTheNextThatStays()
+    {
+        var svc = new QueueService();
+        svc.Enqueue([MakeItem(1, "A"), MakeItem(2, "B"), MakeItem(3, "C"), MakeItem(4, "D"), MakeItem(5, "E")]);
+        svc.Next(); // A
+        svc.Next(); // B
+        svc.Next(); // C
+        var changes = 0;
+        svc.CurrentItemChanged += (_, _) => changes++;
+
+        svc.Remove(new HashSet<QueueItem> { svc.Items[1], svc.Items[2], svc.Items[3] });
+
+        Assert.Equal([1, 5], svc.Items.Select(i => i.Video.Id));
+        Assert.Equal([0, 1], svc.Items.Select(i => i.QueueIndex));
+        Assert.Equal(5, svc.CurrentItem!.Video.Id);
+        Assert.Equal(1, svc.CurrentIndex);
+        Assert.Equal(1, changes); // one video is opened, not every one in between
+        Assert.Equal(1, svc.Previous()!.Video.Id);
+    }
+
+    [Fact]
+    public void RemoveMany_KeepsTheCurrentOne_WithoutOpeningItAgain()
+    {
+        var svc = new QueueService();
+        svc.Enqueue([MakeItem(1, "A"), MakeItem(2, "B"), MakeItem(3, "C"), MakeItem(4, "D")]);
+        svc.JumpTo(2);
+        var changes = 0;
+        svc.CurrentItemChanged += (_, _) => changes++;
+
+        svc.Remove(new HashSet<QueueItem> { svc.Items[0], svc.Items[3] });
+
+        Assert.Equal(3, svc.CurrentItem!.Video.Id);
+        Assert.Equal(1, svc.CurrentIndex);
+        Assert.Equal(0, changes);
     }
 
     [Fact]

@@ -91,6 +91,35 @@ public class QueueService : IQueueService
             CurrentIndex--;
     }
 
+    /// <summary>Removes them in one go: one at a time takes long in a queue of thousands.</summary>
+    public void Remove(IReadOnlySet<QueueItem> items)
+    {
+        var newIndexes = new int[Items.Count];
+        var kept = new List<QueueItem>(Items.Count);
+        for (int i = 0; i < newIndexes.Length; i++)
+        {
+            var gone = items.Contains(Items[i]);
+            newIndexes[i] = gone ? -1 : kept.Count;
+            if (!gone) kept.Add(Items[i]);
+        }
+        if (kept.Count == Items.Count) return;
+
+        var current = CurrentIndex;
+        var keptBeforeCurrent = newIndexes.Take(Math.Max(current, 0)).Count(i => i >= 0);
+        Items.Clear();
+        foreach (var item in kept) Items.Add(item);
+        ReindexFrom(0);
+
+        var history = _history.Where(i => newIndexes[i] >= 0).Select(i => newIndexes[i]).ToList();
+        _history.Clear();
+        _history.AddRange(history);
+        _playNext.ExceptWith(items);
+
+        if (current < 0) return;
+        if (newIndexes[current] >= 0) CurrentIndex = newIndexes[current];
+        else SetCurrent(keptBeforeCurrent < Items.Count ? keptBeforeCurrent : -1); // the next one that stays
+    }
+
     public void Reorder(int oldIndex, int newIndex)
     {
         if (oldIndex < 0 || oldIndex >= Items.Count) return;
@@ -131,12 +160,12 @@ public class QueueService : IQueueService
         return CurrentItem;
     }
 
-    public QueueItem? Next()
+    public QueueItem? Next(bool byUser = false)
     {
         if (Items.Count == 0) return null;
 
         // RepeatOne: replay current track
-        if (RepeatMode == RepeatMode.RepeatOne && CurrentIndex >= 0)
+        if (RepeatMode == RepeatMode.RepeatOne && CurrentIndex >= 0 && !byUser)
         {
             SetCurrent(CurrentIndex);
             return CurrentItem;
