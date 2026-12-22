@@ -41,7 +41,7 @@ public partial class LibraryViewModel : ObservableObject
     private readonly QueuePanelViewModel _queuePanel;
     private readonly IThumbnailService _thumbnailService;
     private readonly ILogger<LibraryViewModel> _logger;
-    private CancellationTokenSource? _thumbnailCts;     // grid-view Bitmap loading
+    private readonly Dictionary<LibraryItemViewModel, CancellationTokenSource> _cards = []; // cards on screen in the grid
     private CancellationTokenSource? _bgThumbnailCts;   // background .jpg file generation
 
     [ObservableProperty] private string _statusText = "Library";
@@ -64,7 +64,14 @@ public partial class LibraryViewModel : ObservableObject
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(GrowCardsCommand))]
     [NotifyCanExecuteChangedFor(nameof(ShrinkCardsCommand))]
+    [NotifyPropertyChangedFor(nameof(CardWidth))]
+    [NotifyPropertyChangedFor(nameof(CardHeight))]
     private int _cardSizeStep = 3;
+
+    private const double CardGap = 8;
+    /// <summary>Space for one card in the grid, with the gap around it.</summary>
+    public double CardWidth => _cardWidthPresets[CardSizeStep - 1] + CardGap;
+    public double CardHeight => _cardWidthPresets[CardSizeStep - 1] * 2.0 / 3.0 + CardGap;
     [ObservableProperty] private string _duplicateStatus = string.Empty;
     [ObservableProperty] private bool _showDuplicates;
 
@@ -88,7 +95,7 @@ public partial class LibraryViewModel : ObservableObject
     internal IDispatcher Dispatcher => _dispatcher;
     internal ILogger<LibraryViewModel> Logger => _logger;
 
-    public ObservableCollection<LibraryItemViewModel> Items { get; } = [];
+    public BatchObservableCollection<LibraryItemViewModel> Items { get; } = [];
     public ObservableCollection<LibraryRoot> Roots { get; } = [];
     public ObservableCollection<Playlist> Playlists { get; } = [];
 
@@ -136,6 +143,11 @@ public partial class LibraryViewModel : ObservableObject
     [RelayCommand]
     private async Task Load() => await LoadAsync();
 
+    private static readonly TimeSpan FileCheckInterval = TimeSpan.FromMinutes(5);
+    private HashSet<int> _checkedIds = [];
+    private DateTime _checkedAt;
+    private bool _checkFilesNow;
+
     private async Task LoadAsync()
     {
         try
@@ -148,50 +160,29 @@ public partial class LibraryViewModel : ObservableObject
 
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                var previousItems = new HashSet<LibraryItemViewModel>(_allItems);
-                foreach (var existing in Items)
-                    previousItems.Add(existing);
-
-                var existingThumbnails = new Dictionary<int, Avalonia.Media.Imaging.Bitmap>();
-                foreach (var old in previousItems)
+                var selectedId = SelectedItem?.MediaItem.Id;
+                var pictures = new Dictionary<int, Avalonia.Media.Imaging.Bitmap>();
+                foreach (var old in _allItems)
                 {
-                    if (old.Thumbnail == null) continue;
-                    var bmp = old.Thumbnail;
+                    if (old.Thumbnail is not { } picture) continue;
                     old.Thumbnail = null;
-                    if (!existingThumbnails.TryAdd(old.MediaItem.Id, bmp))
-                        bmp.Dispose();
+                    pictures[old.MediaItem.Id] = picture;
                 }
 
-                var reusedIds = new HashSet<int>();
-                Items.Clear();
-                foreach (var video in videos)
+                _allItems = videos.Select(video =>
                 {
                     pairings.TryGetValue(video.Id, out var pairing);
-                    Avalonia.Media.Imaging.Bitmap? reusedThumb = null;
-                    if (existingThumbnails.TryGetValue(video.Id, out var bmp))
-                    {
-                        reusedThumb = bmp;
-                        reusedIds.Add(video.Id);
-                    }
-                    var vm = new LibraryItemViewModel(video)
+                    pictures.Remove(video.Id, out var picture);
+                    return new LibraryItemViewModel(video)
                     {
                         IsPaired = pairing != null,
                         PairingConfidence = pairing?.Confidence ?? 0,
                         IsManualPairing = pairing?.IsManual ?? false,
                         IsWatched = video.WatchedAt != null,
-                        Thumbnail = reusedThumb
+                        Thumbnail = picture
                     };
-                    Items.Add(vm);
-                }
-
-                // Snapshot the full list so search filtering works after reload
-                _allItems = [.. Items];
-
-                foreach (var (id, bmp) in existingThumbnails)
-                {
-                    if (!reusedIds.Contains(id))
-                        bmp.Dispose();
-                }
+                }).ToList();
+                foreach (var picture in pictures.Values) picture.Dispose();
 
                 // New items are always unselected — keep the checkbox in sync
                 SelectAllChecked = false;
@@ -204,25 +195,23 @@ public partial class LibraryViewModel : ObservableObject
                 foreach (var p in playlists)
                     Playlists.Add(p);
 
-                StatusText = $"Library - {Items.Count} items";
                 UpdateLastSyncText(roots);
-                ApplySorting();
-                UpdateEmpty();
+                ShowItems();
+                // Back at the video the user was at, for example after watching it.
+                SelectedItem = selectedId is { } id ? Items.FirstOrDefault(i => i.MediaItem.Id == id) : null;
+                ReleaseHiddenPictures();
             });
 
-            // Re-apply search filter if active
-            if (!string.IsNullOrWhiteSpace(SearchText))
-            {
-                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-                    OnSearchTextChanged(SearchText));
-            }
+            // Everything below looks at files on disk. The page reloads on every visit, so do that only when the
+            // library changed or some time has passed.
+            // Use the unfiltered query result so an active search filter never purges valid thumbnails.
+            var activeIds = videos.Where(v => !v.IsScript).Select(v => v.Id).ToHashSet();
+            if (!_checkFilesNow && activeIds.SetEquals(_checkedIds) && DateTime.UtcNow - _checkedAt < FileCheckInterval) return;
+            _checkFilesNow = false;
+            _checkedIds = activeIds;
+            _checkedAt = DateTime.UtcNow;
 
             // Clean up thumbnail files for items no longer in the library
-            // Use the unfiltered query result so an active search filter never purges valid thumbnails.
-            var activeIds = videos
-                .Where(v => !v.IsScript)
-                .Select(v => v.Id)
-                .ToHashSet();
             _ = Task.Run(() => _thumbnailService.DeleteOrphanedThumbnails(activeIds));
 
             // Refresh missing-file count in the background so the "Fix Missing" button reflects disk state
@@ -246,15 +235,6 @@ public partial class LibraryViewModel : ObservableObject
             _bgThumbnailCts?.Dispose();
             _bgThumbnailCts = new CancellationTokenSource();
             _ = EnsureThumbnailFilesAsync(_bgThumbnailCts.Token);
-
-            // If grid view is already active, also (re)load Bitmaps into items
-            if (IsGridView)
-            {
-                _thumbnailCts?.Cancel();
-                _thumbnailCts?.Dispose();
-                _thumbnailCts = new CancellationTokenSource();
-                _ = GenerateThumbnailsAsync(_thumbnailCts.Token);
-            }
         }
         catch (Exception ex)
         {
@@ -284,6 +264,7 @@ public partial class LibraryViewModel : ObservableObject
 
             // Run scan on thread pool to keep UI responsive
             await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(progress)));
+            _checkFilesNow = true;
             await LoadAsync();
             if (OnScanCompleted != null) await OnScanCompleted();
 
@@ -329,6 +310,7 @@ public partial class LibraryViewModel : ObservableObject
             });
 
             await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId, progress)));
+            _checkFilesNow = true;
             await LoadAsync();
             if (OnScanCompleted != null) await OnScanCompleted();
 
@@ -910,7 +892,9 @@ public partial class LibraryViewModel : ObservableObject
         }
 
         NotifySortIndicators();
-        ApplySorting();
+        var selected = SelectedItem;
+        ShowItems();
+        if (selected != null && Items.Contains(selected)) SelectedItem = selected;
     }
 
     private void NotifySortIndicators()
@@ -924,38 +908,45 @@ public partial class LibraryViewModel : ObservableObject
         OnPropertyChanged(nameof(SortIndicator_DateAdded));
     }
 
-    private void ApplySorting()
+    /// <summary>Shows the videos that match the search, in the chosen order, with one update of the list.</summary>
+    private void ShowItems()
     {
+        var search = SearchText;
+        var matching = string.IsNullOrWhiteSpace(search)
+            ? _allItems
+            : _allItems.Where(i =>
+                i.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                i.Folder.Contains(search, StringComparison.OrdinalIgnoreCase));
+
         var sorted = _sortColumn switch
         {
             "Name" => _sortAscending
-                ? Items.OrderBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase)
-                : Items.OrderByDescending(i => i.DisplayName, StringComparer.OrdinalIgnoreCase),
+                ? matching.OrderBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase)
+                : matching.OrderByDescending(i => i.DisplayName, StringComparer.OrdinalIgnoreCase),
             "Watched" => _sortAscending
-                ? Items.OrderBy(i => i.IsWatched)
-                : Items.OrderByDescending(i => i.IsWatched),
+                ? matching.OrderBy(i => i.IsWatched)
+                : matching.OrderByDescending(i => i.IsWatched),
             "Script" => _sortAscending
-                ? Items.OrderBy(i => i.IsPaired)
-                : Items.OrderByDescending(i => i.IsPaired),
+                ? matching.OrderBy(i => i.IsPaired)
+                : matching.OrderByDescending(i => i.IsPaired),
             "Duration" => _sortAscending
-                ? Items.OrderBy(i => i.MediaItem.DurationMs ?? 0)
-                : Items.OrderByDescending(i => i.MediaItem.DurationMs ?? 0),
+                ? matching.OrderBy(i => i.MediaItem.DurationMs ?? 0)
+                : matching.OrderByDescending(i => i.MediaItem.DurationMs ?? 0),
             "Type" => _sortAscending
-                ? Items.OrderBy(i => i.Extension, StringComparer.OrdinalIgnoreCase)
-                : Items.OrderByDescending(i => i.Extension, StringComparer.OrdinalIgnoreCase),
+                ? matching.OrderBy(i => i.Extension, StringComparer.OrdinalIgnoreCase)
+                : matching.OrderByDescending(i => i.Extension, StringComparer.OrdinalIgnoreCase),
             "Folder" => _sortAscending
-                ? Items.OrderBy(i => i.Folder, StringComparer.OrdinalIgnoreCase)
-                : Items.OrderByDescending(i => i.Folder, StringComparer.OrdinalIgnoreCase),
+                ? matching.OrderBy(i => i.Folder, StringComparer.OrdinalIgnoreCase)
+                : matching.OrderByDescending(i => i.Folder, StringComparer.OrdinalIgnoreCase),
             "Date Added" => _sortAscending
-                ? Items.OrderBy(i => i.MediaItem.CreatedAt)
-                : Items.OrderByDescending(i => i.MediaItem.CreatedAt),
-            _ => Items.OrderBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase)
+                ? matching.OrderBy(i => i.MediaItem.CreatedAt)
+                : matching.OrderByDescending(i => i.MediaItem.CreatedAt),
+            _ => matching.OrderBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase)
         };
 
-        var sortedList = sorted.ToList();
-        Items.Clear();
-        foreach (var item in sortedList)
-            Items.Add(item);
+        Items.ReplaceAll(sorted.ToList());
+        StatusText = $"Library - {Items.Count} items";
+        UpdateEmpty();
     }
 
     private void UpdateEmpty()
@@ -1025,15 +1016,62 @@ public partial class LibraryViewModel : ObservableObject
 
     partial void OnIsGridViewChanged(bool value)
     {
-        // Cancel only the Bitmap-loading task; background file generation keeps running
-        _thumbnailCts?.Cancel();
-        _thumbnailCts?.Dispose();
-        _thumbnailCts = null;
-
-        if (value)
+        foreach (var item in _cards.Keys.ToList())
         {
-            _thumbnailCts = new CancellationTokenSource();
-            _ = GenerateThumbnailsAsync(_thumbnailCts.Token);
+            if (value) ShowCard(item);
+            else ReleasePicture(item);
+        }
+    }
+
+    /// <summary>A card came on screen: load its picture.</summary>
+    public void ShowCard(LibraryItemViewModel item)
+    {
+        if (_cards.Remove(item, out var old)) old.Cancel();
+        var cts = new CancellationTokenSource();
+        _cards[item] = cts;
+        if (IsGridView && item.Thumbnail == null && !item.MediaItem.IsScript) _ = LoadPictureAsync(item, cts.Token);
+    }
+
+    /// <summary>A card left the screen: free its picture.</summary>
+    public void HideCard(LibraryItemViewModel item)
+    {
+        ReleasePicture(item);
+        _cards.Remove(item);
+    }
+
+    private void ReleasePicture(LibraryItemViewModel item)
+    {
+        if (_cards.TryGetValue(item, out var cts)) cts.Cancel();
+        var picture = item.Thumbnail;
+        item.Thumbnail = null;
+        picture?.Dispose();
+    }
+
+    /// <summary>After a reload, pictures move to the new items. Free those that did not come on screen again.</summary>
+    private void ReleaseHiddenPictures() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        foreach (var item in _allItems)
+            if (item.Thumbnail != null && !_cards.ContainsKey(item)) ReleasePicture(item);
+    }, DispatcherPriority.Background);
+
+    private async Task LoadPictureAsync(LibraryItemViewModel item, CancellationToken ct)
+    {
+        try
+        {
+            var picture = await Task.Run(async () =>
+            {
+                var path = await _thumbnailService.GetOrGenerateThumbnailAsync(item.MediaItem.Id, item.MediaItem.FullPath, ct);
+                return path == null || ct.IsCancellationRequested ? null : new Avalonia.Media.Imaging.Bitmap(path);
+            }, ct);
+            if (picture == null) return;
+            // Back on the UI thread, where cards are shown and hidden.
+            if (ct.IsCancellationRequested || item.Thumbnail != null) picture.Dispose();
+            else item.Thumbnail = picture;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to load the picture of {Id}", item.MediaItem.Id);
         }
     }
 
@@ -1062,7 +1100,7 @@ public partial class LibraryViewModel : ObservableObject
     private async Task EnsureThumbnailFilesAsync(CancellationToken ct)
     {
         var items = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
-            () => Items.Where(i => !i.MediaItem.IsScript).ToList());
+            () => _allItems.Where(i => !i.MediaItem.IsScript).ToList());
         try
         {
             await Parallel.ForEachAsync(items,
@@ -1085,39 +1123,6 @@ public partial class LibraryViewModel : ObservableObject
         catch (Exception ex) { _logger.LogDebug(ex, "Background thumbnail generation loop failed"); }
     }
 
-    private async Task GenerateThumbnailsAsync(CancellationToken ct)
-    {
-        var items = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
-            () => Items.Where(i => i.Thumbnail == null && !i.MediaItem.IsScript).ToList());
-        try
-        {
-            await Parallel.ForEachAsync(items,
-                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
-                async (item, token) =>
-                {
-                    try
-                    {
-                        var path = await _thumbnailService.GetOrGenerateThumbnailAsync(
-                            item.MediaItem.Id, item.MediaItem.FullPath, token);
-
-                        if (path != null && !token.IsCancellationRequested)
-                            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-                            {
-                                if (token.IsCancellationRequested || item.Thumbnail != null) return;
-                                try { item.Thumbnail = new Avalonia.Media.Imaging.Bitmap(path); }
-                                catch { /* file may have been deleted */ }
-                            });
-                    }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception ex)
-                    {
-                        _logger.LogDebug(ex, "Thumbnail generation failed for {Id}", item.MediaItem.Id);
-                    }
-                });
-        }
-        catch (OperationCanceledException) { }
-    }
-
     [RelayCommand]
     private void ClearSearch() => SearchText = string.Empty;
 
@@ -1129,36 +1134,7 @@ public partial class LibraryViewModel : ObservableObject
     private void ShrinkCards() => CardSizeStep--;
     private bool CanShrinkCards() => CardSizeStep > 1;
 
-    partial void OnCardSizeStepChanged(int value)
-    {
-        var w = _cardWidthPresets[value - 1];
-        var h = w * 2.0 / 3.0;
-        foreach (var item in Items)
-        {
-            item.CardWidth  = w;
-            item.CardHeight = h;
-        }
-    }
-
-    partial void OnSearchTextChanged(string value)
-    {
-        if (_allItems.Count == 0)
-            _allItems = [.. Items];
-
-        Items.Clear();
-        var filtered = string.IsNullOrWhiteSpace(value)
-            ? _allItems
-            : _allItems.Where(i =>
-                i.DisplayName.Contains(value, StringComparison.OrdinalIgnoreCase) ||
-                i.Folder.Contains(value, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        foreach (var item in filtered)
-            Items.Add(item);
-
-        StatusText = $"Library - {Items.Count} items";
-        ApplySorting();
-        UpdateEmpty();
-    }
+    partial void OnSearchTextChanged(string value) => ShowItems();
 }
 
 public partial class LibraryItemViewModel : ObservableObject
@@ -1183,11 +1159,9 @@ public partial class LibraryItemViewModel : ObservableObject
 
     [ObservableProperty] private bool _isSelected;
     [ObservableProperty] private Avalonia.Media.Imaging.Bitmap? _thumbnail;
-    [ObservableProperty] private double _cardWidth  = 180;
-    [ObservableProperty] private double _cardHeight = 120;
 
     public string DisplayName => MediaItem.Filename;
-    public string Folder => Path.GetDirectoryName(MediaItem.FullPath) ?? "";
+    public string Folder { get; }
     public string Extension => MediaItem.Extension;
     public string DateAddedDisplay => MediaItem.CreatedAt.ToString("yyyy-MM-dd");
 
@@ -1239,6 +1213,7 @@ public partial class LibraryItemViewModel : ObservableObject
     public LibraryItemViewModel(MediaItem mediaItem)
     {
         MediaItem = mediaItem;
+        Folder = Path.GetDirectoryName(mediaItem.FullPath) ?? "";
     }
 }
 

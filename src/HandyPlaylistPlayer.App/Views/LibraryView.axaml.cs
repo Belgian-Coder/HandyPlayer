@@ -10,12 +10,26 @@ namespace HandyPlaylistPlayer.App.Views;
 
 public partial class LibraryView : UserControl
 {
+    private readonly Dictionary<Control, LibraryItemViewModel> _cards = [];
+
     public LibraryView()
     {
         InitializeComponent();
         LibraryList.DoubleTapped += OnListDoubleTapped;
         LibraryGrid.DoubleTapped += OnListDoubleTapped;
         DataContextChanged += OnDataContextChanged;
+
+        // Only the cards on screen keep their picture in memory.
+        LibraryGrid.ContainerPrepared += (_, e) =>
+        {
+            if (DataContext is not LibraryViewModel vm || e.Index >= vm.Items.Count) return;
+            _cards[e.Container] = vm.Items[e.Index];
+            vm.ShowCard(vm.Items[e.Index]);
+        };
+        LibraryGrid.ContainerClearing += (_, e) =>
+        {
+            if (_cards.Remove(e.Container, out var item)) (DataContext as LibraryViewModel)?.HideCard(item);
+        };
 
         // Bubble-routed event for all checkboxes in the list
         LibraryList.AddHandler(ToggleButton.IsCheckedChangedEvent, OnItemCheckChanged, RoutingStrategies.Bubble);

@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
+using Avalonia.Platform;
 using HandyPlaylistPlayer.Core.Models;
 
 namespace HandyPlaylistPlayer.App.Controls;
@@ -53,7 +55,7 @@ public class FunscriptHeatmap : Control
         set => SetValue(LoopEndProperty, value);
     }
 
-    private ImmutableSolidColorBrush[]? _cachedBrushes;
+    private WriteableBitmap? _cachedBars; // one pixel high, stretched when it is drawn
     private int _cachedWidth;
     private FunscriptDocument? _cachedScript;
 
@@ -82,22 +84,15 @@ public class FunscriptHeatmap : Control
         }
         else
         {
-            // Recalculate heatmap brushes if script or width changed
-            if (_cachedBrushes == null || _cachedWidth != width || _cachedScript != script)
+            if (_cachedBars == null || _cachedWidth != width || _cachedScript != script)
             {
-                var intensity = ComputeIntensity(script, width);
-                _cachedBrushes = new ImmutableSolidColorBrush[width];
-                for (int i = 0; i < width && i < intensity.Length; i++)
-                    _cachedBrushes[i] = new ImmutableSolidColorBrush(IntensityToColor(intensity[i]));
+                _cachedBars?.Dispose();
+                _cachedBars = DrawBars(ComputeIntensity(script, width));
                 _cachedWidth = width;
                 _cachedScript = script;
             }
-
-            // Draw heatmap bars
-            for (int x = 0; x < width && x < _cachedBrushes.Length; x++)
-            {
-                context.FillRectangle(_cachedBrushes[x], new Rect(x, 0, 1, height));
-            }
+            using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.None }))
+                context.DrawImage(_cachedBars, new Rect(0, 0, width, 1), new Rect(0, 0, width, height));
         }
 
         // Draw A-B loop region and markers (always, even without a script)
@@ -166,6 +161,17 @@ public class FunscriptHeatmap : Control
         // Bottom triangle
         using (context.PushTransform(Matrix.CreateTranslation(x, height)))
             context.DrawGeometry(LoopMarkerFill, null, BottomTriangles[idx]);
+    }
+
+    /// <summary>The bars as one picture: the position line moves many times per second, the bars never change.</summary>
+    private static WriteableBitmap DrawBars(byte[] intensity)
+    {
+        var bitmap = new WriteableBitmap(new PixelSize(intensity.Length, 1), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        var pixels = new int[intensity.Length];
+        for (var x = 0; x < pixels.Length; x++) pixels[x] = (int)IntensityToColor(intensity[x]).ToUInt32();
+        using var frame = bitmap.Lock();
+        System.Runtime.InteropServices.Marshal.Copy(pixels, 0, frame.Address, pixels.Length);
+        return bitmap;
     }
 
     private static byte[] ComputeIntensity(FunscriptDocument script, int width)

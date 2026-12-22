@@ -309,20 +309,20 @@
                 </ListBox.ContextMenu>
                 <ListBox.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <WrapPanel />
+                        <controls:CardPanel ItemWidth="{Binding CardWidth}" ItemHeight="{Binding CardHeight}" />
                     </ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
                 <ListBox.Styles>
                     <Style Selector="ListBoxItem">
                         <Setter Property="Padding" Value="0" />
                         <Setter Property="Margin" Value="4" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="VerticalContentAlignment" Value="Stretch" />
                     </Style>
                 </ListBox.Styles>
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:LibraryItemViewModel">
-                        <Border Width="{Binding CardWidth}"
-                                Height="{Binding CardHeight}"
-                                CornerRadius="{StaticResource RadiusMd}"
+                        <Border CornerRadius="{StaticResource RadiusMd}"
                                 Background="{DynamicResource CardBgBrush}"
                                 BorderBrush="{DynamicResource CardBorderBrush}"
                                 BorderThickness="1" Padding="8" ClipToBounds="True">
