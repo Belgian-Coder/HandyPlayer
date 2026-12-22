@@ -18,7 +18,6 @@ no new dependencies.
 - A pause waits for the last move to arrive before it sends the device down. On a slow network the
   device could stay up.
 - When a video ends just as you stop it, the next one no longer starts.
-- An emergency stop or a play just after a pause is never followed by the move down of that pause.
 
 ## The app
 

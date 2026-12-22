@@ -396,12 +396,11 @@ public partial class PlayerViewModel : ObservableObject
             if (state == PlaybackState.Paused
                 && _handyClient != null && _handyClient.ConnectionState == DeviceConnectionState.Connected)
             {
-                var stop = _coordinator.StopCount;
                 _ = Task.Run(async () =>
                 {
                     // Play may have been pressed again by now; a stroke to the bottom would fight the script.
                     if (_coordinator.State != PlaybackState.Paused) return;
-                    try { await _coordinator.MoveToBottomAsync(stop); }
+                    try { await _coordinator.MoveToBottomAsync(); }
                     catch { }
                 });
             }

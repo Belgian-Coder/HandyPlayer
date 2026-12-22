@@ -28,8 +28,6 @@ public interface IDeviceBackend : IDisposable
     int LostMoves => 0;
     /// <summary>Waits until every move of <see cref="SendPositionAsync"/> has its answer, but not longer than a second.</summary>
     Task MovesAnsweredAsync() => Task.CompletedTask;
-    /// <summary>The last move brings the device to rest: when an older one arrives after it, it is sent again.</summary>
-    void LastMoveIsRest() { }
     Task SendPositionAsync(int position, int durationMs, CancellationToken ct = default);
     Task ResyncAsync(long mediaTimeMs, CancellationToken ct = default);
 

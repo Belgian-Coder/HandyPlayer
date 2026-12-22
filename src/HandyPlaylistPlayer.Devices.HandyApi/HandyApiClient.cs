@@ -1037,14 +1037,8 @@ public class HandyApiClient : IDeviceBackend
         }
     }
 
-    private sealed record LastMove(int Count, int Position, int DurationMs, bool IsRest = false);
+    private sealed record LastMove(int Count, int Position, int DurationMs);
     private volatile LastMove? _lastMove;
-
-    /// <summary>Only that one: a move of the script can be far too fast from where the device is by then.</summary>
-    public void LastMoveIsRest()
-    {
-        if (_lastMove is { Position: 0 } move) _lastMove = move with { IsRest = true };
-    }
 
     private const int HdspAttempts = 3;
     private const int HdspRetryLimitMs = 7000; // later the video is somewhere else
@@ -1099,11 +1093,8 @@ public class HandyApiClient : IDeviceBackend
 
             if (isLate || error != null) CountLostMove();
             // It can have reached the device after the move to 0 of a pause: nothing else would bring the device down again.
-            if (isLate && error == null && _lastMove is { IsRest: true } last && last.Count > count && !ct.IsCancellationRequested)
-            {
-                FireAndForgetSend(0, last.DurationMs, ct); // not after an emergency stop
-                LastMoveIsRest();
-            }
+            if (isLate && error == null && _lastMove is { Position: 0 } last && last.Count > count && !ct.IsCancellationRequested)
+                FireAndForgetSend(0, last.DurationMs, CancellationToken.None);
             if (error == null)
             {
                 _consecutiveFailures = 0;

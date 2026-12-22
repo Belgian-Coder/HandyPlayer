@@ -769,10 +769,9 @@ public class DeviceSafetyTests
 
     /// <summary>A move that was on its way at a pause arrives after the move to 0: the device would stay up.</summary>
     [Theory]
-    [InlineData(false, true, 3)]
-    [InlineData(true, true, 2)]   // not after an emergency stop
-    [InlineData(false, false, 2)] // a move of the script to 0 can be much too fast from another place
-    public async Task Hdsp_ALateMove_AfterTheMoveToTheBottom_IsFollowedByItAgain(bool isEmergency, bool isRest, int expected)
+    [InlineData(false, 3)]
+    [InlineData(true, 2)] // not after an emergency stop
+    public async Task Hdsp_ALateMove_AfterTheMoveToTheBottom_IsFollowedByItAgain(bool isEmergency, int expected)
     {
         var late = new TaskCompletionSource<string>();
         var count = 0;
@@ -780,8 +779,7 @@ public class DeviceSafetyTests
         var client = Create(api, HandyProtocol.HDSP);
         Assert.True(await client.ConnectAsync(Ct));
         await client.SendPositionAsync(100, 150, Ct);
-        await client.SendPositionAsync(0, isRest ? 500 : 20, Ct);
-        if (isRest) client.LastMoveIsRest();
+        await client.SendPositionAsync(0, 500, Ct);
         await WaitFor(() => client.LostMoves == 1, "the late move");
         if (isEmergency) await client.EmergencyStopAsync();
         late.SetResult(Ok);
