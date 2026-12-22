@@ -15,7 +15,7 @@ CSPROJ="src/HandyPlaylistPlayer.App/HandyPlaylistPlayer.App.csproj"
 
 # Read version from csproj (sed works on both GNU and BSD/macOS)
 VERSION=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' "$CSPROJ" | head -1)
-VERSION="${VERSION:-1.1.0}"
+[ -n "$VERSION" ] || { echo "ERROR: could not read <Version> from $CSPROJ"; exit 1; }
 ARCHIVE_NAME="$APP_NAME-$VERSION-mac-arm64"
 
 echo "========================================="
@@ -85,7 +85,7 @@ if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libmpv.2.dylib" ]; then
             dest="$MACOS_DIR/$name"
 
             # Skip if already processed
-            if grep -qx "$name" "$DONE_FILE" 2>/dev/null; then
+            if grep -Fqx "$name" "$DONE_FILE" 2>/dev/null; then
                 continue
             fi
             echo "$name" >> "$DONE_FILE"
@@ -97,18 +97,18 @@ if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libmpv.2.dylib" ]; then
             BUNDLED=$((BUNDLED + 1))
 
             # Set its install name to @executable_path/
-            install_name_tool -id "@executable_path/$name" "$dest" 2>/dev/null || true
+            install_name_tool -id "@executable_path/$name" "$dest" || { echo "ERROR: naming $name failed"; exit 1; }
 
             # Find Homebrew dependencies and queue them
             otool -L "$dest" | tail -n +2 | awk '{print $1}' > "$MACOS_DIR/_deps_tmp" 2>/dev/null
             while IFS= read -r dep; do
                 case "$dep" in
-                    /opt/homebrew/*|/usr/local/Cellar/*|/usr/local/opt/*|/usr/local/lib/*)
+                    "$BREW_PREFIX"/*|/opt/homebrew/*|/usr/local/Cellar/*|/usr/local/opt/*|/usr/local/lib/*)
                         dep_name=$(basename "$dep")
                         # Fix the reference to use @executable_path
-                        install_name_tool -change "$dep" "@executable_path/$dep_name" "$dest" 2>/dev/null || true
+                        install_name_tool -change "$dep" "@executable_path/$dep_name" "$dest" || { echo "ERROR: $name still needs $dep"; exit 1; }
                         # Queue this dependency if not yet processed and file exists
-                        if ! grep -qx "$dep_name" "$DONE_FILE" 2>/dev/null && [ -f "$dep" ]; then
+                        if ! grep -Fqx "$dep_name" "$DONE_FILE" 2>/dev/null && [ -f "$dep" ]; then
                             echo "$dep" >> "$NEXT_QUEUE"
                         fi
                         ;;

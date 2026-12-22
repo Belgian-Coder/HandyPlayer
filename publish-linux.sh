@@ -51,7 +51,7 @@ cat > "$PORTABLE_DIR/$APP_NAME.desktop" << DESKTOP
 Type=Application
 Name=Handy Player
 Comment=Media player with Handy device synchronization
-Exec=INSTALL_DIR/$APP_NAME
+Exec="INSTALL_DIR/$APP_NAME"
 Icon=INSTALL_DIR/app-icon.png
 Terminal=false
 Categories=AudioVideo;Player;
@@ -81,17 +81,22 @@ fi
 
 echo "Installing $APP_NAME to $INSTALL_DIR..."
 
-# Copy files
-rm -rf "$INSTALL_DIR"
-cp -R "$SCRIPT_DIR" "$INSTALL_DIR"
+# Copy files. The old version goes only when the new one is complete, and never when this is that folder.
+if [ "$(cd "$SCRIPT_DIR" && pwd -P)" != "$(cd "$INSTALL_DIR" 2>/dev/null && pwd -P)" ]; then
+    rm -rf "$INSTALL_DIR.new"
+    cp -R "$SCRIPT_DIR" "$INSTALL_DIR.new"
+    rm -f "$INSTALL_DIR.new/install.sh"
+    rm -rf "$INSTALL_DIR"
+    mv "$INSTALL_DIR.new" "$INSTALL_DIR"
+fi
 chmod +x "$INSTALL_DIR/$APP_NAME"
-rm -f "$INSTALL_DIR/install.sh"
 
 # Create symlink for PATH access
 ln -sf "$INSTALL_DIR/$APP_NAME" "$BIN_LINK"
 
 # Fix up .desktop file with actual install path
-sed -i "s|INSTALL_DIR|$INSTALL_DIR|g" "$INSTALL_DIR/$APP_NAME.desktop"
+ESCAPED_DIR=$(printf '%s' "$INSTALL_DIR" | sed 's/[&|\\]/\\&/g')
+sed -i "s|INSTALL_DIR|$ESCAPED_DIR|g" "$INSTALL_DIR/$APP_NAME.desktop"
 cp "$INSTALL_DIR/$APP_NAME.desktop" "$DESKTOP_DIR/$APP_NAME.desktop"
 
 echo ""
@@ -175,7 +180,7 @@ Section: video
 Priority: optional
 Architecture: amd64
 Installed-Size: $INSTALLED_SIZE
-Depends: libmpv2 | libmpv1
+Depends: libmpv2
 Maintainer: HandyPlayer
 Description: Media player with Handy device synchronization
  Cross-platform media player for controlling The Handy using
