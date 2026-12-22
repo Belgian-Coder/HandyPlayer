@@ -18,6 +18,13 @@ fixes the settings, playlist and player pages. It has no new dependencies.
 
 ## The device
 
+- With HSSP the device stops while the video waits for data, for example on a slow network
+  drive, and when a video breaks off. Before, it went on alone.
+- After a seek the device starts at the exact place of the video.
+- The Emergency Stop key also works while a question is open.
+- A failed connection says what to do: check the key, switch the Handy on, wait, or try
+  again later when the server is away.
+- With HSSP, "Script settings" says that only the offset has an effect.
 - During a seek the device stops at once and starts when the video is there. Before, it
   played on at the old place, and on a slow drive it could start too early.
 - With a negative offset the device no longer starts too early at the beginning of a video.
@@ -40,8 +47,23 @@ fixes the settings, playlist and player pages. It has no new dependencies.
 - A script that you edit while it is next in the queue is read again.
 - Many videos are marked as watched in one step.
 
+## Queue, library and playlists
+
+- After a click in the sidebar or the queue, all shortcuts still work.
+- Shuffle plays every video of the queue once. Before, it skipped the ones that landed
+  before the current video, and "Shuffle Play" played the whole playlist twice.
+- The buttons for shuffle and repeat show which kind is on.
+- A video that you start in the library is shown at once.
+- Deleting a playlist asks first.
+- A scan names the folders that it could not read. After many changes at once in a folder,
+  such as a large copy, the library is read again completely.
+- Escape closes the list of shortcuts.
+- Leaving fullscreen with a button of the system shows the sidebar again.
+
 ## Fixed
 
+- Linux: the installer no longer removes itself when it is started from its own target
+  folder, and two files whose names differ only in capitals keep their own data.
 - After an import the chosen preset stays chosen. The GPU rendering API and the ICC color
   profile say that they change after a restart.
 - Closing the app during a scan no longer loses the queue or the position.
