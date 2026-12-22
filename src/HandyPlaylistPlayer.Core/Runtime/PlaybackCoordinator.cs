@@ -199,7 +199,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 _preparedScript = null;
 
                 if (_videoScript != null && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
-                    await SetUpScriptAsync(_videoScript, ct);
+                    await SetUpScriptInLoadAsync(_videoScript, () => load != Volatile.Read(ref _loads), ct);
             }
             else
             {
@@ -212,6 +212,32 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
     }
 
+    /// <summary>
+    /// A slow upload of the script must hold up neither this video nor the next one: after a moment the video goes on, and
+    /// the device follows when it has its script.
+    /// </summary>
+    private async Task SetUpScriptInLoadAsync(FunscriptDocument script, Func<bool> isOvertaken, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Volatile.Write(ref _setUpInLoad, limit);
+        try
+        {
+            limit.CancelAfter(SetUpInLoadLimit);
+            if (isOvertaken()) return;
+            await SetUpScriptAsync(script, limit.Token);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            if (isOvertaken()) return;
+            _logger.LogWarning("The device does not have its script yet; the video goes on without it");
+            _ = StartDeviceSync(CancellationToken.None); // begins when this load is done
+        }
+        finally { Volatile.Write(ref _setUpInLoad, null); }
+    }
+
+    private CancellationTokenSource? _setUpInLoad;
+    internal TimeSpan SetUpInLoadLimit { get; set; } = TimeSpan.FromSeconds(5);
+
     private int _loads;   // number of the newest load
     private int _opening; // 1 while the player opens a video
 
@@ -219,6 +245,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private async Task<int> OvertakeLoadAsync()
     {
         var load = Interlocked.Increment(ref _loads);
+        Cancel(Volatile.Read(ref _setUpInLoad));
         if (Volatile.Read(ref _opening) == 1 && _mediaPlayer is { } player)
         {
             if (await CatchAsync(player.StopAsync) is { } error)
@@ -304,7 +331,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _logger.LogInformation("Loaded pattern with {Count} actions (duration={Duration}ms)", pattern.Actions.Count, pattern.DurationMs);
 
             if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
-                await SetUpScriptAsync(pattern, ct);
+                await SetUpScriptInLoadAsync(pattern, IsOvertaken, ct);
         }
         finally
         {
@@ -374,6 +401,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         await _loadLock.WaitAsync();
         _loadLock.Release();
         if (!IsLatest(intent)) return;
+        _isEmergencyStopped = false;
 
         if (_pattern is { } pattern)
         {
@@ -420,7 +448,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         await StopStreamingEngineAsync();
 
-        if (IsConnectedForStop() && !IsStreamingMode)
+        if (IsConnectedForStop()) // with HDSP too: a move that failed must not be sent again now
         {
             try
             {
@@ -512,19 +540,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         _logger.LogWarning("Emergency stop triggered on coordinator");
         Interlocked.Increment(ref _stopCount);
+        _isEmergencyStopped = true;
         NewIntent(play: false);
         var pattern = LeavePattern();
 
         // Device first: stopping physical motion is the point of an emergency stop, so neither the tick engine
         // nor the media player may prevent it. Every step is isolated; one failure never skips the next.
-        try
-        {
-            await StopStreamingEngineAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to stop streaming engine during emergency stop");
-        }
+        // The engine sends nothing from here on. Its last tick can still wait for the video engine: that is awaited later.
+        var engineStop = CatchAsync(StopStreamingEngineAsync);
         _place.Lose();
 
         // Use device-level emergency stop (more aggressive than normal stop). Attempted in every connection
@@ -547,6 +570,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
+        if (await engineStop is { } engineError)
+            _logger.LogError(engineError.SourceException, "Failed to stop streaming engine during emergency stop");
+        _place.Lose();
         _pipeline.Reset();
         SetState(PlaybackState.Stopped);
 
@@ -932,16 +958,23 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     /// <summary>Something else moves the device, such as the calibration.</summary>
     public void DeviceMovesElsewhere() => _place.Lose();
 
-    public Task MoveToBottomAsync() => MoveToBottomAsync(Volatile.Read(ref _intent));
+    /// <summary>The user asks for it, or the calibration ends.</summary>
+    public Task MoveToBottomAsync()
+    {
+        _isEmergencyStopped = false;
+        return MoveToBottomAsync(Volatile.Read(ref _intent));
+    }
+
+    private volatile bool _isEmergencyStopped; // until the next play: opening or closing a video must not move the device
 
     /// <param name="intent">Of the stop that asks for it: after an emergency stop or a play it is not sent any more.</param>
     private async Task MoveToBottomAsync(int intent)
     {
-        if (_deviceBackend is not { } device) return;
+        if (_deviceBackend is not { } device || _isEmergencyStopped) return;
         // One that is on its way could arrive after this one, and the device would stay up.
         var earlier = device.MovesAnsweredAsync();
         if (!earlier.IsCompleted) await Task.WhenAny(earlier, Task.Delay(EarlierMovesMs));
-        if (!IsLatest(intent)) return;
+        if (!IsLatest(intent) || _disconnecting || device.ConnectionState == DeviceConnectionState.Disconnected) return;
         var ms = IsStreamingMode ? TransformSettings.MoveToBottomMs : 500; // HSSP has no speed limit
         _place.MovesTo(0, ms);
         try { await device.SendPositionAsync(0, ms); }
@@ -957,7 +990,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private async Task MoveToBottomAgainAsync(IDeviceBackend device, int intent, int ms, Task earlier)
     {
         await Task.WhenAny(earlier); // does not throw when one is lost
-        if (IsLatest(intent) && !DeviceShouldPlay && ReferenceEquals(device, _deviceBackend)) await device.SendPositionAsync(0, ms);
+        if (IsLatest(intent) && !DeviceShouldPlay && ReferenceEquals(device, _deviceBackend)
+            && !_disconnecting && device.ConnectionState != DeviceConnectionState.Disconnected) await device.SendPositionAsync(0, ms);
     }
 
     private async Task LogAsync(Task move)

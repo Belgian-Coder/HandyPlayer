@@ -439,4 +439,24 @@ public class StreamingMotionTests
             }
         }
     }
+
+    /// <summary>Every step was less than one, and without its fraction it was none: the device stayed down.</summary>
+    [Theory]
+    [InlineData(25, 33)]
+    [InlineData(15, 50)]
+    [InlineData(40, 20)]
+    public void ALowSpeedLimit_WithADenseScript_StillMovesTheDevice(int limit, int stepMs)
+    {
+        var rig = new Rig();
+        rig.Pipeline.Settings.SpeedLimit = limit;
+        FunscriptAction[] script = [.. Enumerable.Range(0, 20_000 / stepMs).Select(i => new FunscriptAction(i * stepMs, (int)(50 - 50 * Math.Cos(i * stepMs * Math.PI / 5000))))];
+        var highest = 0.0;
+        for (var media = 0L; media < 9_000; media += 10, rig.Now += 10)
+        {
+            rig.Tick(media, script);
+            highest = Math.Max(highest, rig.Real);
+        }
+        Assert.InRange(highest, limit * 2, 100);
+        Assert.All(rig.Moves, m => Assert.True(Math.Abs(m.To - m.From) <= limit * m.Ms / 1000.0 + 1.5, $"{m}"));
+    }
 }

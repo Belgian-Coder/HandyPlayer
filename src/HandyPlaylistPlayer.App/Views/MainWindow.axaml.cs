@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -67,7 +68,7 @@ public partial class MainWindow : Window
         // goes first while something moves; with nothing moving, Escape cancels the capture.
         if (mainVm.OverlayPage is SettingsViewModel { IsCapturingKey: true } settings)
         {
-            if (!IsMoving(mainVm) || _keybindings.GetAction(e.Key.ToString()) != nameof(KeybindingMap.Escape)) return;
+            if (!IsMoving(mainVm) || ActionOf(e.Key, mainVm) != nameof(KeybindingMap.Escape)) return;
             settings.CancelKeyCaptureCommand.Execute(null);
         }
         var player = mainVm.Player;
@@ -80,7 +81,7 @@ public partial class MainWindow : Window
                 return;
             }
         }
-        var action = _keybindings.GetAction(e.Key.ToString());
+        var action = ActionOf(e.Key, mainVm);
         if (action == null) return;
         // Ctrl, Alt and Meta combinations are not shortcuts. Emergency Stop always works, and so does a modifier key
         // that an earlier version saved as a shortcut of its own.
@@ -94,20 +95,29 @@ public partial class MainWindow : Window
         if (mainVm.OverlayPage != null && e.Source is Button && e.Key is (Key.Space or Key.Enter)
             && action != nameof(KeybindingMap.Escape)) return;
 
-        // They scroll the other pages, and the next video would start to play.
-        if (mainVm.OverlayPage != null && e.Key is (Key.PageUp or Key.PageDown) && action != nameof(KeybindingMap.Escape)) return;
+        // The button that stops the device must never start it: Space plays on this page.
+        if (e.Source is Button button && e.Key is (Key.Space or Key.Enter)
+            && AutomationProperties.GetAutomationId(button)?.EndsWith("EmergencyStop", StringComparison.Ordinal) == true) return;
+
+        // On the other pages nobody sees the video: a key must not start or move it, only pause it.
+        if (mainVm.OverlayPage != null && (action is nameof(KeybindingMap.NextTrack) or nameof(KeybindingMap.PrevTrack)
+                or nameof(KeybindingMap.SeekForward) or nameof(KeybindingMap.SeekBackward)
+                or nameof(KeybindingMap.SetLoopA) or nameof(KeybindingMap.SetLoopB) or nameof(KeybindingMap.ClearLoop)
+            || (action == nameof(KeybindingMap.PlayPause) && !player.IsPlaying))) return;
 
         // Don't intercept keys when focus is in input controls or interactive widgets.
         // A list keeps the keys that it uses itself: after a click in the sidebar or the queue the other shortcuts must work.
         // Emergency Stop is the exception: it must work wherever the focus is.
-        if (e.Source is TextBox or Slider or ComboBox or ComboBoxItem || (e.Source is ListBoxItem && IsListKey(e.Key, mainVm.OverlayPage == null)))
+        if (e.Source is TextBox or Slider or ComboBox or ComboBoxItem or MenuItem or Avalonia.Controls.ContextMenu or MenuFlyoutPresenter || (e.Source is ListBoxItem && IsListKey(e.Key, mainVm.OverlayPage == null)))
         {
             if (action != nameof(KeybindingMap.Escape)) return;
             // Emergency Stop on a letter key must not fire while typing.
             if (e.Source is TextBox && e.Key != Key.Escape) return;
-            // With nothing moving, Escape first closes an open list.
-            if (!IsMoving(mainVm) && e.Source is (ComboBoxItem or ComboBox { IsDropDownOpen: true })) return;
+            // With nothing moving, Escape first closes an open list or menu, and it does nothing to a text.
+            if (!IsMoving(mainVm) && e.Source is (ComboBoxItem or ComboBox { IsDropDownOpen: true } or MenuItem or Avalonia.Controls.ContextMenu or MenuFlyoutPresenter or TextBox)) return;
         }
+        // On another page with nothing moving, it would only close the paused video, out of sight.
+        if (e.Key == Key.Escape && action == nameof(KeybindingMap.Escape) && mainVm.OverlayPage != null && !mainVm.IsFullscreen && !IsMoving(mainVm)) return;
 
         try
         {
@@ -193,8 +203,12 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>While something moves, Escape always stops it, also when the user chose another key for that.</summary>
+    private string? ActionOf(Key key, MainViewModel vm) =>
+        key == Key.Escape && IsMoving(vm) ? nameof(KeybindingMap.Escape) : _keybindings.GetAction(key.ToString());
+
     private static bool IsMoving(MainViewModel vm) =>
-        vm.Player.IsPlaying || vm.Player.IsLoading || vm.Player.IsDeviceStopMissing || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+        vm.Player.IsPlaying || vm.Player.IsLoading || vm.Player.IsDeviceMoving || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
 
     private static bool IsListKey(Key key, bool onPlayerPage) => key switch
     {
@@ -206,7 +220,7 @@ public partial class MainWindow : Window
     /// <summary>A question is a window of its own and gets the keys, but Emergency Stop must always work.</summary>
     internal void OnKeyInDialog(KeyEventArgs e)
     {
-        if (DataContext is not MainViewModel vm || _keybindings.GetAction(e.Key.ToString()) != nameof(KeybindingMap.Escape)) return;
+        if (DataContext is not MainViewModel vm || ActionOf(e.Key, vm) != nameof(KeybindingMap.Escape)) return;
         // Not while typing a name; and with nothing moving, Escape only closes the question.
         if (e.Key == Key.Escape ? !IsMoving(vm) : e.Source is TextBox) return;
         e.Handled = e.Key != Key.Escape; // Escape also closes the question; another key must not press its button

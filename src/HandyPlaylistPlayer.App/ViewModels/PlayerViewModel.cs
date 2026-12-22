@@ -483,6 +483,9 @@ public partial class PlayerViewModel : ObservableObject
         {
             if (item != null)
             {
+                // The video was removed from the queue: the next one plays only when this one did. After a pause, a stop or
+                // an emergency stop it would move the device.
+                if (_queue.IsRemovingCurrent && !PlaysOrOpensAVideo) LoadNextItemPaused = true;
                 var paused = LoadNextItemPaused;
                 var stops = _coordinator.StopCount;
                 try
@@ -538,6 +541,9 @@ public partial class PlayerViewModel : ObservableObject
 
         SafeFireAndForget(LoadSeekStepAsync());
     }
+
+    private bool PlaysOrOpensAVideo => (IsRunning(_coordinator.State) && !_coordinator.IsPatternMode)
+        || (_opening is { Paused: false } opening && opening.Stops == _coordinator.StopCount);
 
     private bool _seekedInPattern; // then the time on the screen is one of the pattern
 
@@ -798,6 +804,12 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>A stop did not reach the device, so it can still move while the player is paused.</summary>
     public bool IsDeviceStopMissing => _handyClient.IsStopMissing;
 
+    /// <summary>Also on its way down after a pause.</summary>
+    public bool IsDeviceMoving => _handyClient.IsDeviceMoving;
+
+    /// <summary>Goes up with every pause, stop and emergency stop.</summary>
+    public int StopCount => _coordinator.StopCount;
+
     /// <summary>A video that waits for data goes on by itself: the button must pause it.</summary>
     private static bool IsRunning(PlaybackState state) => state is PlaybackState.Playing or PlaybackState.Buffering;
 
@@ -810,7 +822,8 @@ public partial class PlayerViewModel : ObservableObject
             var isCurrentlyPlaying = IsRunning(_coordinator.State);
             if (!isCurrentlyPlaying && !IsLoading && CurrentVideoPath.Length == 0 && !_coordinator.IsPatternMode)
             {
-                StatusText = "Open a video first";
+                if (_queue.Items.Count > 0) _queue.Next(byUser: true); // filled in the library, nothing opened yet
+                else StatusText = "Open a video first";
                 return;
             }
             await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
@@ -854,6 +867,7 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task EmergencyStopAction()
     {
+        _ = WarnWhileTheStopIsMissingAsync();
         try
         {
             await _dispatcher.SendAsync(new EmergencyStopCommand());
@@ -863,6 +877,31 @@ public partial class PlayerViewModel : ObservableObject
             _logger.LogError(ex, "Emergency stop error");
         }
     }
+
+    internal const string StopMissingText = "The device did not confirm the stop and can still move. Switch it off if it does.";
+    private bool _warnsForStop;
+
+    /// <summary>Without a connection the device plays its script on by itself: the user must know that.</summary>
+    private async Task WarnWhileTheStopIsMissingAsync()
+    {
+        if (_warnsForStop) return;
+        _warnsForStop = true;
+        try
+        {
+            await Task.Delay(StopWarningDelay);
+            var isShown = false;
+            while (_handyClient.IsStopMissing)
+            {
+                if (ErrorText != StopMissingText) ShowDeviceProblem(StopMissingText); // more important than "connection lost"
+                isShown = true;
+                await Task.Delay(500);
+            }
+            if (isShown) ShowDeviceProblem(null);
+        }
+        finally { _warnsForStop = false; }
+    }
+
+    internal static TimeSpan StopWarningDelay { get; set; } = TimeSpan.FromSeconds(1.5);
 
     [RelayCommand]
     private async Task DeviceToBottom()
@@ -1348,10 +1387,15 @@ public partial class PlayerViewModel : ObservableObject
         if (_pairingRepo == null || item.Video.Id <= 0 || item.Script is { Id: <= 0 }) return; // a script the user opened stays
         try
         {
-            if (await _mediaFileRepo.GetByIdAsync(item.Video.Id) is { IsScript: false } video) item.Video.FullPath = video.FullPath;
+            var video = await _mediaFileRepo.GetByIdAsync(item.Video.Id);
+            var isInLibrary = video is { IsScript: false };
+            if (isInLibrary) item.Video.FullPath = video!.FullPath;
             else if (await _mediaFileRepo.FindMovedAsync(item.Video) is { } moved) item.Video = moved; // "Relocate" made one of the two
-            if (await _pairingRepo.GetForVideoAsync(item.Video.Id) is { } pairing
-                && await _mediaFileRepo.GetByIdAsync(pairing.ScriptFileId) is { IsScript: true } script)
+            if (await _pairingRepo.GetForVideoAsync(item.Video.Id) is not { } pairing)
+            {
+                if (isInLibrary) item.Script = null; // for example, its folder was removed from the library
+            }
+            else if (await _mediaFileRepo.GetByIdAsync(pairing.ScriptFileId) is { IsScript: true } script)
                 item.Script = script;
         }
         catch (Exception ex)

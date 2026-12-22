@@ -25,4 +25,6 @@ public interface IQueueService
     void SortByComparison(Comparison<QueueItem> comparison);
 
     event EventHandler<QueueItem?> CurrentItemChanged;
+    /// <summary>During CurrentItemChanged: the current video was removed, nobody asked for the next one.</summary>
+    bool IsRemovingCurrent { get; }
 }

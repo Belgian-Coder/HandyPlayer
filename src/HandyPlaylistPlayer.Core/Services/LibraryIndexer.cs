@@ -32,7 +32,7 @@ public class LibraryIndexer(
         if (await ReadRootAsync(root, roots, progress, ct) is not { } scanned) return;
         // A file that is gone here can have been moved to another library folder: that one must have it first.
         var others = roots.Where(r => r.IsEnabled && r.Id != root.Id).ToList();
-        if (others.Count > 0 && (await mediaRepo.GetByLibraryRootAsync(root.Id)).Any(r => !scanned.Found.Contains(r.FullPath)))
+        if (others.Count > 0 && (await mediaRepo.GetByLibraryRootAsync(root.Id)).Any(r => !scanned.Found.Contains(r.FullPath) && !fileSystem.File.Exists(r.FullPath)))
             foreach (var other in others) await ReadRootAsync(other, roots, null, ct);
         await CleanUpRootAsync(scanned, known, ct);
     }

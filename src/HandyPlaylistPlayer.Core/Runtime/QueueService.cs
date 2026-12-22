@@ -87,7 +87,7 @@ public class QueueService : IQueueService
         }
 
         if (index == CurrentIndex)
-            SetCurrent(CurrentIndex < Items.Count ? CurrentIndex : -1);
+            SetCurrent(CurrentIndex < Items.Count ? CurrentIndex : -1, isRemoval: true);
         else if (index < CurrentIndex)
             CurrentIndex--;
     }
@@ -118,7 +118,7 @@ public class QueueService : IQueueService
 
         if (current < 0) return;
         if (newIndexes[current] >= 0) CurrentIndex = newIndexes[current];
-        else SetCurrent(keptBeforeCurrent < Items.Count ? keptBeforeCurrent : -1); // the next one that stays
+        else SetCurrent(keptBeforeCurrent < Items.Count ? keptBeforeCurrent : -1, isRemoval: true); // the next one that stays
     }
 
     public void Reorder(int oldIndex, int newIndex)
@@ -280,12 +280,17 @@ public class QueueService : IQueueService
         _history.Clear();
     }
 
-    private void SetCurrent(int index)
+    /// <summary>During CurrentItemChanged: the current video was removed, nobody asked for the next one.</summary>
+    public bool IsRemovingCurrent { get; private set; }
+
+    private void SetCurrent(int index, bool isRemoval = false)
     {
         CurrentIndex = index;
         CurrentItem = index >= 0 && index < Items.Count ? Items[index] : null;
         if (CurrentItem != null) _playNext.Remove(CurrentItem); // it had its turn
-        CurrentItemChanged?.Invoke(this, CurrentItem);
+        IsRemovingCurrent = isRemoval;
+        try { CurrentItemChanged?.Invoke(this, CurrentItem); }
+        finally { IsRemovingCurrent = false; }
     }
 
     private void ReindexFrom(int startIndex)

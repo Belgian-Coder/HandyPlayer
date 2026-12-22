@@ -1097,4 +1097,134 @@ public class DeviceSafetyTests
         await client.DisconnectAsync();
         Assert.True(api.Count("mode:1") > modes);
     }
+
+    private static async Task<string> After(int ms, string reply = Ok)
+    {
+        await Task.Delay(ms);
+        return reply;
+    }
+
+    private static long StartTime(FakeApi api) => JsonDocument.Parse(api.LastPlay).RootElement.GetProperty("startTime").GetInt64();
+
+    /// <summary>The time of the answers looked like a device that was behind: it was stopped and started again and again.</summary>
+    [Theory]
+    [InlineData(1.0, 650)]
+    [InlineData(2.0, 350)]
+    public async Task Hssp_ASlowConnection_DoesNotRestartTheDeviceAgainAndAgain(double rate, int answerMs)
+    {
+        var api = new FakeApi(command => command is "play" or "stop" ? After(answerMs) : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.SetPlaybackRateAsync(rate);
+        var video = System.Diagnostics.Stopwatch.StartNew();
+        var play = client.StartPlaybackAsync(0, Ct);
+        while (video.ElapsedMilliseconds < 3000)
+        {
+            await client.ResyncAsync((long)(video.ElapsedMilliseconds * rate), Ct);
+            await Task.Delay(50, Ct);
+        }
+        await play;
+        Assert.Equal(1, api.Count("play"));
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>Play just after a pause waits until the device is down. The video goes on in that time.</summary>
+    [Fact]
+    public async Task Hssp_APlayThatHadToWait_StartsWhereTheVideoIsNow()
+    {
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        var down = client.SendPositionAsync(0, 500, Ct);
+        await client.StartPlaybackAsync(10_000, Ct);
+        await down;
+        Assert.InRange(StartTime(api), 10_500, 14_000);
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>Every small delay of the video counted from zero, so the device could be a second ahead.</summary>
+    [Fact]
+    public async Task Hssp_SmallDelaysOfTheVideo_AddUp()
+    {
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await client.StartPlaybackAsync(20_000, Ct);
+        await client.ResyncAsync(20_000 + clock.ElapsedMilliseconds - 350, Ct);
+        Assert.Equal(1, api.Count("play"));
+        await client.ResyncAsync(20_000 + clock.ElapsedMilliseconds - 700, Ct);
+        Assert.Equal(2, api.Count("play"));
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task Hssp_ACorrectionThatFails_IsSentAgainSoon()
+    {
+        var count = 0;
+        var api = new FakeApi(command => Task.FromResult(command == "synctime" && Interlocked.Increment(ref count) == 1 ? PlayFailed : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await client.StartPlaybackAsync(20_000, Ct);
+        client.ResyncSoon();
+        while (clock.ElapsedMilliseconds < 4000 && api.Count("synctime") < 2)
+        {
+            await Task.Delay(50, Ct);
+            await client.ResyncAsync(20_000 + clock.ElapsedMilliseconds, Ct);
+        }
+        Assert.Equal(2, api.Count("synctime"));
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>Escape only closed the help or a question while the device still went down, for up to ten seconds.</summary>
+    [Fact]
+    public async Task Hdsp_TheWayDownAfterAPause_IsAMovement()
+    {
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        bool IsMoving() => typeof(HandyApiClient).GetProperty("IsDeviceMoving")?.GetValue(client) is true;
+        Assert.False(IsMoving());
+        await client.SendPositionAsync(0, 5000, Ct);
+        await WaitFor(() => api.Count("xpt") == 1, "the move");
+        Assert.True(typeof(HandyApiClient).GetProperty("IsDeviceMoving") != null && IsMoving());
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>The stop waited for an older move, and the failed one was sent again in that time: the device went up after a pause.</summary>
+    [Fact]
+    public async Task Hdsp_AFailedMove_IsNotSentAgain_AfterAStop()
+    {
+        var api = new FakeApi(command => Task.FromResult(command == "xpt" ? NotConnected : Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.SendPositionAsync(100, 200, Ct);
+        await WaitFor(() => api.Count("xpt") == 1, "the move");
+        await client.StopPlaybackAsync(Ct);
+        await Task.Delay(500, Ct);
+        Assert.Equal(1, api.Count("xpt"));
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>Part of the emergency stop was slow, and the user played another video meanwhile: it got the old script back.</summary>
+    [Fact]
+    public async Task EmergencyStop_ThatIsSlow_DoesNotGiveTheDeviceItsOldScript_AfterANewPlay()
+    {
+        var slow = new TaskCompletionSource<string>();
+        var isStopping = false;
+        var api = new FakeApi(command => command == "mode:1" && Volatile.Read(ref isStopping) ? slow.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        foreach (var field in new[] { "_lastHsspUrl", "_lastHsspSha256" })
+            typeof(HandyApiClient).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(client, "https://localhost/old");
+        Volatile.Write(ref isStopping, true);
+        var stop = client.EmergencyStopAsync();
+        await WaitFor(() => api.Count("stop") >= 2, "the stops");
+        await client.StartPlaybackAsync(0, Ct);
+        slow.SetResult(Ok);
+        await stop;
+        Assert.Equal(0, api.Count("setup"));
+        await client.DisconnectAsync();
+    }
 }

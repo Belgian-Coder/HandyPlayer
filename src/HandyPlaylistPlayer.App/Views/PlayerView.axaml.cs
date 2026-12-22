@@ -481,12 +481,14 @@ public partial class PlayerView : UserControl
         var ct = _singleTapCts.Token;
         try { oldCts?.Cancel(); } finally { oldCts?.Dispose(); }
 
+        var stops = (DataContext as PlayerViewModel)?.StopCount;
         try
         {
             // Wait to see if a double-tap follows (system double-click time ~300ms)
             await Task.Delay(300, ct);
             // No double-tap arrived — treat as single tap: play/pause
-            if (DataContext is PlayerViewModel vm)
+            // Not after a stop or emergency stop in that time: it would play again.
+            if (DataContext is PlayerViewModel vm && vm.StopCount == stops)
                 vm.PlayPauseCommand.Execute(null);
         }
         catch (TaskCanceledException)

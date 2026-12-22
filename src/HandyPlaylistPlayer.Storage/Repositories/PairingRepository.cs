@@ -95,10 +95,10 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         await using var transaction = conn.BeginTransaction(deferred: false);
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = transaction;
-        // A video has one manual pairing: a new one replaces the others, also the one that the app found.
+        // A video has one manual pairing: a new one replaces the others.
         cmd.CommandText = """
             DELETE FROM pairings
-            WHERE @manual = 1 AND video_file_id = @vid AND script_file_id <> @sid;
+            WHERE @manual = 1 AND is_manual = 1 AND video_file_id = @vid AND script_file_id <> @sid;
             INSERT INTO pairings (video_file_id, script_file_id, is_manual, confidence)
             VALUES (@vid, @sid, @manual, @conf)
             ON CONFLICT(video_file_id, script_file_id) DO UPDATE SET

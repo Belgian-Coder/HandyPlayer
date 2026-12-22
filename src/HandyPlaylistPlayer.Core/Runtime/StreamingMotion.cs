@@ -59,7 +59,8 @@ public sealed class StreamingMotion(ScriptTransformPipeline pipeline, DevicePlac
         // When this move begins in the script: at the keyframe before, or on the way. Not what is long past.
         var startsAt = Math.Max(Decision.EndsAtMs - (long)(Decision.DurationMs * playbackRate), mediaTimeMs - TickPlanner.CatchUpMs(playbackRate));
         var position = pipeline.Transform(Decision.Position, mediaTimeMs, Decision.DurationMs, (low + high) / 2);
-        _output = position; // what the device gets, without the fraction
+        // With the fraction, which the device does not get: at a low speed limit every step is less than one, and they add up.
+        _output = pipeline.LastOutput;
         // A device that stays behind on purpose follows as long as nothing jumped, and it goes no further than the script.
         var isFollowing = isKnown && (IsOnScript(actions, startsAt, playbackRate, low, high)
             || (staysBehind && !isOther && !Decision.Resynced && FurthestFrom(_output) <= DevicePlace.Tolerance

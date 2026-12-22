@@ -98,6 +98,63 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         return queue;
     }
 
+    /// <summary>The next video of the queue started, and with it the device, also after an emergency stop.</summary>
+    [Theory]
+    [InlineData(PlaybackState.Playing, true)]
+    [InlineData(PlaybackState.Paused, false)]
+    [InlineData(PlaybackState.Stopped, false)]
+    public async Task RemovingTheCurrentVideo_PlaysTheNextOne_OnlyWhenItPlayed(PlaybackState state, bool plays)
+    {
+        var queue = await PlayFromAQueue();
+        _coordinator.State.Returns(state);
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(2)]);
+            queue.Remove(0);
+        });
+        await Pump();
+        Assert.Equal("/v/2.mp4", _player.CurrentVideoPath);
+        await _dispatcher.Received(plays ? 1 : 0).SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+
+        _dispatcher.ClearReceivedCalls(); // what the user chooses plays
+        avalonia.RunOnUiThread(() => queue.JumpTo(0));
+        await Pump();
+        await _dispatcher.Received(1).SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Play_StartsAQueue_ThatWasFilledInTheLibrary()
+    {
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(1), Item(2)]);
+            _ = _player.PlayPauseCommand.ExecuteAsync(null);
+        });
+        await Pump();
+        Assert.Equal("/v/1.mp4", _player.CurrentVideoPath);
+    }
+
+    /// <summary>The folder with its script was removed from the library: the device still played that script.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // a video that the library does not know keeps what it has
+    public async Task AVideoOfTheQueue_WithoutAPairNow_HasNoScript(bool isInLibrary)
+    {
+        var video = Item(1).Video;
+        if (isInLibrary) _media.GetByIdAsync(1).Returns(video);
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([new QueueItem { Video = video, Script = new MediaItem { Id = 7, FullPath = "/s/1.funscript", IsScript = true } }]);
+            queue.JumpTo(0);
+        });
+        await Pump();
+        await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.ScriptPath == (isInLibrary ? null : "/s/1.funscript")), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>The list of tracks was filled again while the video played: the subtitles went off and on.</summary>
     [Fact]
     public async Task ShowingTheTracks_ChangesNothingInTheVideo()

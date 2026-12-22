@@ -102,6 +102,7 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         await Root("two");
         Write(from);
         Write("one/other.mp4", "another video", 5);
+        Write("two/more.mp4", "one more video", 6);
         Write("one/chosen.funscript", "{}");
         await Indexer.ScanAllAsync();
         await GiveData(from, "one/chosen.funscript");
@@ -330,7 +331,6 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         await Pair();
         var (video, found, chosen) = ((await Row("one/a.mp4"))!, (await Row("one/a.funscript"))!, (await Row("one/chosen.funscript"))!);
         await _pairings.UpsertAsync(video.Id, chosen.Id, isManual: true);
-        Assert.Empty(await _pairings.GetVideoIdsForScriptAsync(found.Id));
 
         Assert.Equal([video.Id], await Delete(video, found));
         Assert.True(File.Exists(At("one/a.funscript")));

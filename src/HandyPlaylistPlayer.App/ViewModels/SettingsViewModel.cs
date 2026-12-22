@@ -77,8 +77,7 @@ public partial class SettingsViewModel : ObservableObject
     private Stopwatch? _calibrationStopwatch;
     private bool _calibrationGoingUp;
     private int _calibrationStopCount;
-    private const int CalibrationCycleMs = 3000; // 3s per full up-down cycle
-    private const int CalibrationHalfCycleMs = CalibrationCycleMs / 2;
+    private int _calibrationHalfCycleMs = 1500; // slower with a speed limit
 
     // Theme palette — index matches ComboBox order: 0=DarkNavy, 1=AmoledBlack, 2=DarkGray, 3=Dracula, 4=Slate
     [ObservableProperty] private int _selectedThemeIndex = 0;
@@ -1155,13 +1154,14 @@ public partial class SettingsViewModel : ObservableObject
             _calibrationTimer = null;
         }
 
+        _calibrationHalfCycleMs = Math.Max(1500, _coordinator.TransformSettings?.MoveToBottomMs ?? 0);
         _calibrationGoingUp = true;
         _calibrationStopCount = _coordinator.StopCount;
         _calibrationStopwatch = Stopwatch.StartNew();
 
         // Send first movement: go to 100 over half-cycle duration
         _coordinator.DeviceMovesElsewhere();
-        _ = _handyClient.SendPositionAsync(100, CalibrationHalfCycleMs);
+        _ = _handyClient.SendPositionAsync(100, _calibrationHalfCycleMs);
 
         _calibrationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _calibrationTimer.Tick += OnCalibrationTick;
@@ -1245,8 +1245,8 @@ public partial class SettingsViewModel : ObservableObject
 
         var elapsedMs = _calibrationStopwatch.ElapsedMilliseconds;
 
-        // Triangle wave: position oscillates 0→100→0 over CalibrationCycleMs
-        var phase = (elapsedMs % CalibrationCycleMs) / (double)CalibrationCycleMs;
+        // Triangle wave: position oscillates 0→100→0 over a cycle
+        var phase = (elapsedMs % (2 * _calibrationHalfCycleMs)) / (double)(2 * _calibrationHalfCycleMs);
         var visualGoingUp = phase < 0.5;
         var position = Math.Clamp(visualGoingUp
             ? phase * 2.0 * 100.0        // 0→100 in first half
@@ -1262,12 +1262,12 @@ public partial class SettingsViewModel : ObservableObject
         }
 
         // Send one position command at each phase transition. As with a video, the offset is added to the time.
-        var goingUp = Math.Max(0, elapsedMs + CalibrationOffsetMs) % CalibrationCycleMs < CalibrationHalfCycleMs;
+        var goingUp = Math.Max(0, elapsedMs + CalibrationOffsetMs) % (2 * _calibrationHalfCycleMs) < _calibrationHalfCycleMs;
         if (goingUp != _calibrationGoingUp)
         {
             _calibrationGoingUp = goingUp;
             var targetPos = goingUp ? 100 : 0;
-            _ = _handyClient.SendPositionAsync(targetPos, CalibrationHalfCycleMs);
+            _ = _handyClient.SendPositionAsync(targetPos, _calibrationHalfCycleMs);
         }
     }
 

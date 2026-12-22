@@ -58,6 +58,90 @@ public sealed class WindowKeysTests(UiFixture ui)
         static QueueItem Item(string name) => new() { Video = new MediaItem { Filename = name, FullPath = $"/none/{name}.mp4", Extension = ".mp4" } };
     });
 
+    /// <summary>On another page nobody sees the video: N started the next one, and with it the device.</summary>
+    [Fact]
+    public Task OnAnotherPage_AKeyDoesNotStartAVideo() => ui.RunAsync(async d =>
+    {
+        var queue = d.Service<IQueueService>();
+        queue.Clear();
+        queue.Enqueue([new() { Video = new MediaItem { Filename = "a", FullPath = "/none/a.mp4", Extension = ".mp4" } }]);
+        await d.ClickAsync("Nav.Library");
+        d.Press(Key.N, PhysicalKey.N);
+        await Task.Delay(100);
+        UiDriver.Pump();
+        Assert.Equal(-1, queue.CurrentIndex);
+        queue.Clear();
+
+        await PlayAsync(d, ui); // what plays can be paused from there, not played again
+        await d.WaitUntilAsync(() => d.Main.Player.IsPlaying, "it plays");
+        d.Press(Key.Space, PhysicalKey.Space);
+        await d.WaitUntilAsync(() => !d.Main.Player.IsPlaying, "it pauses");
+        d.Press(Key.Space, PhysicalKey.Space);
+        await Task.Delay(100);
+        UiDriver.Pump();
+        Assert.False(d.Main.Player.IsPlaying);
+        await d.Service<IPlaybackCoordinator>().StopAsync();
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
+    /// <summary>Tab to Emergency Stop and Space: the shortcut played the video, and the button did nothing.</summary>
+    [Fact]
+    public Task Space_OnTheEmergencyStopButton_StopsAndNeverPlays() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        await PlayAsync(d, ui);
+        await d.Service<IPlaybackCoordinator>().PauseAsync();
+        await d.WaitUntilAsync(() => !d.Main.Player.IsPlaying, "it pauses");
+        ui.Device.Calls.Clear();
+        Assert.True(d.Find("Player.EmergencyStop").Focus());
+        d.Press(Key.Space, PhysicalKey.Space);
+        await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+        Assert.False(d.Main.Player.IsPlaying);
+    });
+
+    /// <summary>With another key for Emergency Stop there was none while typing, and Escape did nothing.</summary>
+    [Fact]
+    public Task Escape_StopsWhileSomethingMoves_AlsoWithAnotherKeyForThat() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Settings");
+        var settings = (SettingsViewModel)d.Main.OverlayPage!;
+        var entry = settings.Keybindings.First(k => k.Key == "Escape");
+        try
+        {
+            settings.StartKeyCaptureCommand.Execute(entry);
+            d.Press(Key.K, PhysicalKey.K);
+            Assert.Equal("K", entry.Key);
+            await d.ClickAsync("Nav.NowPlaying");
+            ui.Device.Calls.Clear();
+            await PlayAsync(d, ui);
+            await d.WaitUntilAsync(() => d.Main.Player.IsPlaying, "it plays");
+            d.Press(Key.Escape, PhysicalKey.Escape);
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+        }
+        finally
+        {
+            settings.ResetKeybindingsCommand.Execute(null);
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    });
+
+    /// <summary>With nothing moving, Escape in the search box closed the paused video.</summary>
+    [Fact]
+    public Task Escape_InASearchBox_LeavesThePausedVideo() => ui.RunAsync(async d =>
+    {
+        await d.Service<IPlaybackCoordinator>().StopAsync();
+        await d.WaitUntilAsync(() => !d.Main.Player.IsPlaying, "nothing plays");
+        await d.ClickAsync("Nav.Library");
+        ui.Device.Calls.Clear();
+        Assert.True(d.Window.GetVisualDescendants().OfType<LibraryView>().Last().GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible).Focus());
+        d.Press(Key.Escape, PhysicalKey.Escape);
+        await Task.Delay(100);
+        UiDriver.Pump();
+        Assert.DoesNotContain("EmergencyStop", ui.Device.Calls);
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
     [Fact]
     public Task LeavingFullScreen_GoesBackToAMaximizedWindow() => ui.RunAsync(d =>
     {
