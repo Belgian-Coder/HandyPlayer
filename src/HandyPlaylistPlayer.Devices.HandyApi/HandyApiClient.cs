@@ -1100,7 +1100,11 @@ public class HandyApiClient : IDeviceBackend
             Attempt("hssp/stop", () => SendHsspStopAsync(client, () => IsCurrent(epoch), CancellationToken.None,
                 attempts: _protocol == HandyProtocol.HSSP ? StopAttempts : 1)),
             Attempt("mode", () => SetModeAsync(client, HandyDeviceModes.HSSP, CancellationToken.None)),
-            Attempt("hamp/stop", async () => { using (await client.PutAsync("hamp/stop", null)) { } }));
+            Attempt("hamp/stop", async () =>
+            {
+                using var timeout = new CancellationTokenSource(StopTimeout);
+                using (await client.PutAsync("hamp/stop", null, timeout.Token)) { }
+            }));
         _logger.LogWarning("Emergency stop sent to device");
 
         // Back to streaming mode, still at rest, so the next play works.

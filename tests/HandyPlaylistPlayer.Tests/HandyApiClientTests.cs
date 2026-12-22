@@ -403,6 +403,8 @@ public class HandyApiClientTests
     [InlineData(400, "", HandyConnectProblem.DeviceOffline, "Check the key")]
     [InlineData(429, "", HandyConnectProblem.TooManyRequests, "Wait a minute")]
     [InlineData(503, "", HandyConnectProblem.ServerProblem, "server has a problem")]
+    [InlineData(429, """{"error":{"code":1000,"message":"slow down"}}""", HandyConnectProblem.TooManyRequests, "Wait a minute")]
+    [InlineData(503, """{"error":{"code":1000,"message":"busy"}}""", HandyConnectProblem.ServerProblem, "server has a problem")]
     [InlineData(0, "", HandyConnectProblem.NoInternet, "internet connection")]
     public async Task AFailedConnect_SaysWhatToCheck(int status, string body, HandyConnectProblem problem, string text)
     {

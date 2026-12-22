@@ -42,17 +42,20 @@ public sealed class HandyApiException : Exception
                     var offline = error.TryGetProperty("connected", out var con) && con.ValueKind == JsonValueKind.False;
                     // 1001/1002: device timeout and device not connected.
                     offline |= code is 1001 or 1002;
+                    // A busy or broken server can also give a reason, but the device has refused nothing.
+                    if (!offline && (response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500))
+                        return OfStatus(response.StatusCode, $": {text}");
                     return new HandyApiException($"Handy error {code}: {text}", offline) { IsDeviceOffline = offline, IsRefused = !offline };
                 }
             }
             catch (JsonException) { /* not an API error body — judge by status code */ }
         }
 
-        return response.IsSuccessStatusCode
-            ? null
-            : new HandyApiException($"Handy server returned HTTP {(int)response.StatusCode}",
-                isDeviceUnreachable: response.StatusCode != HttpStatusCode.TooManyRequests) { Status = response.StatusCode };
+        return response.IsSuccessStatusCode ? null : OfStatus(response.StatusCode, "");
     }
+
+    private static HandyApiException OfStatus(HttpStatusCode status, string reason) =>
+        new($"Handy server returned HTTP {(int)status}{reason}", isDeviceUnreachable: status != HttpStatusCode.TooManyRequests) { Status = status };
 }
 
 /// <summary>Why a connect failed, so that the user is told what to check.</summary>

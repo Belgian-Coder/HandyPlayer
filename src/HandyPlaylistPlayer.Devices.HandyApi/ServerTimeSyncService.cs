@@ -127,7 +127,7 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
                 rtds.Add(rtd);
                 offsets.Add(offset);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Time sync round {Round} failed", i);
             }
