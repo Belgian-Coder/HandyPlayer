@@ -91,12 +91,15 @@ public sealed class AppJourneyTests(UiFixture ui)
             "fake player loaded and playing the video");
         Assert.Equal(PlaybackState.Playing, d.Service<IPlaybackCoordinator>().State);
 
-        // The streaming tick engine reads the player clock and sends script keyframes to the device: at 0 ms it
-        // heads for the 1000 ms keyframe (pos 100); once the clock passes 1000 ms, for the 2000 ms one (pos 0).
-        await d.WaitUntilAsync(() => ui.Device.Positions.Contains((100, 1000)), "device sent the 1000 ms keyframe");
-        Assert.DoesNotContain(ui.Device.Positions, p => p == (0, 1000));
+        // The streaming tick engine reads the player clock and sends the script to the device. Nobody knows where the
+        // device is at the start, so it first goes in half a second to where the script is then (halfway the stroke
+        // to 100). It goes on to 100 when the clock is there, and down again once the clock passes 1000 ms.
+        await d.WaitUntilAsync(() => ui.Device.Positions.Contains((50, 500)), "device joined the script");
+        Assert.DoesNotContain(ui.Device.Positions, p => p.Position != 50);
+        ui.Player.AdvanceTo(500);
+        await d.WaitUntilAsync(() => ui.Device.Positions.LastOrDefault().Position == 100, "device sent the 1000 ms keyframe");
         ui.Player.AdvanceTo(1100);
-        await d.WaitUntilAsync(() => ui.Device.Positions.Contains((0, 1000)), "device sent the 2000 ms keyframe");
+        await d.WaitUntilAsync(() => ui.Device.Positions.LastOrDefault().Position < 50, "device goes down to the 2000 ms keyframe");
 
         await d.ClickAsync("Nav.NowPlaying");
         d.Screenshot("playing");
