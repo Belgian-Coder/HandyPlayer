@@ -9,7 +9,9 @@ WINDOWS11-VM) and a later release reuses that package output on the same machine
 Inputs come from environment variables set by .github/workflows/build.yml:
   CI_TARGET      target name or "all" (default all)
   CI_MODE        validate | package | upload | release (default release)
-                 release = upload where the target supports it, else package
+                 release = upload where the target supports it, else package; an
+                 upload that needs a value this run does not have is skipped,
+                 because the project's own release command publishes it
   CI_VERSION     optional version; a tag push (GITHUB_REF_TYPE=tag) supplies it
   CI_PARAMETERS  optional extra NAME=VALUE pairs separated by ';'
 """
@@ -24,6 +26,7 @@ import sys
 
 CLIENT = Path("eng/request-release.py")
 SSH_CONFIG = Path.home() / ".ssh" / "build-release" / "config"
+STEPS = ("validate", "package", "upload")
 
 
 def fail(message):
@@ -41,6 +44,16 @@ def summary(text):
         with open(path, "a", encoding="utf-8") as stream:
             stream.write(text + "\n")
     print(text, flush=True)
+
+
+def missing_values(target, step, given):
+    """Parameters that this step requires and that have neither a value nor a default."""
+    phases = STEPS[:STEPS.index(step) + 1]
+    # A default for some hosts only is no value: "auto" may pick another host.
+    placeholders = re.findall(r"\{param:([^{}]+)\}", json.dumps([target["commands"].get(phase, []) for phase in phases]))
+    return sorted(name for name, definition in target.get("parameters", {}).items()
+                  if name not in given and "default" not in definition and
+                  (name in placeholders or set(definition.get("requiredModes", [])) & set(phases)))
 
 
 def version_value(definition, raw):
@@ -96,6 +109,14 @@ def main():
         if not commands.get(step):
             summary(f"| {name} | {step} | - | - | skipped (not supported) |")
             continue
+        if is_tag and mode == "release" and step == "upload":
+            named = {p.partition("=")[0] for p in extra}
+            given = named | ({"version"} if version else set())
+            missing = missing_values(target, step, given)
+            # Skip only for upload values. A misspelled name or a missing package value must still fail.
+            if missing and named <= set(target.get("parameters", {})) and not missing_values(target, "package", given):
+                summary(f"| {name} | {step} | - | - | skipped (needs {', '.join(missing)}; use the project's own release command) |")
+                continue
         argv = [sys.executable, "-B", str(CLIENT), "--target", name, "--mode", step, "--host", "auto",
                 "--execution-context", "console", "--commit", commit, "--timeout-seconds", "14400",
                 "--queue-seconds", "21600"]
@@ -119,6 +140,8 @@ def main():
         ok = proc.returncode == 0 and result.get("exitCode") == 0
         failed |= not ok
         summary(f"| {name} | {step} | {host} | {reused} | {'ok' if ok else 'FAILED (exit ' + str(proc.returncode) + ')'} |")
+        if not ok and result.get("failedTests"):
+            print("Failed tests:\n- " + "\n- ".join(result["failedTests"]), flush=True)
     sys.exit(1 if failed else 0)
 
 

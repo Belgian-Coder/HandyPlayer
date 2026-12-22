@@ -45,6 +45,10 @@ LOAD_WAIT_SECONDS = 1800
 MAX_JOBS = 16
 MAX_JSON = 1024 * 1024
 MAX_RESULT = 8 * 1024 * 1024
+FAILED_TESTS_BYTES = 8192
+FAILED_TESTS_COUNT = 50
+SECRET_WORD = r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|(?:api|account|access|shared).?key|credentials?|bearer|authorization)"
+SECRET_LINE = re.compile(rf"://[^/\s]*:[^/\s]*@|{SECRET_WORD}[\"']?\s*[=:]|--?{SECRET_WORD}\s|bearer\s+\S|gh[pousr]_|github_pat_|AKIA[0-9A-Z]|eyJ[\w-]{{10}}|\bsk-[\w-]{{10}}", re.IGNORECASE)
 MAX_ARTIFACT = 16 * 1024**3
 MARKER = {"owner": "request-release", "version": 1}
 PARAM_NAME = r"[A-Za-z][A-Za-z0-9_]{0,39}"
@@ -787,6 +791,32 @@ def collect_artifacts(output, patterns):
     return sorted(results, key=lambda artifact: artifact["path"])
 
 
+def read_failed_tests(path):
+    """Names of failed tests that a project command wrote to BUILD_RELEASE_FAILED_TESTS, one per line.
+
+    Names only: a line that could hold a credential is dropped, other unexpected characters become "?".
+    A file with a private key, or in an encoding that would hide a credential, is ignored completely.
+    """
+    try:
+        if path.is_symlink() or not path.is_file():
+            return []
+        with path.open("rb") as stream:
+            raw = stream.read(FAILED_TESTS_BYTES + 1)
+    except OSError:
+        return []
+    if len(raw) > FAILED_TESTS_BYTES:
+        raw = raw[:raw.rfind(b"\n") + 1]  # a cut line can no longer be recognised as a credential
+    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
+    if "\0" in text or "-----BEGIN" in text:
+        return []
+    names = []
+    for line in text.splitlines():
+        name = re.sub(r"[^\w .,:;()\[\]{}<>/\\+#'\"-]", "?", line.strip(), flags=re.ASCII)[:200]
+        if name and not SECRET_LINE.search(line) and name not in names:
+            names.append(name)
+    return names[:FAILED_TESTS_COUNT]
+
+
 def package_parameters(target, parameters):
     # Values that can change validate/package output; upload-only inputs are excluded.
     names = {m.group(1)[6:] for phase in ("validate", "package") for argv in target["commands"].get(phase, [])
@@ -869,6 +899,7 @@ def execute_commands(worktree, output, request, project_root, phases=None):
     # call plain `python` use it even when the console user's PATH has none.
     environment = dict(os.environ, TMPDIR=str(temporary), TEMP=str(temporary), TMP=str(temporary),
                        BUILD_RELEASE_PROJECT_ROOT=str(original_root),
+                       BUILD_RELEASE_FAILED_TESTS=str(output.parent / "failed-tests.txt"),
                        PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""))
     variables = {"output": str(output), "target": request["target"], "commit": request["commit"], "jobs": str(request["jobs"])}
     target = request["manifest"]["targets"][request["target"]]
@@ -878,6 +909,7 @@ def execute_commands(worktree, output, request, project_root, phases=None):
             if resolved[0] in ("python", "python3", "python.exe", "python3.exe"):
                 resolved[0] = sys.executable
             started = time.monotonic()
+            (output.parent / "failed-tests.txt").unlink(missing_ok=True)  # names belong to the command that fails
             log_path = output.parent / f"{phase}-{index}.log"
             # Drain continuously and retain bounded metadata; never echo logs over SSH.
             try:
@@ -1014,6 +1046,10 @@ def remote_main():
                       "executionContext": request["executionContext"], "pythonExecutable": sys.executable,
                       "parameters": request["parameters"], "sourceBranch": request["sourceBranch"],
                       "phasesExecuted": phases, "reusedFrom": reused}
+            failed_tests = read_failed_tests(output.parent / "failed-tests.txt") if code else []
+            if failed_tests:
+                result["failedTests"] = failed_tests
+            (output.parent / "failed-tests.txt").unlink(missing_ok=True)  # never keep the unfiltered file
             (run_dir / "result.json").write_bytes(json_bytes(result) + b"\n")
             sys.stdout.buffer.write(json_bytes(result) + b"\n")
             sys.stdout.buffer.flush()
@@ -1150,6 +1186,9 @@ def validate_result(result, plan):
     require(result["executionContext"] == plan["executionContext"], "Remote execution context mismatch")
     verify_host(plan["host"], result["host"])
     require(type(result["exitCode"]) is int, "Invalid remote exit code")
+    names = result.get("failedTests", [])
+    require(isinstance(names, list) and len(names) <= FAILED_TESTS_COUNT and
+            all(isinstance(n, str) and 0 < len(n) <= 200 and n.isprintable() for n in names), "Invalid failed test names")
     require(isinstance(result["artifacts"], list) and len(result["artifacts"]) <= 10000, "Invalid artifact manifest")
     target = plan["manifest"]["targets"][plan["target"]]
     seen = set()
