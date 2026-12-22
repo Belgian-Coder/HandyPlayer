@@ -85,7 +85,8 @@ public partial class OptimizationEquivalenceTests
             var videoDir = Path.GetDirectoryName(video.FullPath) ?? "";
             bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-            var exact = scripts.FirstOrDefault(s => s.Filename.Equals(video.Filename, StringComparison.OrdinalIgnoreCase)
+            var exact = scripts.FirstOrDefault(s => s.Filename == video.Filename && Same(Path.GetDirectoryName(s.FullPath), videoDir))
+                ?? scripts.FirstOrDefault(s => s.Filename.Equals(video.Filename, StringComparison.OrdinalIgnoreCase)
                                                     && Same(Path.GetDirectoryName(s.FullPath), videoDir));
             if (exact != null) { result.Add(new Pair(video.Id, exact.Id, 1.0)); continue; }
 

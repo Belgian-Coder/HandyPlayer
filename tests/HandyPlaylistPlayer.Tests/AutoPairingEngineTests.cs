@@ -35,6 +35,18 @@ public class AutoPairingEngineTests
     };
 
     [Fact]
+    public async Task NamesThatDifferOnlyInCapitals_GetTheirOwnScript()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", "Clip"), MakeVideo(2, "/videos", "clip")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/videos", "Clip"), MakeScript(4, "/videos", "clip")]);
+
+        await _engine.RunPairingAsync();
+
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(Arg.Is<IReadOnlyList<Pairing>>(p =>
+            p.Any(x => x.VideoFileId == 1 && x.ScriptFileId == 3) && p.Any(x => x.VideoFileId == 2 && x.ScriptFileId == 4)));
+    }
+
+    [Fact]
     public async Task RunPairing_ExactMatch_SameFolder_Confidence1()
     {
         var video = MakeVideo(1, "/videos", "TestVideo");

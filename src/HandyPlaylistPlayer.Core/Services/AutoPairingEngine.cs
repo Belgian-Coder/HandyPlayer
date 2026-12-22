@@ -90,6 +90,9 @@ public class AutoPairingEngine(
         // Rule 1: (directory, filename) – both case-insensitive
         private readonly Dictionary<(string Dir, string Name), MediaItem> _exact =
             new(DirectoryNameComparer.Instance);
+        // On Linux one folder can have "Clip" and "clip": the same spelling goes first.
+        private readonly Dictionary<(string Dir, string Name), MediaItem> _sameSpelling =
+            new(DirectoryNameComparer.Normalized);
 
         // Rule 2/3 are built lazily (only needed when some video has no exact match)
         private Dictionary<(string Dir, string Name), MediaItem>? _normalizedSameFolder;
@@ -104,13 +107,14 @@ public class AutoPairingEngine(
             {
                 // A script whose path has no directory (null) never matched any video folder before; keep that.
                 var dir = Path.GetDirectoryName(s.FullPath);
-                if (dir != null)
-                    _exact.TryAdd((dir, s.Filename), s);
+                if (dir == null) continue;
+                _exact.TryAdd((dir, s.Filename), s);
+                _sameSpelling.TryAdd((dir, s.Filename), s);
             }
         }
 
         public MediaItem? FindExact(string videoDir, string videoFilename)
-            => _exact.GetValueOrDefault((videoDir, videoFilename));
+            => _sameSpelling.GetValueOrDefault((videoDir, videoFilename)) ?? _exact.GetValueOrDefault((videoDir, videoFilename));
 
         public MediaItem? FindNormalizedSameFolder(string videoDir, string normalizedVideo)
         {
