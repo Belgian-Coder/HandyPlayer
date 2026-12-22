@@ -53,9 +53,7 @@ No plans on maintaining this applicatino in the future, feel free to adapt and r
   - **Connection health indicator** — real-time RTT, protocol, and connection quality display with colored dot (green/yellow/red based on latency)
   - **Auto-reconnect** — automatically reconnects on connection drop with exponential backoff (up to 5 retries)
   - **HSSP playback rate** — speed changes (0.5x-2.0x) are synced to the device when using HSSP protocol
-- **Intiface Central** (Bluetooth/Local) — Streaming mode via Buttplug protocol
-  - Real-time position streaming at 10ms tick rate
-  - Override controls apply in real-time
+- **Intiface Central** (Bluetooth/Local) — planned, not available yet
   - No cloud dependency; works fully offline
 - **Sync calibration** — Visual calibration tool to fine-tune latency offset
 - **Emergency Stop** — Red button + `Escape` hotkey, immediately stops all device output
@@ -120,7 +118,7 @@ Per-video script offset can be saved to a pairing for automatic recall on future
 
 ### Movement Controls (Override Panel)
 
-Access the override panel from the player controls or press `O`. These controls apply in real-time for HDSP and Intiface modes. In HSSP mode, only Offset affects sync timing.
+Access the override panel from the player controls or press `O`. These controls apply in real-time for HDSP mode. In HSSP mode, only Offset affects sync timing.
 
 - **Movement Range** — Upper and lower limits (0-100) controlling the device's travel range
 - **Latency Offset** — Compensate for network/device latency (-500ms to +500ms), with +/-10ms and +/-50ms nudge buttons. **Save to Video** button persists offset to the current video's script pairing for automatic recall.
@@ -308,15 +306,6 @@ To build yourself:
 chmod +x publish-linux.sh
 ./publish-linux.sh                 # portable tar.gz + .deb package (+ AppImage if appimagetool is installed)
 ```
-
-### Using Intiface Central (optional)
-
-If you want to use the Intiface/Buttplug backend instead of the direct Handy API:
-
-1. Download Intiface Central from [https://intiface.com/central/](https://intiface.com/central/)
-2. Install and launch Intiface Central
-3. In Intiface, scan for your device
-4. In HandyPlayer Settings, select "Intiface" as the backend and enter the WebSocket URL (default: `ws://localhost:12345`)
 
 ---
 
@@ -565,10 +554,8 @@ The `demo/` folder includes 3 short test videos with matching funscript files �
 
 1. Launch the app
 2. Go to **Settings** (bottom of the sidebar)
-3. Select your backend:
-   - **Handy API**: Enter your Handy connection key (found in the Handy app or at [handyfeeling.com](https://www.handyfeeling.com/))
-   - **Intiface**: Enter the WebSocket URL (requires Intiface Central running)
-4. Click **Save**
+3. On the **Connection** tab, enter your Handy connection key (found in the Handy app or at [handyfeeling.com](https://www.handyfeeling.com/))
+4. Click **Save and Connect**
 
 ### 2. Add Library Folders
 

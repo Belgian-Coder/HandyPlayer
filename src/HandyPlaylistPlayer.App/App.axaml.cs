@@ -91,8 +91,31 @@ public partial class App : Application
         AvaloniaXamlLoader.Load(this);
     }
 
+    private static FileStream? _instanceLock;
+
     public override void OnFrameworkInitializationCompleted()
     {
+        try
+        {
+            Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Fatal(ex, "HandyPlayer cannot start");
+            if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) throw;
+            desktop.MainWindow = StartupProblem.CreateWindow(ex, DataDir);
+        }
+
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private void Start()
+    {
+        // Move the data of the old name first: the lock file creates the new folder.
+        MigrateOldDataDir();
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime)
+            _instanceLock = SingleInstance.Acquire(DataDir, patience: TimeSpan.FromSeconds(8));
+
         var services = new ServiceCollection();
         ConfigureServices(services);
         ServiceOverrides?.Invoke(services);
@@ -123,54 +146,45 @@ public partial class App : Application
                 DataContext = Services.GetRequiredService<MainViewModel>()
             };
 
-            desktop.MainWindow.Closing += (_, e) =>
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-
-                // Persist queue state
-                try
-                {
-                    var queue = provider.GetService<IQueueService>();
-                    var dispatcher = provider.GetService<Core.Dispatching.IDispatcher>();
-                    if (queue != null && dispatcher != null && queue.Items.Count > 0)
-                    {
-                        var state = new { VideoIds = queue.Items.Select(i => i.Video.Id).ToArray(), queue.CurrentIndex };
-                        var json = System.Text.Json.JsonSerializer.Serialize(state);
-                        Task.Run(() => dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.QueueState, json)), cts.Token).Wait(cts.Token);
-                    }
-                }
-                catch (Exception ex) { Log.Debug(ex, "Failed to persist queue state on shutdown"); }
-
-                try
-                {
-                    var coordinator = provider.GetService<IPlaybackCoordinator>();
-                    if (coordinator != null)
-                        Task.Run(() => coordinator.StopAsync(), cts.Token).Wait(cts.Token);
-                }
-                catch (Exception ex) { Log.Debug(ex, "Failed to stop playback on shutdown"); }
-
-                try
-                {
-                    Task.Run(() => provider.DisposeAsync().AsTask(), cts.Token).Wait(cts.Token);
-                }
-                catch (Exception ex) { Log.Debug(ex, "Failed to dispose services on shutdown"); }
-
-                Log.CloseAndFlush();
-            };
+            desktop.MainWindow.Closing += (_, _) => ShutDown(provider);
         }
+    }
 
-        base.OnFrameworkInitializationCompleted();
+    private static void ShutDown(ServiceProvider provider)
+    {
+        var coordinator = provider.GetRequiredService<IPlaybackCoordinator>();
+        var player = provider.GetRequiredService<PlayerViewModel>();
+        var wasPlaying = coordinator.State == PlaybackState.Playing;
+        AppShutdown.Run(coordinator,
+            () => provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false),
+            [player.SaveProgressAsync, () => SaveQueueAsync(provider, wasPlaying)],
+            () => provider.DisposeAsync().AsTask());
+        Log.CloseAndFlush();
+        _instanceLock?.Dispose();
+    }
+
+    private static Task SaveQueueAsync(IServiceProvider provider, bool wasPlaying)
+    {
+        var queue = provider.GetRequiredService<IQueueService>();
+        if (queue.Items.Count == 0) return Task.CompletedTask;
+        var state = new { VideoIds = queue.Items.Select(i => i.Video.Id).ToArray(), queue.CurrentIndex, WasPlaying = wasPlaying };
+        var json = System.Text.Json.JsonSerializer.Serialize(state);
+        var dispatcher = provider.GetRequiredService<Core.Dispatching.IDispatcher>();
+        return Task.Run(() => dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.QueueState, json)));
+    }
+
+    /// <summary>Takes over the data folder of the old app name (default location only).</summary>
+    private static void MigrateOldDataDir()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var oldDir = Path.Combine(appData, "HandyPlaylistPlayer");
+        if (DataDir == Path.Combine(appData, "HandyPlayer") && !Directory.Exists(DataDir) && Directory.Exists(oldDir))
+            Directory.Move(oldDir, DataDir);
     }
 
     private static void ConfigureServices(IServiceCollection services)
     {
         var dataDir = DataDir;
-
-        // Migrate from old name if needed (default location only)
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var oldDir = Path.Combine(appData, "HandyPlaylistPlayer");
-        if (dataDir == Path.Combine(appData, "HandyPlayer") && !Directory.Exists(dataDir) && Directory.Exists(oldDir))
-            Directory.Move(oldDir, dataDir);
 
         Directory.CreateDirectory(dataDir);
 

@@ -1,7 +1,7 @@
 # HandyPlayer 1.1.7
 
-This patch makes connecting a device easier and handles a lost connection better. It
-has no new dependencies.
+This patch makes connecting a device easier, handles a lost connection better, and stops
+the device when you close the app. It has no new dependencies.
 
 ## Connecting
 
@@ -12,12 +12,30 @@ has no new dependencies.
   place.
 - Play, pressed while the app is reconnecting, now also starts the device after the
   reconnect.
+- When the device refuses the script or the start, the app now tries again by itself.
+- After five failed tries, the app now keeps trying to reconnect every 30 seconds.
+- The choice "Intiface" is now marked as not available yet. It never worked.
 
 ## Device safety
 
 - Emergency Stop is now on every page, and the button is larger.
 - Pause and Stop in HSSP mode now also send a stop while the connection is lost.
-  Before, the device could continue its script.
+  Before, the device could continue its script. If the stop does not arrive, the app
+  sends it again after it reconnects.
+- Closing the app now stops the device first, and waits up to 5 seconds for it. Before,
+  the device could finish its movement or go on with its script.
+- Opening a video without a script, or another key, now also stops a device that was
+  still busy with the previous script.
+
+## Starting and closing
+
+- Closing the app now saves the position and the watch time of the open video.
+- Restore the queue on startup no longer replaces a video that you opened yourself. The
+  last video plays by itself only when it was playing when you closed the app.
+- When the app cannot start, a window now says why and what to do. Before, nothing
+  appeared.
+- A second copy of the app with the same data is now refused, so two copies cannot
+  overwrite each other's data.
 
 ## Screens
 

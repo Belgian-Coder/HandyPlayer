@@ -77,6 +77,43 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     }
 
     [Fact]
+    public async Task LoadNextItemPaused_LoadsWithoutPlaying_OnlyOnce()
+    {
+        CreateViewModel();
+        _player.LoadNextItemPaused = true;
+
+        Select(Item(1));
+        await Pump();
+        await _dispatcher.Received(1).SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+
+        Select(Item(2));
+        await Pump();
+        await _dispatcher.Received(1).SendAsync(Arg.Is<PlayPauseCommand>(p => !p.IsCurrentlyPlaying), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SaveProgress_WhenTheAppCloses_KeepsThePosition_AndIgnoresTheStopThatFollows()
+    {
+        CreateViewModel();
+        Select(Item(1));
+        await Pump();
+        var saving = Task.CompletedTask;
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekPosition = 123_000;
+            saving = _player.SaveProgressAsync();
+        });
+        await saving;
+        await _media.Received(1).SaveLastPositionAsync(1, 123_000);
+        _media.ClearReceivedCalls();
+
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 0L); // stopping goes back to 0
+
+        await _media.DidNotReceive().SaveLastPositionAsync(Arg.Any<int>(), Arg.Any<long?>());
+    }
+
+    [Fact]
     public async Task SkippingDuringALoad_PlaysOnlyTheLastTrack()
     {
         CreateViewModel();

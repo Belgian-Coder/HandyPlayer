@@ -175,7 +175,7 @@
                                 <TextBlock Text="Backend" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                                 <ComboBox SelectedIndex="{Binding SelectedBackendIndex}" Width="200">
                                     <ComboBoxItem Content="Handy" />
-                                    <ComboBoxItem Content="Intiface" />
+                                    <ComboBoxItem Content="Intiface (not available yet)" IsEnabled="False" />
                                 </ComboBox>
                             </StackPanel>
                         </Border>
@@ -367,7 +367,7 @@
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Restore Queue on Startup" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Re-opens the queue from the last session and resumes on the item you were watching. Works together with Remember Playback Position to also seek to where you left off."
+                                <TextBlock Text="Re-opens the queue from the last session on the item you were watching. It plays by itself only when it was playing when you closed the app. Works together with Remember Playback Position to also seek to where you left off."
                                            FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding RestoreQueueOnStartup}"

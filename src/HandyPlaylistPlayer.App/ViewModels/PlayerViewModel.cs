@@ -990,10 +990,15 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
+    /// <summary>The next queue item is loaded but waits for Play. Used when the last session was not playing.</summary>
+    public bool LoadNextItemPaused { get; set; }
+
     private async Task LoadAndPlayItem(QueueItem item)
     {
         var load = ++_loadVersion;
         var stops = _coordinator.StopCount;
+        var paused = LoadNextItemPaused;
+        LoadNextItemPaused = false;
 
         // The track that is left: position and history belong to it, not to the new one.
         // Natural completion is already handled in MediaEnded (which also clears last_position_ms).
@@ -1083,7 +1088,7 @@ public partial class PlayerViewModel : ObservableObject
             await _dispatcher.SendAsync(new SeekCommand(resumePos!.Value));
 
         // Another track was chosen, or stop or emergency stop was pressed, while this one was loading.
-        if (load != _loadVersion || _coordinator.StopCount != stops) return;
+        if (paused || load != _loadVersion || _coordinator.StopCount != stops) return;
         await _dispatcher.SendAsync(new PlayPauseCommand(false));
     }
 
@@ -1141,6 +1146,24 @@ public partial class PlayerViewModel : ObservableObject
         {
             _logger.LogWarning(ex, "Failed to record playback history");
         }
+    }
+
+    /// <summary>
+    /// Saves position and watch time of the current video when the app closes. Call it on the UI thread before
+    /// playback stops: stopping goes back to 0, and that position must not be saved.
+    /// </summary>
+    public Task SaveProgressAsync()
+    {
+        var id = _mediaJustEnded ? 0 : _currentMediaFileId;
+        var positionMs = (long)SeekPosition;
+        var playedMs = TakePlayedMs();
+        _currentMediaFileId = 0;
+        if (id <= 0) return Task.CompletedTask;
+        return Task.Run(async () =>
+        {
+            if (_saveLastPosition) await SavePositionAsync(id, positionMs);
+            await RecordPlaybackHistoryAsync(id, playedMs);
+        });
     }
 
     private async Task SavePositionAsync(int mediaFileId, long? positionMs)

@@ -503,7 +503,7 @@ public partial class SettingsViewModel : ObservableObject
 
                 if (savedKey != null) ConnectionKey = savedKey;
                 if (savedUrl != null) IntifaceUrl = savedUrl;
-                SelectedBackendIndex = savedBackend == BackendTypes.Intiface ? 1 : 0;
+                SelectedBackendIndex = 0; // Intiface has no working client yet, so an old choice for it is ignored
                 SelectedProtocolIndex = savedProtocol == ProtocolNames.HSSP ? 1 : 0;
                 if (int.TryParse(savedOffset, out var offset))
                 {
@@ -1237,7 +1237,7 @@ public partial class SettingsViewModel : ObservableObject
         ConnectionKeyHint = "Connecting...";
         // Wait for a connect that is already running, then stop the device on the old key before using the new one.
         if (_playerViewModel.ConnectDeviceCommand.ExecutionTask is { IsCompleted: false } running) await running;
-        if (_handyClient.ConnectionState is Core.Models.DeviceConnectionState.Connected or Core.Models.DeviceConnectionState.Connecting)
+        if (_handyClient.ConnectionState != Core.Models.DeviceConnectionState.Disconnected)
             await _playerViewModel.DisconnectDeviceCommand.ExecuteAsync(null);
         await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
         ConnectionKeyHint = _handyClient.ConnectionState == Core.Models.DeviceConnectionState.Connected

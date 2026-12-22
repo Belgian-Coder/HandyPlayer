@@ -137,11 +137,11 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private async Task RestoreQueueOnStartupAsync()
+    internal async Task RestoreQueueOnStartupAsync(int delayMs = 1000)
     {
         try
         {
-            await Task.Delay(1000); // Let UI settle and settings load
+            await Task.Delay(delayMs); // Let UI settle and settings load
 
             var restoreEnabled = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.RestoreQueueOnStartup));
             if (restoreEnabled != "true") return;
@@ -170,15 +170,19 @@ public partial class MainViewModel : ObservableObject
                 queueItems.Add(new QueueItem { Video = video, Script = script });
             }
 
-            if (queueItems.Count > 0)
+            // The user can be faster than this: never disturb a video or queue that is already open.
+            if (queueItems.Count > 0 && _queue.Items.Count == 0 && string.IsNullOrEmpty(_playerViewModel.CurrentVideoPath))
             {
                 _queue.Enqueue(queueItems);
                 _logger.LogInformation("Restored queue with {Count} items", queueItems.Count);
 
-                // Jump to and play the item that was active when the app was last closed.
-                // PlayerViewModel listens to CurrentItemChanged and will load + play it.
-                var jumpIndex = Math.Clamp(currentIndex, 0, _queue.Items.Count - 1);
-                _queue.JumpTo(jumpIndex);
+                // Open the item that was active when the app was last closed, and play it only when it was playing.
+                // PlayerViewModel listens to CurrentItemChanged and loads it.
+                if (currentIndex >= 0)
+                {
+                    _playerViewModel.LoadNextItemPaused = root.TryGetProperty("WasPlaying", out var playing) && !playing.GetBoolean();
+                    _queue.JumpTo(Math.Min(currentIndex, _queue.Items.Count - 1));
+                }
             }
 
             // Clear saved state so it doesn't re-restore if the user closes without playing

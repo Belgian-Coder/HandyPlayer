@@ -171,6 +171,10 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
   self-hosted `build-dispatch` runner runs `build.yml`: each target is packaged
   once and uploaded where the target supports upload. Tagging and pushing are
   covered by Standing approval; every existing release gate still applies.
+- **Publish.** The tag build only makes two drafts. When both exist, run
+  `python -B eng/publish-release.py <version>` (about 1 minute; checks every hash), then
+  `pwsh -NoProfile -File eng/smoke-windows.ps1 -Version <version>` (about 15 seconds;
+  starts and closes the published Windows build with its own empty data folder).
 - **Manual CI run:** `gh workflow run build.yml -R Belgian-Coder/HandyPlayer -f target=all -f mode=package -f version=<x.y.z>`.
   Never use GitHub-hosted runners or add other workflows.
 - **Shared files.** `eng/build.py`, `eng/request-release.py`, `eng/ci-request.py`
