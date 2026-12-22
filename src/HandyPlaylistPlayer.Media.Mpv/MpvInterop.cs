@@ -164,6 +164,19 @@ internal static class MpvInterop
         finally { Marshal.FreeCoTaskMem(n); }
     }
 
+    // The same for the player, whose instance can be gone.
+
+    private const int Closed = -3; // MPV_ERROR_UNINITIALIZED
+
+    internal static int SetOptionString(MpvHandle ctx, string name, string value) =>
+        ctx.Use(mpv => SetOptionString(mpv, name, value), Closed);
+    internal static int Command(MpvHandle ctx, params string[] args) => ctx.Use(mpv => Command(mpv, args), Closed);
+    internal static int SetPropertyString(MpvHandle ctx, string name, string value) =>
+        ctx.Use(mpv => SetPropertyString(mpv, name, value), Closed);
+    internal static string? GetPropertyString(MpvHandle ctx, string name) =>
+        ctx.Use(mpv => GetPropertyString(mpv, name), null);
+    internal static double GetPropertyDouble(MpvHandle ctx, string name) => ctx.Use(mpv => GetPropertyDouble(mpv, name), 0);
+
     internal static string GetErrorString(int error)
     {
         var ptr = mpv_error_string(error);
@@ -234,6 +247,8 @@ internal struct MpvEventEndFile
 {
     public MpvEndFileReason Reason;
     public int              Error;
+    public long             PlaylistEntryId;  // the number that mpv gave the file, also in MPV_EVENT_START_FILE
+    public long             PlaylistInsertId; // for Redirect: the first of the files that replace it
 }
 
 // ── Render API structs ────────────────────────────────────────────────────

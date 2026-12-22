@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using HandyPlaylistPlayer.Core.Interfaces;
@@ -22,6 +23,7 @@ public class MpvThumbnailGenerator : IThumbnailService
     private readonly string _thumbnailDir;
     private readonly Channel<IntPtr> _pool;
     private readonly ILogger<MpvThumbnailGenerator> _logger;
+    private readonly ConcurrentDictionary<int, Failure> _failures = new(); // until the app closes
     private volatile bool _disposed;
 
     public MpvThumbnailGenerator(string thumbnailDir, ILogger<MpvThumbnailGenerator> logger,
@@ -32,6 +34,9 @@ public class MpvThumbnailGenerator : IThumbnailService
         _thumbWidth = thumbWidth > 0 ? thumbWidth : 320;
         _thumbHeight = thumbHeight > 0 ? thumbHeight : 180;
         Directory.CreateDirectory(thumbnailDir);
+        // Left when the app was closed or crashed while mpv was writing
+        foreach (var file in Directory.EnumerateFiles(thumbnailDir, TempPrefix + "*"))
+            try { File.Delete(file); } catch { }
 
         _pool = Channel.CreateBounded<IntPtr>(Concurrency);
         for (int i = 0; i < Concurrency; i++) _pool.Writer.TryWrite(IntPtr.Zero); // a place without a handle yet
@@ -58,6 +63,8 @@ public class MpvThumbnailGenerator : IThumbnailService
             $"scale={_thumbWidth}:{_thumbHeight}:force_original_aspect_ratio=decrease," +
             $"pad={_thumbWidth}:{_thumbHeight}:-1:-1");
         MpvInterop.SetOptionString(mpv, "vd-lavc-threads", "1");
+        // Open at ~10%: a seek after opening could still get the first frame, often a black one
+        MpvInterop.SetOptionString(mpv, "start", "10%");
 
         var err = MpvInterop.mpv_initialize(mpv);
         if (err < 0)
@@ -95,21 +102,45 @@ public class MpvThumbnailGenerator : IThumbnailService
         CancellationToken ct = default)
     {
         var outputPath = ThumbnailPath(mediaFileId);
-        if (!File.Exists(outputPath)) await OpenVideoAsync(videoPath, outputPath, lengthNeeded: false, ct);
+        if (!File.Exists(outputPath)) await OpenVideoAsync(mediaFileId, videoPath, outputPath, lengthNeeded: false, ct);
         return File.Exists(outputPath) ? outputPath : null;
     }
 
     public async Task<long?> PrepareAsync(int mediaFileId, string videoPath, bool lengthNeeded, CancellationToken ct = default)
     {
         var outputPath = ThumbnailPath(mediaFileId);
-        return lengthNeeded || !File.Exists(outputPath) ? await OpenVideoAsync(videoPath, outputPath, lengthNeeded, ct) : null;
+        return lengthNeeded || !File.Exists(outputPath) ? await OpenVideoAsync(mediaFileId, videoPath, outputPath, lengthNeeded, ct) : null;
+    }
+
+    private const string TempPrefix = "hpthumb_";
+
+    /// <summary>A video that gave no thumbnail, as it was then. It is opened again only when it has changed.</summary>
+    private sealed record Failure(string Path, long Size, DateTime ModifiedUtc, long? LengthMs);
+
+    internal void RememberFailure(int mediaFileId, string videoPath, long? lengthMs)
+    {
+        var file = new FileInfo(videoPath);
+        if (file.Exists) // else its folder is away for now
+            _failures[mediaFileId] = new Failure(videoPath, file.Length, file.LastWriteTimeUtc, lengthMs);
+    }
+
+    internal bool FailedBefore(int mediaFileId, string videoPath, out long? lengthMs)
+    {
+        lengthMs = null;
+        if (!_failures.TryGetValue(mediaFileId, out var failure)) return false;
+        var file = new FileInfo(videoPath);
+        if (failure.Path != videoPath || !file.Exists || failure.Size != file.Length || failure.ModifiedUtc != file.LastWriteTimeUtc) return false;
+        lengthMs = failure.LengthMs;
+        return true;
     }
 
     private string ThumbnailPath(int mediaFileId) => Path.Combine(_thumbnailDir, $"{mediaFileId}.jpg");
 
     /// <summary>Opens the video in a free handle, makes the thumbnail when it is missing, and returns the length.</summary>
-    private async Task<long?> OpenVideoAsync(string videoPath, string outputPath, bool lengthNeeded, CancellationToken ct)
+    private async Task<long?> OpenVideoAsync(int mediaFileId, string videoPath, string outputPath, bool lengthNeeded, CancellationToken ct)
     {
+        if (FailedBefore(mediaFileId, videoPath, out var knownLengthMs)) return knownLengthMs;
+
         // Borrow a place in the pool; waits until one is free
         IntPtr handle;
         try { handle = await _pool.Reader.ReadAsync(ct); }
@@ -122,7 +153,12 @@ public class MpvThumbnailGenerator : IThumbnailService
             return await Task.Run(async () =>
             {
                 if (handle == IntPtr.Zero) handle = CreateHandle();
-                if (handle != IntPtr.Zero) return await GenerateAsync(handle, videoPath, outputPath, ct);
+                if (handle != IntPtr.Zero)
+                {
+                    var (lengthMs, failed) = await GenerateAsync(handle, videoPath, outputPath, ct);
+                    if (failed) RememberFailure(mediaFileId, videoPath, lengthMs);
+                    return lengthMs;
+                }
                 _logger.LogWarning("Failed to create an mpv thumbnail handle");
                 return null;
             }, ct);
@@ -152,7 +188,8 @@ public class MpvThumbnailGenerator : IThumbnailService
 
     // ── Thumbnail generation ──────────────────────────────────────────────────
 
-    private async Task<long?> GenerateAsync(IntPtr mpv, string videoPath, string outputPath,
+    /// <summary>Failed: this video gives no thumbnail. False when it was only too slow or cancelled.</summary>
+    private async Task<(long? LengthMs, bool Failed)> GenerateAsync(IntPtr mpv, string videoPath, string outputPath,
         CancellationToken ct)
     {
         long? lengthMs = null;
@@ -162,32 +199,24 @@ public class MpvThumbnailGenerator : IThumbnailService
             MpvInterop.SetPropertyString(mpv, "pause", "yes");
             MpvInterop.Command(mpv, "loadfile", videoPath, "replace");
 
-            if (!await WaitForEventAsync(mpv, MpvEventId.FileLoaded, 8000, ct)) return null;
+            var opened = await WaitForEventAsync(mpv, MpvEventId.FileLoaded, 8000, ct);
+            if (opened != true) return (null, opened == false);
 
-            // Fast keyframe seek to ~10%
             var duration = MpvInterop.GetPropertyDouble(mpv, "duration");
-            if (duration <= 0) return null;
+            if (duration <= 0) return (null, true);
             lengthMs = (long)(duration * 1000);
-            if (File.Exists(outputPath)) return lengthMs;
+            if (File.Exists(outputPath)) return (lengthMs, false);
 
-            var seekSecs = (duration * 0.10).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
-            MpvInterop.Command(mpv, "seek", seekSecs, "absolute");
+            // PlaybackRestart signals that the frame at the start position is decoded/ready
+            var ready = await WaitForEventAsync(mpv, MpvEventId.PlaybackRestart, 5000, ct);
+            if (ct.IsCancellationRequested) return (lengthMs, false);
 
-            // PlaybackRestart signals the seek is done and a frame is decoded/ready
-            await WaitForEventAsync(mpv, MpvEventId.PlaybackRestart, 5000, ct);
-
-            var tempPath = Path.Combine(Path.GetTempPath(), $"hpthumb_{Guid.NewGuid():N}.jpg");
+            // In the thumbnail folder, so the move below never copies
+            var tempPath = Path.Combine(_thumbnailDir, $"{TempPrefix}{Guid.NewGuid():N}.jpg");
             try
             {
-                MpvInterop.Command(mpv, "screenshot-to-file", tempPath, "video");
-
-                for (int i = 0; i < 30 && !File.Exists(tempPath); i++)
-                {
-                    if (ct.IsCancellationRequested) return lengthMs;
-                    await Task.Delay(50, CancellationToken.None);
-                }
-
-                if (!File.Exists(tempPath)) return lengthMs;
+                // Returns when the file is written; fails at once for a file without video
+                if (MpvInterop.Command(mpv, "screenshot-to-file", tempPath, "video") < 0) return (lengthMs, ready != null);
 
                 // Retry move — antivirus or mpv may briefly hold a lock
                 for (int retry = 0; retry < 3; retry++)
@@ -195,7 +224,7 @@ public class MpvThumbnailGenerator : IThumbnailService
                     try
                     {
                         File.Move(tempPath, outputPath, overwrite: true);
-                        return lengthMs;
+                        return (lengthMs, false);
                     }
                     catch (UnauthorizedAccessException) when (retry < 2)
                     {
@@ -206,7 +235,7 @@ public class MpvThumbnailGenerator : IThumbnailService
                         await Task.Delay(100, CancellationToken.None);
                     }
                 }
-                return lengthMs;
+                return (lengthMs, false);
             }
             finally
             {
@@ -216,27 +245,28 @@ public class MpvThumbnailGenerator : IThumbnailService
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Failed to generate thumbnail for {Path}", videoPath);
-            return lengthMs;
+            return (lengthMs, false);
         }
     }
 
-    private static async Task<bool> WaitForEventAsync(IntPtr mpv, MpvEventId targetEvent,
+    /// <summary>False when mpv cannot read the video, null when it took too long or was cancelled.</summary>
+    private static async Task<bool?> WaitForEventAsync(IntPtr mpv, MpvEventId targetEvent,
         int timeoutMs, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (DateTime.UtcNow < deadline)
         {
-            if (ct.IsCancellationRequested) return false;
+            if (ct.IsCancellationRequested) return null;
             var eventPtr = MpvInterop.mpv_wait_event(mpv, 0.05);
             if (eventPtr == IntPtr.Zero) continue;
             var ev = Marshal.PtrToStructure<MpvEvent>(eventPtr);
             if (ev.EventId == targetEvent) return true;
-            if (ev.EventId == MpvEventId.Shutdown) return false;
+            if (ev.EventId == MpvEventId.Shutdown) return null;
             // An unreadable video never loads: go on with the next one instead of waiting for the timeout.
             if (ev.EventId == MpvEventId.EndFile && ev.Data != IntPtr.Zero
                 && Marshal.PtrToStructure<MpvEventEndFile>(ev.Data).Reason == MpvEndFileReason.Error) return false;
         }
-        return false;
+        return null;
     }
 
     // ── Cleanup ───────────────────────────────────────────────────────────────

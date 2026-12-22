@@ -550,9 +550,9 @@ Playback uses libmpv (FFmpeg-based), so any codec FFmpeg supports will play rega
 
 **Two-phase initialization:** `MpvVideoView` (a `NativeControlHost`) creates the child HWND, then `SetWindowHandle()` passes it to mpv so it renders into the Avalonia-owned window. Win32 `WS_EX_TRANSPARENT` is applied to all mpv child HWNDs after creation so mouse events pass through to Avalonia.
 
-**Live property updates vs. VO reinit:**
+**Live property updates vs. restart:**
 - Most settings use `mpv_set_property_string` at runtime — take effect immediately without reloading.
-- `gpu-api` and `icc-profile-auto` are VO initialization options — `ReinitVoAsync` saves position/state, reloads the same file (forcing VO reinit), then restores position and play state.
+- `gpu-api` and `icc-profile-auto` are set before `mpv_initialize()` — saved at once, applied at the next start. Reloading the playing video for them could resume it after a stop.
 
 ---
 

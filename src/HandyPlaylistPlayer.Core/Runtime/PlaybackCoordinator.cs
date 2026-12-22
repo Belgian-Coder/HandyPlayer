@@ -425,7 +425,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             else if (_mediaPlayer != null)
             {
                 await _mediaPlayer.PauseAsync();
-                await _mediaPlayer.SeekAsync(0);
+                // Not awaited: on a slow video the device would go on moving until the seek is done.
+                var rewind = _mediaPlayer.SeekAsync(0);
+                if (rewind.IsCompleted) await rewind;
             }
         });
 

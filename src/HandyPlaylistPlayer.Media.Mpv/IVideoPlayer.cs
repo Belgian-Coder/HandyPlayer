@@ -18,7 +18,6 @@ public interface IVideoPlayer : IMediaPlayer
     void UpdateShadersLive(GlslShaderPreset newPreset);
     void UpdateVolumeMax(int newMax);
     void SetPitchCorrection(bool enabled);
-    Task ReinitVoAsync(string optionName, string optionValue);
 
     List<MpvTrack> GetTracks();
     void SelectAudioTrack(int id);

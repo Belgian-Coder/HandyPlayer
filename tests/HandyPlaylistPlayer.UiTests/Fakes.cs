@@ -64,7 +64,6 @@ public sealed class FakeVideoPlayer : IVideoPlayer
     public void UpdateShadersLive(GlslShaderPreset newPreset) { }
     public void UpdateVolumeMax(int newMax) { }
     public void SetPitchCorrection(bool enabled) { }
-    public Task ReinitVoAsync(string optionName, string optionValue) => Task.CompletedTask;
     public List<MpvTrack> GetTracks() => [];
     public void SelectAudioTrack(int id) { }
     public void SelectSubtitleTrack(int id) { }
