@@ -451,6 +451,26 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Equal("Something else", _player.ErrorText);
     }
 
+    /// <summary>The next video started, and moved the device, when Emergency Stop came in the same moment as the end.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheEndOfAVideo_StartsTheNext_UnlessAStopCameMeanwhile(bool stopped)
+    {
+        CreateViewModel();
+        _queue.Items.Returns(new ObservableCollection<QueueItem> { Item(1), Item(2) });
+        Select(Item(1));
+        await Pump();
+        avalonia.RunOnUiThread(() =>
+        {
+            _coordinator.MediaEnded += Raise.Event<EventHandler>(_coordinator, EventArgs.Empty);
+            if (stopped) _coordinator.StopCount.Returns(1);
+        });
+        await Pump();
+
+        _queue.Received(stopped ? 0 : 1).Next();
+    }
+
     [Fact]
     public async Task Calibration_EndsWithoutANewMovement_AfterAnEmergencyStop()
     {

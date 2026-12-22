@@ -37,6 +37,7 @@ fixes the settings, playlist and player pages. It has no new dependencies.
 - More than 100% intensity stays inside the range that you chose.
 - A very low speed limit no longer keeps the device at the bottom.
 - The device stays in time after the computer slept or its clock was changed.
+- Emergency Stop in the last moment of a video no longer lets the next video start.
 
 ## Videos and scripts
 

@@ -450,6 +450,7 @@ public partial class PlayerViewModel : ObservableObject
         _coordinator.MediaEnded += (_, _) =>
         {
             var load = _loadVersion;
+            var stops = _coordinator.StopCount;
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 if (load != _loadVersion) return; // another track was chosen just before the end
@@ -469,8 +470,8 @@ public partial class PlayerViewModel : ObservableObject
                     QueuePanel.MarkWatched(_currentMediaFileId);
                 }
 
-                // Advance to next track in queue
-                if (_queue.Items.Count > 0)
+                // Advance to next track in queue. Not after a stop that came meanwhile: the next video would move the device.
+                if (_queue.Items.Count > 0 && _coordinator.StopCount == stops)
                 {
                     _mediaJustEnded = true;
                     _queue.Next();
