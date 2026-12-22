@@ -31,7 +31,7 @@ public class PlaybackHistoryRepository(DatabaseConfig config) : IPlaybackHistory
             SELECT ph.id, ph.media_file_id, mf.filename, ph.started_at, ph.duration_ms
             FROM playback_history ph
             JOIN media_files mf ON mf.id = ph.media_file_id
-            ORDER BY ph.started_at DESC
+            ORDER BY ph.started_at DESC, ph.id DESC
             LIMIT @limit
             """;
         cmd.Parameters.AddWithValue("@limit", limit);

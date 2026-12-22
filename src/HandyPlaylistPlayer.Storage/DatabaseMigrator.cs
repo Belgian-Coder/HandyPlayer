@@ -75,6 +75,9 @@ public class DatabaseMigrator(DatabaseConfig config, ILogger<DatabaseMigrator> l
             .OrderBy(n => n)
             .ToList();
 
+        var newest = migrations.Max(n => int.TryParse(n.Split('.').Reverse().Skip(1).First().Split('_')[0], out var v) ? v : 0);
+        if (currentVersion > newest) throw new NewerDatabaseException(currentVersion, newest);
+
         foreach (var migrationName in migrations)
         {
             // Extract version number from name like "...Migrations.001_InitialSchema.sql"
@@ -129,3 +132,7 @@ public class DatabaseMigrator(DatabaseConfig config, ILogger<DatabaseMigrator> l
         }
     }
 }
+
+/// <summary>A newer HandyPlayer changed the database. This version does not know how to write it without damage.</summary>
+public sealed class NewerDatabaseException(int version, int newestKnown)
+    : Exception($"The database has version {version}, and this HandyPlayer knows version {newestKnown}.");

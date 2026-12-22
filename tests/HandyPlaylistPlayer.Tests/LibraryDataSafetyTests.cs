@@ -502,4 +502,21 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         await Task.Delay(200);
         await dispatcher.DidNotReceive().SendAsync(Arg.Any<ScanLibraryCommand>(), Arg.Any<CancellationToken>());
     }
+
+    /// <summary>An older app does not know the new columns and rules, and wrote its own over them.</summary>
+    [Fact]
+    public async Task ALibraryOfANewerVersion_IsNotOpened()
+    {
+        await using (var conn = new SqliteConnection(_config.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "INSERT INTO schema_version (version) VALUES (999)";
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var error = await Assert.ThrowsAsync<NewerDatabaseException>(() => new DatabaseMigrator(_config, NullLogger<DatabaseMigrator>.Instance).MigrateAsync());
+
+        Assert.Contains("newest version", HandyPlaylistPlayer.App.StartupProblem.Describe(error, "/data"), StringComparison.Ordinal);
+    }
 }

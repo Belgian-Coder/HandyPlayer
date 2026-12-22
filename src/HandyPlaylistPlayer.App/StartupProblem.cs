@@ -16,6 +16,9 @@ internal static class StartupProblem
             {
                 case AlreadyRunningException:
                     return "HandyPlayer is already open. Use the window that is open, or close it first.";
+                case Storage.NewerDatabaseException:
+                    return "A newer HandyPlayer used this library. Install the newest version of HandyPlayer to open it.\n\n"
+                         + "Your library is unchanged.";
                 case DllNotFoundException or BadImageFormatException when !ex.Message.Contains("sqlite", StringComparison.OrdinalIgnoreCase):
                     return "HandyPlayer cannot load its video player (libmpv).\n\n"
                          + (OperatingSystem.IsWindows() ? "Install HandyPlayer again, or unpack the whole ZIP file to a new folder."
