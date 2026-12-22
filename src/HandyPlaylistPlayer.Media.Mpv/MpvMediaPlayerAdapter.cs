@@ -252,6 +252,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         MpvInterop.SetPropertyString(_mpv, "pause", "yes");
 
         _stoppedAtMs = 0;
+        _lastPositionMs = 0; // of the video before this one
 
         // Waits for MPV_EVENT_PLAYBACK_RESTART (fires after FILE_LOADED and after --pause=yes is applied).
         // Throws when mpv could not open the file: the device must not move without a video.
@@ -276,8 +277,9 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     public async Task PlayAsync()
     {
         _logger.LogDebug("PlayAsync");
-        var stops = Volatile.Read(ref _stops);
-        if (!_reload.IsCompleted && !await _reload && stops != Volatile.Read(ref _stops)) return; // Play was pressed twice, then stop
+        var (stops, file) = (Volatile.Read(ref _stops), _currentFilePath);
+        // Play was pressed twice, and then came a stop or another video.
+        if (!_reload.IsCompleted && !await _reload && (stops != Volatile.Read(ref _stops) || file != _currentFilePath)) return;
         if (_currentFilePath is { } path && IsIdle)
         {
             // StopAsync (emergency stop) unloaded the file. Unpausing alone would "play" nothing.
@@ -299,16 +301,18 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private async Task<bool> ReloadAsync(string path)
     {
         var positionMs = _stoppedAtMs;
+        var ready = false;
         try
         {
-            if (await LoadCoreAsync(path)) return positionMs <= 1000 || await SeekCoreAsync(positionMs);
+            ready = await LoadCoreAsync(path) && (positionMs <= 1000 || await SeekCoreAsync(positionMs));
         }
         catch
         {
             if (_currentFilePath == path) _stoppedAtMs = positionMs; // the next Play tries again, at the same place
             throw;
         }
-        return false;
+        if (!ready && _currentFilePath == path && _stoppedAtMs == 0) _stoppedAtMs = positionMs; // stopped before it was there again
+        return ready;
     }
 
     /// <summary>True when mpv has no file loaded.</summary>

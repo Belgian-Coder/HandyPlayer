@@ -796,6 +796,9 @@ public partial class PlayerViewModel : ObservableObject
         });
     }
 
+    /// <summary>A stop did not reach the device, so it can still move while the player is paused.</summary>
+    public bool IsDeviceStopMissing => _handyClient.IsStopMissing;
+
     /// <summary>A video that waits for data goes on by itself: the button must pause it.</summary>
     private static bool IsRunning(PlaybackState state) => state is PlaybackState.Playing or PlaybackState.Buffering;
 

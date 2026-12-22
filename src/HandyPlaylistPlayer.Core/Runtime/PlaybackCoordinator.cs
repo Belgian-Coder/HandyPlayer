@@ -751,8 +751,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     /// <summary>A stop, a disconnect or the end of the video that came during a start must win.</summary>
     private async Task StopIfNotWantedAsync(IDeviceBackend device)
     {
-        if (!DeviceShouldPlay || _disconnecting || IsVideoWaiting || device.ConnectionState == DeviceConnectionState.Disconnected)
+        if (!DeviceShouldPlay || _disconnecting || device.ConnectionState == DeviceConnectionState.Disconnected)
             await device.StopPlaybackAsync();
+        else if (IsVideoWaiting)
+        {
+            StopDeviceUntilTheVideoGoesOn(); // the next start waits for it
+            await DeviceStopped();
+        }
     }
 
     /// <summary>
@@ -799,7 +804,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         if (!_isSeeking || Volatile.Read(ref _seekIntent) != intent) return false;
         Interlocked.Exchange(ref _startAfterSeek, intent);
-        return _isSeeking; // when it just ended, it may not have seen this
+        // When it just ended, it may not have seen this. Then take the start back, so that it happens exactly once.
+        return _isSeeking || Interlocked.CompareExchange(ref _startAfterSeek, -1, intent) != intent;
     }
 
     private volatile bool _videoWaits; // for data, for example from a slow network folder
@@ -812,7 +818,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (IsLeftToSeek(intent)) return true;
         if (!IsVideoWaiting) return false;
         Interlocked.Exchange(ref _startAfterWait, intent);
-        return _videoWaits; // when it just went on, that may not have seen this
+        return _videoWaits || Interlocked.CompareExchange(ref _startAfterWait, -1, intent) != intent; // the same
     }
 
     private async Task StartAfterWaitAsync(int intent)

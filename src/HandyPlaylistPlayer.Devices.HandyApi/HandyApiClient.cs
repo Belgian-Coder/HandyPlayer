@@ -434,6 +434,9 @@ public class HandyApiClient : IDeviceBackend
     private const long HsspResyncIntervalMs = 10_000;
     private volatile bool _lastStopFailed;
     private volatile bool _deviceMayMove; // a play was sent and no stop has arrived since
+
+    /// <summary>The last stop did not arrive, so the device can still move.</summary>
+    public bool IsStopMissing => _deviceMayMove && _lastStopFailed;
     private volatile int _reconnectsForStop; // slows down when the server keeps refusing only the stop
     private const int StopAttempts = 3;
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(4); // per attempt; a stalled stop or mode switch is sent again
@@ -461,6 +464,18 @@ public class HandyApiClient : IDeviceBackend
         lock (_hsspStateLock) return epoch == _hsspEpoch;
     }
 
+    /// <summary>At most 3 seconds: on a bad network the start of the device must not wait for five timeouts.</summary>
+    private async Task MeasureClockAsync(HttpClient client, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(3000);
+        try { await _timeSync.ProbeRttAsync(client, limit.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("The server time could not be measured in time; the device starts without it");
+        }
+    }
+
     /// <summary>
     /// Sends hssp/play for <paramref name="epoch"/>. When a stop arrived meanwhile, sends hssp/stop again:
     /// the first one may have reached the device before this play did. Call with the mode lock held.
@@ -473,7 +488,7 @@ public class HandyApiClient : IDeviceBackend
         var rate = _playbackRate;
         try
         {
-            if (_timeSync.ClockJumped) await _timeSync.ProbeRttAsync(client, ct); // else the script plays at the wrong time
+            if (_timeSync.ClockJumped) await MeasureClockAsync(client, ct); // else the script plays at the wrong time
             await RetryAsync(async () =>
             {
                 if (!IsCurrent(epoch)) throw new SupersededException();
