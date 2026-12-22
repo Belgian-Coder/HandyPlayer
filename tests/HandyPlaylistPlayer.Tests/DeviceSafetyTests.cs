@@ -331,11 +331,10 @@ public class DeviceSafetyTests
     {
         var offline = false;
         var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
-        var client = Create(api, HandyProtocol.HSSP);
+        var client = Create(api, HandyProtocol.HDSP); // no script that runs by itself, so no lost stop to send
         Assert.True(await client.ConnectAsync(Ct));
-        await client.StartPlaybackAsync(0, Ct);
         Volatile.Write(ref offline, true);
-        await client.StopPlaybackAsync(Ct); // does not arrive: starts the reconnect
+        for (var i = 0; i < 3; i++) await Record.ExceptionAsync(() => client.SendPositionAsync(50, 100, Ct));
         Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
 
         client.SetConnectionKey("test-key");
@@ -344,6 +343,50 @@ public class DeviceSafetyTests
 
         Volatile.Write(ref offline, false);
         await WaitFor(() => client.ConnectionState == DeviceConnectionState.Connected, "the reconnect");
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task ProtocolChange_AfterADisconnectWhoseStopFailed_WaitsForTheStop()
+    {
+        var offline = false;
+        var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+        await client.DisconnectAsync();
+        Volatile.Write(ref offline, false);
+        api.Commands.Clear();
+
+        client.SetProtocol(HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+
+        Assert.Equal("stop", api.Commands.First());
+        Assert.Equal(HandyProtocol.HDSP, client.Protocol);
+    }
+
+    [Fact]
+    public async Task PlayThatIsOvertakenByAStop_AndCannotBeStoppedAgain_StartsAReconnect()
+    {
+        var play = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stops = 0;
+        var api = new FakeApi(command => command switch
+        {
+            "play" => play.Task,
+            "stop" when Interlocked.Increment(ref stops) > 1 => throw new HttpRequestException("no network"),
+            _ => Task.FromResult(Ok),
+        });
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        var starting = client.StartPlaybackAsync(0, Ct);
+        await WaitFor(() => api.Count("play") == 1, "the play on its way");
+        await client.StopPlaybackAsync(Ct); // arrives before the play
+
+        play.SetResult(Ok);
+        await starting;
+
+        Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
         await client.DisconnectAsync();
     }
 

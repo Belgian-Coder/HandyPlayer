@@ -913,6 +913,11 @@ public partial class PlayerViewModel : ObservableObject
         {
             ShowError(ex, "Connection failed");
         }
+        finally
+        {
+            // A failed connect can leave a reconnect running that the user must be able to end.
+            CanDisconnect = _coordinator.DeviceState is DeviceConnectionState.Connected or DeviceConnectionState.Connecting;
+        }
     }
 
     [RelayCommand]
