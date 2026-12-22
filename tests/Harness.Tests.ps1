@@ -1,19 +1,25 @@
 #Requires -Version 7
 # No SDK, packages, application build, hardware or network required.
-param([ValidateSet('restore', 'build', 'test')][string]$FailureStep)
+param([ValidateSet('restore', 'build', 'test', 'hang')][string]$FailureStep)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $global:HarnessCalls = [Collections.Generic.List[object]]::new()
 $global:HarnessFailureStep = $FailureStep
+$global:HarnessHangs = $FailureStep -eq 'hang'
 function global:dotnet {
     if ($env:DOTNET_GENERATE_ASPNET_CERTIFICATE -ne 'false') {
         throw 'Certificate generation must be disabled before the first dotnet call.'
     }
     $global:HarnessCalls.Add(@($args))
+    if ($global:HarnessHangs -and $args[0] -eq 'test') { & pwsh -NoProfile -Command 'Start-Sleep 60'; return }
     $global:LASTEXITCODE = if ($args[0] -eq $global:HarnessFailureStep) { 19 } else { 0 }
 }
 function Assert([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
+}
+if ($global:HarnessHangs) {
+    & "$root/validate.ps1" -NoBuild -TestTimeoutMinutes 0.05 6>$null
+    exit $LASTEXITCODE
 }
 if ($FailureStep) {
     & "$root/validate.ps1" 6>$null
@@ -86,6 +92,9 @@ try {
         & (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -File $PSCommandPath -FailureStep $step
         Assert ($LASTEXITCODE -eq 19) "$step failure must preserve exit code and stop later stages."
     }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    & (Join-Path $PSHOME 'pwsh') -NoProfile -NonInteractive -File $PSCommandPath -FailureStep hang
+    Assert ($LASTEXITCODE -ne 0 -and $clock.Elapsed.TotalSeconds -lt 50) 'A test that hangs must be stopped and fail.'
     $global:LASTEXITCODE = 0
     $cacheContractShell = Join-Path $PSHOME $(if ($IsWindows) { 'pwsh.exe' } else { 'pwsh' })
     & $cacheContractShell -NoProfile -NonInteractive -File "$root/tests/CacheRoot.Tests.ps1"

@@ -28,6 +28,9 @@ param(
     # Bound MSBuild workers and concurrently running test modules per invocation.
     [ValidateRange(1, 64)]
     [int]$MaxParallelism = 2,
+    # The tests take about a minute. A test that hangs would keep the build machine busy for ever.
+    [ValidateRange(0.01, 600)]
+    [double]$TestTimeoutMinutes = 15,
     # Print the exact command plan without invoking dotnet or creating state.
     [switch]$Plan
 )
@@ -57,6 +60,17 @@ function Write-FailedTests([datetime]$Since) {
     catch { Write-Warning "Could not list the failed tests: $_" }
 }
 
+# Ends everything that this script started when the time is over. The step then fails by itself.
+$stopAfter = {
+    param($Owner, $Seconds)
+    Start-Sleep -Seconds $Seconds
+    $all = Get-Process | Where-Object Id -ne $Owner
+    $ids = [Collections.Generic.HashSet[int]]::new([int[]]@($Owner))
+    do { $found = @($all | Where-Object { -not $ids.Contains($_.Id) -and $_.Parent -and $ids.Contains($_.Parent.Id) }); $found | ForEach-Object { [void]$ids.Add($_.Id) } } while ($found)
+    'too long'
+    $all | Where-Object { $ids.Contains($_.Id) } | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
 function Invoke-Step([string]$Name, [string[]]$Arguments) {
     Write-Host "==> $Name" -ForegroundColor Cyan
     if ($Plan) {
@@ -65,9 +79,14 @@ function Invoke-Step([string]$Name, [string[]]$Arguments) {
     }
     $started = Get-Date
     $sw = [Diagnostics.Stopwatch]::StartNew()
+    $watch = if ($Name -eq 'test') { Start-ThreadJob -ScriptBlock $stopAfter -ArgumentList $PID, ($TestTimeoutMinutes * 60) }
     & dotnet @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        $code = $LASTEXITCODE
+    $code = $LASTEXITCODE
+    if ($watch) {
+        if (Receive-Job $watch) { Write-Host "The tests did not end within $TestTimeoutMinutes minutes and were stopped." -ForegroundColor Red }
+        Remove-Job $watch -Force
+    }
+    if ($code -ne 0) {
         if ($Name -eq 'test') { Write-FailedTests $started }
         Write-Host "FAILED: $Name (exit $code)" -ForegroundColor Red
         exit $code
