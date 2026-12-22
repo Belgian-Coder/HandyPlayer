@@ -33,19 +33,23 @@ public partial class QueuePanelViewModel : ObservableObject
     /// <summary>Set by the View to show a confirmation dialog before destructive actions.</summary>
     public Func<string, Task<bool>>? ConfirmAction { get; set; }
 
+    /// <summary>Says what is on now: the icon looks the same for both kinds of shuffle and of repeat.</summary>
     public string ShuffleModeText => _queue.ShuffleMode switch
     {
-        ShuffleMode.ShuffleOnce => "Shuffle 1x",
-        ShuffleMode.ContinuousShuffle => "Shuffle \u221E",
-        _ => "Shuffle"
+        ShuffleMode.ShuffleOnce => "Shuffle is on: once through the queue in random order",
+        ShuffleMode.ContinuousShuffle => "Shuffle is on: again and again, each time in another order",
+        _ => "Shuffle is off"
     };
 
     public string RepeatModeText => _queue.RepeatMode switch
     {
-        RepeatMode.RepeatAll => "Repeat All",
-        RepeatMode.RepeatOne => "Repeat 1",
-        _ => "Repeat"
+        RepeatMode.RepeatAll => "Repeat is on: the whole queue",
+        RepeatMode.RepeatOne => "Repeat is on: this video",
+        _ => "Repeat is off"
     };
+
+    public string ShuffleBadge => _queue.ShuffleMode switch { ShuffleMode.ShuffleOnce => "1\u00d7", ShuffleMode.ContinuousShuffle => "\u221e", _ => "" };
+    public string RepeatBadge => _queue.RepeatMode switch { RepeatMode.RepeatAll => "all", RepeatMode.RepeatOne => "1", _ => "" };
 
     public bool IsShuffleActive => _queue.ShuffleMode != ShuffleMode.Off;
     public bool IsRepeatActive => _queue.RepeatMode != RepeatMode.Off;
@@ -227,6 +231,7 @@ public partial class QueuePanelViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(ShuffleModeText));
+        OnPropertyChanged(nameof(ShuffleBadge));
         OnPropertyChanged(nameof(IsShuffleActive));
     }
 
@@ -237,6 +242,7 @@ public partial class QueuePanelViewModel : ObservableObject
         if (_queue.Items.All(i => i.Video.Id == 0)) // opened with Open Video
         {
             SaveStatus = "Not saved: add the folder of these videos to the library first";
+            _ = ClearSaveStatusAfterDelay(8000);
             return;
         }
         try
@@ -250,13 +256,15 @@ public partial class QueuePanelViewModel : ObservableObject
         catch (Exception)
         {
             SaveStatus = "Save failed";
+            _ = ClearSaveStatusAfterDelay(8000);
         }
     }
 
-    private async Task ClearSaveStatusAfterDelay()
+    private async Task ClearSaveStatusAfterDelay(int ms = 3000)
     {
-        await Task.Delay(3000);
-        SaveStatus = string.Empty;
+        var shown = SaveStatus;
+        await Task.Delay(ms);
+        if (SaveStatus == shown) SaveStatus = string.Empty;
     }
 
     [RelayCommand]
@@ -270,6 +278,7 @@ public partial class QueuePanelViewModel : ObservableObject
         };
 
         OnPropertyChanged(nameof(RepeatModeText));
+        OnPropertyChanged(nameof(RepeatBadge));
         OnPropertyChanged(nameof(IsRepeatActive));
     }
 
@@ -321,7 +330,7 @@ public partial class QueuePanelViewModel : ObservableObject
         if (next != null) PlayItem(next);
     }
 
-    private bool HasNextUnwatched() => Items.Any(i => !i.IsWatched);
+    private bool HasNextUnwatched() => Items.Where((item, index) => index != CurrentIndex && !item.IsWatched).Any();
 
     public void SetThumbnailDir(string dir) => _thumbnailDir = dir;
 
@@ -395,6 +404,7 @@ public partial class QueuePanelViewModel : ObservableObject
     private void NotifyShuffleMode()
     {
         OnPropertyChanged(nameof(ShuffleModeText));
+        OnPropertyChanged(nameof(ShuffleBadge));
         OnPropertyChanged(nameof(IsShuffleActive));
     }
 

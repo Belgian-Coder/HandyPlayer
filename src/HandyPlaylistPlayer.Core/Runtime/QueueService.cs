@@ -11,7 +11,16 @@ public class QueueService : IQueueService
     public ObservableCollection<QueueItem> Items { get; } = [];
     public QueueItem? CurrentItem { get; private set; }
     public int CurrentIndex { get; private set; } = -1;
-    public ShuffleMode ShuffleMode { get; set; } = ShuffleMode.Off;
+    public ShuffleMode ShuffleMode
+    {
+        get;
+        set
+        {
+            field = value;
+            _shuffledOnce = false;
+        }
+    } = ShuffleMode.Off;
+    private bool _shuffledOnce; // in "shuffle once" mode: the queue is in its random order already
     public RepeatMode RepeatMode { get; set; } = RepeatMode.Off;
 
     public event EventHandler<QueueItem?>? CurrentItemChanged;
@@ -114,16 +123,16 @@ public class QueueService : IQueueService
 
         var nextIndex = CurrentIndex + 1;
 
-        if (ShuffleMode == ShuffleMode.ShuffleOnce && nextIndex >= Items.Count)
+        if (ShuffleMode == ShuffleMode.ShuffleOnce && nextIndex >= Items.Count && !_shuffledOnce)
         {
             // Shuffle once then switch to linear playback
-            Shuffle();
+            ShuffleForANewRound();
             ShuffleMode = ShuffleMode.Off;
             nextIndex = 0;
         }
         else if (ShuffleMode == ShuffleMode.ContinuousShuffle && nextIndex >= Items.Count)
         {
-            Shuffle();
+            ShuffleForANewRound();
             nextIndex = 0;
         }
         else if (RepeatMode == RepeatMode.RepeatAll && nextIndex >= Items.Count)
@@ -182,7 +191,17 @@ public class QueueService : IQueueService
         _history.Clear();
     }
 
+    /// <summary>The current item goes to the front, so that every other one still gets its turn.</summary>
     public void Shuffle()
+    {
+        Shuffle(currentFirst: true);
+        _shuffledOnce = true;
+    }
+
+    /// <summary>After the last item: any order, but not the video that just ended again.</summary>
+    private void ShuffleForANewRound() => Shuffle(currentFirst: false);
+
+    private void Shuffle(bool currentFirst)
     {
         var currentItem = CurrentIndex >= 0 && CurrentIndex < Items.Count ? Items[CurrentIndex] : null;
 
@@ -193,6 +212,12 @@ public class QueueService : IQueueService
         {
             int j = Random.Shared.Next(i + 1);
             (list[i], list[j]) = (list[j], list[i]);
+        }
+        if (currentItem != null && list.Count > 1)
+        {
+            var at = list.IndexOf(currentItem);
+            var to = currentFirst ? 0 : at == 0 ? Random.Shared.Next(1, list.Count) : at;
+            (list[at], list[to]) = (list[to], list[at]);
         }
 
         Items.Clear();

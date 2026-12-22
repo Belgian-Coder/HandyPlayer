@@ -274,6 +274,44 @@ public class QueueServiceTests
         Assert.Same(currentBefore, svc.Items[svc.CurrentIndex]);
     }
 
+    /// <summary>The current video landed anywhere, and the ones before it were never played.</summary>
+    [Fact]
+    public void Shuffle_WhileAVideoPlays_StillPlaysEveryOtherOne()
+    {
+        var svc = new QueueService();
+        svc.Enqueue(Enumerable.Range(1, 20).Select(i => MakeItem(i, $"Item{i}")).ToList());
+        svc.JumpTo(7);
+        svc.Shuffle();
+
+        var played = new HashSet<int> { svc.CurrentItem!.Video.Id };
+        while (svc.Next() is { } item) Assert.True(played.Add(item.Video.Id));
+        Assert.Equal(20, played.Count);
+    }
+
+    [Fact]
+    public void ShuffleOnce_ThatWasShuffledAlready_EndsAfterTheLastVideo()
+    {
+        var svc = new QueueService { ShuffleMode = ShuffleMode.ShuffleOnce };
+        svc.Enqueue(Enumerable.Range(1, 5).Select(i => MakeItem(i, $"Item{i}")).ToList());
+        svc.Shuffle();
+        for (var i = 0; i < 5; i++) Assert.NotNull(svc.Next());
+        Assert.Null(svc.Next());
+    }
+
+    [Fact]
+    public void ContinuousShuffle_DoesNotPlayTheLastVideoTwice()
+    {
+        var svc = new QueueService { ShuffleMode = ShuffleMode.ContinuousShuffle };
+        svc.Enqueue(Enumerable.Range(1, 3).Select(i => MakeItem(i, $"Item{i}")).ToList());
+        var before = svc.Next();
+        for (var i = 0; i < 100; i++)
+        {
+            var next = svc.Next();
+            Assert.NotSame(before, next);
+            before = next;
+        }
+    }
+
     [Fact]
     public void Shuffle_ClearsHistory()
     {

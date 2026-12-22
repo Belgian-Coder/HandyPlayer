@@ -21,32 +21,42 @@
                     </StackPanel.Styles>
                     <!-- Shuffle -->
                     <Button Command="{Binding CycleShuffleModeCommand}"
-                            Padding="5,3" MinWidth="0" MinHeight="0"
+                            Padding="6,5" MinWidth="30" MinHeight="28"
                             Classes="mode-toggle"
                             Classes.mode-active="{Binding IsShuffleActive}"
-                            ToolTip.Tip="Shuffle (click to cycle)">
+                            AutomationProperties.Name="{Binding ShuffleModeText}"
+                            ToolTip.Tip="{Binding ShuffleModeText}">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
                         <PathIcon Data="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"
                                    Width="14" Height="14" />
+                            <TextBlock Text="{Binding ShuffleBadge}" FontSize="{StaticResource FontSizeCaption}" VerticalAlignment="Center"
+                                       IsVisible="{Binding IsShuffleActive}" />
+                        </StackPanel>
                     </Button>
                     <!-- Repeat -->
                     <Button Command="{Binding CycleRepeatModeCommand}"
-                            Padding="5,3" MinWidth="0" MinHeight="0"
+                            Padding="6,5" MinWidth="30" MinHeight="28"
                             Classes="mode-toggle"
                             Classes.mode-active="{Binding IsRepeatActive}"
-                            ToolTip.Tip="Repeat (click to cycle)">
+                            AutomationProperties.Name="{Binding RepeatModeText}"
+                            ToolTip.Tip="{Binding RepeatModeText}">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
                         <PathIcon Data="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"
                                    Width="14" Height="14" />
+                            <TextBlock Text="{Binding RepeatBadge}" FontSize="{StaticResource FontSizeCaption}" VerticalAlignment="Center"
+                                       IsVisible="{Binding IsRepeatActive}" />
+                        </StackPanel>
                     </Button>
                     <!-- Save as playlist -->
                     <Button Command="{Binding SaveAsPlaylistCommand}"
-                            Padding="5,3" MinWidth="0" MinHeight="0"
-                            ToolTip.Tip="Save queue as playlist">
+                            Padding="6,5" MinWidth="30" MinHeight="28"
+                            AutomationProperties.Name="Save queue as playlist" ToolTip.Tip="Save queue as playlist">
                         <PathIcon Data="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"
                                    Width="14" Height="14" />
                     </Button>
                     <!-- Sort -->
-                    <Button Padding="5,3" MinWidth="0" MinHeight="0"
-                            ToolTip.Tip="Sort queue">
+                    <Button Padding="6,5" MinWidth="30" MinHeight="28"
+                            AutomationProperties.Name="Sort queue" ToolTip.Tip="Sort queue">
                         <PathIcon Data="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"
                                    Width="14" Height="14" />
                         <Button.Flyout>
@@ -64,15 +74,15 @@
                     </Button>
                     <!-- Next unwatched -->
                     <Button Command="{Binding JumpToNextUnwatchedCommand}"
-                            Padding="5,3" MinWidth="0" MinHeight="0"
-                            ToolTip.Tip="Jump to next unwatched">
+                            Padding="6,5" MinWidth="30" MinHeight="28"
+                            AutomationProperties.Name="Jump to next unwatched" ToolTip.Tip="Jump to next unwatched">
                         <PathIcon Data="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"
                                    Width="14" Height="14" />
                     </Button>
                     <!-- Clear -->
                     <Button Command="{Binding ClearQueueCommand}"
-                            Padding="5,3" MinWidth="0" MinHeight="0"
-                            ToolTip.Tip="Clear queue">
+                            Padding="6,5" MinWidth="30" MinHeight="28"
+                            AutomationProperties.Name="Clear queue" ToolTip.Tip="Clear queue">
                         <PathIcon Data="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
                                    Width="14" Height="14" />
                     </Button>
@@ -85,6 +95,9 @@
 
             <!-- Queue items -->
             <Panel Grid.Row="2">
+                <TextBlock Text="The queue is empty. Play a video or a playlist, or add videos from the library."
+                           TextWrapping="Wrap" TextAlignment="Center" Opacity="0.6" Margin="16,24" IsHitTestVisible="False"
+                           IsVisible="{Binding !Items.Count}" />
                 <ListBox x:Name="QueueList"
                          ItemsSource="{Binding Items}"
                          SelectedItem="{Binding SelectedItem}"
