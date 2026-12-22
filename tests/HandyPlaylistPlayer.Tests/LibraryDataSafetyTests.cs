@@ -427,14 +427,9 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     private LibraryWatcher Watcher(IDispatcher dispatcher) =>
         new(_roots, dispatcher, NullLogger<LibraryWatcher>.Instance, debounceDelay: TimeSpan.FromMilliseconds(25), retryDelay: TimeSpan.FromMilliseconds(25));
 
-    /// <summary>A drive that is not mounted leaves its folder behind, empty or with a file of the system.</summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData(".DS_Store")]
-    [InlineData("desktop.ini")]
-    [InlineData("Thumbs.db")]
-    [InlineData("folder")]
-    public async Task Scan_OfAnEmptyFolder_KeepsTheVideosOfTheDriveThatIsGone(string? systemFile)
+    /// <summary>A drive that is not mounted leaves its empty folder behind.</summary>
+    [Fact]
+    public async Task Scan_OfAnEmptyFolder_KeepsTheVideosOfTheDriveThatIsGone()
     {
         var path = FilePath("lib", "a.mp4");
         var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
@@ -442,8 +437,6 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         var id = (await _media.GetByPathAsync(path))!.Id;
         await _media.SaveLastPositionAsync(id, 1234);
         File.Delete(path);
-        if (systemFile is "folder") Directory.CreateDirectory(Path.Combine(_dir, "lib", "videos")); // the drive is one lower
-        else if (systemFile != null) FilePath("lib", "videos", systemFile);
 
         await Scan(rootId);
         Assert.Equal(1234, (await _media.GetByIdAsync(id))!.LastPositionMs);
@@ -452,14 +445,6 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         FilePath("lib", "b.mp4"); // the folder is there: now a.mp4 is really gone
         await Scan(rootId);
         Assert.Null(await _media.GetByIdAsync(id));
-    }
-
-    /// <summary>Otherwise "Delete from Disk" says that the drive is not connected.</summary>
-    [Fact]
-    public void AFolderWithOnlyAFolder_HoldsFiles()
-    {
-        FilePath("lib", ".hack", "a.mp4");
-        Assert.True(LibraryIndexer.HoldsFiles(Path.Combine(_dir, "lib")));
     }
 
     /// <summary>Windows drops the messages of a large copy: without a new scan those files stayed away.</summary>

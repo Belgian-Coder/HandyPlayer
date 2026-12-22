@@ -15,8 +15,8 @@ no new dependencies.
 - After a command that got lost, a calibration or an emergency stop, the first move is slow.
 - A jump past the end of the script also moves the device to where the script ends.
 - Edging no longer goes back up to the script at the start of a long stroke.
-- A pause waits for the last move to arrive before it sends the device down. On a slow network the
-  device could stay up.
+- A pause waits up to a second for the last move to arrive before it sends the device down. On a slow
+  network the device could stay up.
 - When a video ends just as you stop it, the next one no longer starts.
 
 ## The app
@@ -28,9 +28,6 @@ no new dependencies.
 - The explanations in Settings are larger, easier to read and in plain words.
 - Checked boxes, switched-on buttons and the open tab have the accent colour too.
 - Screen readers can name every button, slider and field.
-- A drive that is not connected can leave a folder with only a file of the system, such as
-  ".DS_Store". A scan no longer takes that for an emptied folder: the videos keep all their data.
-  When you really emptied that folder, remove it from the library in Settings.
 - Moving through a pattern no longer changes the saved place of the video.
 - A pattern that you start while a video is still opening no longer jumps to the place of the video.
 - A video that cannot be opened no longer shows the script and the tracks of the one before.

@@ -1021,7 +1021,6 @@ public class HandyApiClient : IDeviceBackend
         try
         {
             var count = Interlocked.Increment(ref _hdspSendCount);
-            _lastMove = new LastMove(count, position, durationMs);
             var started = Environment.TickCount64;
             for (var attempt = 1; !await SendHdspPositionAsync(position, durationMs, count, first: attempt == 1, motion.Token); attempt++)
             {
@@ -1036,9 +1035,6 @@ public class HandyApiClient : IDeviceBackend
             _logger.LogWarning(ex, "HDSP send ended: pos={Position} dur={Duration}", position, durationMs);
         }
     }
-
-    private sealed record LastMove(int Count, int Position, int DurationMs);
-    private volatile LastMove? _lastMove;
 
     private const int HdspAttempts = 3;
     private const int HdspRetryLimitMs = 7000; // later the video is somewhere else
@@ -1092,9 +1088,6 @@ public class HandyApiClient : IDeviceBackend
             var error = HandyApiException.FromResponse(response, body);
 
             if (isLate || error != null) CountLostMove();
-            // It can have reached the device after the move to 0 of a pause: nothing else would bring the device down again.
-            if (isLate && error == null && _lastMove is { Position: 0 } last && last.Count > count && !ct.IsCancellationRequested)
-                FireAndForgetSend(0, last.DurationMs, CancellationToken.None);
             if (error == null)
             {
                 _consecutiveFailures = 0;

@@ -113,7 +113,7 @@ public class DeleteMediaFilesHandler(
     {
         try
         {
-            if (offline.Contains(item.LibraryRootId) && !File.Exists(item.FullPath))
+            if (offline.Contains(item.LibraryRootId))
             {
                 logger.LogWarning("Not deleted, its library folder cannot be reached: {Path}", item.FullPath);
                 return false;

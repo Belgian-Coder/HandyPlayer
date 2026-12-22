@@ -767,26 +767,6 @@ public class DeviceSafetyTests
         await WaitFor(() => client.LostMoves == 2, "its answer");
     }
 
-    /// <summary>A move that was on its way at a pause arrives after the move to 0: the device would stay up.</summary>
-    [Theory]
-    [InlineData(false, 3)]
-    [InlineData(true, 2)] // not after an emergency stop
-    public async Task Hdsp_ALateMove_AfterTheMoveToTheBottom_IsFollowedByItAgain(bool isEmergency, int expected)
-    {
-        var late = new TaskCompletionSource<string>();
-        var count = 0;
-        var api = new FakeApi(c => c == "xpt" && Interlocked.Increment(ref count) == 1 ? late.Task : Task.FromResult(Ok));
-        var client = Create(api, HandyProtocol.HDSP);
-        Assert.True(await client.ConnectAsync(Ct));
-        await client.SendPositionAsync(100, 150, Ct);
-        await client.SendPositionAsync(0, 500, Ct);
-        await WaitFor(() => client.LostMoves == 1, "the late move");
-        if (isEmergency) await client.EmergencyStopAsync();
-        late.SetResult(Ok);
-        await Task.Delay(300, Ct);
-        Assert.Equal(expected, api.Count("xpt"));
-    }
-
     [Fact]
     public async Task AnotherConnectionKey_IsAnotherDevice()
     {
