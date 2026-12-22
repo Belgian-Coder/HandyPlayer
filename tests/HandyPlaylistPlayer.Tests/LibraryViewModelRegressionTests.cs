@@ -786,7 +786,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         _avalonia.RunOnUiThread(() =>
         {
             var queue = new QueueService();
-            queue.Enqueue(Enumerable.Range(1, 3).Select(i => new QueueItem { Video = new MediaItem { Id = i, Filename = $"v{i}" } }));
+            queue.Enqueue(Enumerable.Range(1, 3).Select(i => new QueueItem { Video = new MediaItem { Id = i, Filename = $"v{i}", FullPath = $"/v/{i}.mp4" } }));
             var dispatcher = Substitute.For<IDispatcher>();
             dispatcher.SendAsync(Arg.Any<DeleteMediaFilesCommand>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<IReadOnlySet<int>>(new HashSet<int> { 2 }));
