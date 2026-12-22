@@ -69,7 +69,7 @@ public class StreamingMotionTests
 
     /// <summary>The device stayed behind, or stood still at the end of the stroke, until the next keyframe.</summary>
     [Theory]
-    [InlineData(100, 2500)] // a jump forward
+    [InlineData(100, 4000)] // a jump forward
     [InlineData(1000, 1000)] // the video waited for data
     public void AfterAJumpOrAWait_InsideOneStroke_TheDeviceIsBackSoon(long from, long to)
     {
