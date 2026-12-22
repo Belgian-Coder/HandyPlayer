@@ -1239,7 +1239,7 @@ public partial class LibraryItemViewModel : ObservableObject
         get
         {
             if (!IsPaired) return "No script";
-            return IsManualPairing || PairingConfidence >= 0.9 ? "Script" : "Script?"; // the names only look like each other
+            return IsManualPairing || PairingConfidence >= 0.9 ? "Script" : "Check script"; // the names only look like each other
         }
     }
 

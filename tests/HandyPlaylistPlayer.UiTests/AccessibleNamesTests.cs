@@ -81,7 +81,7 @@ public sealed class AccessibleNamesTests(UiFixture ui)
     [InlineData(true, true, 0.7, "Script")]
     [InlineData(true, false, 1, "Script")]
     [InlineData(true, false, 0.9, "Script")]
-    [InlineData(true, false, 0.7, "Script?")]
+    [InlineData(true, false, 0.7, "Check script")]
     public void ACard_SaysWhetherItHasAScript(bool isPaired, bool isManual, double confidence, string expected)
     {
         var item = new LibraryItemViewModel(new MediaItem { Filename = "a", FullPath = "/a.mp4", Extension = ".mp4" }) { IsPaired = isPaired, IsManualPairing = isManual, PairingConfidence = confidence };
