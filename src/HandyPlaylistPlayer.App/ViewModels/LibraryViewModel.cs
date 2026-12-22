@@ -150,8 +150,11 @@ public partial class LibraryViewModel : ObservableObject
     private HashSet<int> _checkedIds = [];
     private DateTime _checkedAt;
 
+    private int _loadsStarted, _loadShown;
+
     private async Task LoadAsync(bool checkFiles = false)
     {
+        var load = Interlocked.Increment(ref _loadsStarted);
         try
         {
             // Run all DB queries on thread pool to keep UI responsive
@@ -162,6 +165,9 @@ public partial class LibraryViewModel : ObservableObject
 
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
+                // Opening the page and a scan can both load: a slower, older list must not replace a newer one.
+                if (load < _loadShown) return;
+                _loadShown = load;
                 var selectedId = SelectedItem?.MediaItem.Id;
                 var pictures = new Dictionary<int, Avalonia.Media.Imaging.Bitmap>();
                 foreach (var old in _allItems)

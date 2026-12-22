@@ -8,24 +8,74 @@ using Xunit;
 
 namespace HandyPlaylistPlayer.UiTests;
 
-/// <summary>The library page with thousands of videos. Times go to ui-artifacts/large-library.txt.</summary>
-[Collection(UiCollection.Name)]
-public sealed class LargeLibraryTests(UiFixture ui)
+/// <summary>Thousands of videos in the library, for the tests of one class.</summary>
+public sealed class LargeLibrary(UiFixture ui) : IAsyncLifetime
 {
-    private const int Count = 5000;
+    public const int Count = 5000;
+    private int _rootId;
 
-    [Fact]
-    public Task Library_WithThousandsOfVideos_OnlyBuildsTheCardsInView() => ui.RunAsync(async d =>
+    public async ValueTask InitializeAsync() => await ui.RunAsync(async d =>
     {
-        var repo = d.Service<IMediaFileRepository>();
-        var roots = d.Service<ILibraryRootRepository>();
-        var rootId = await roots.AddAsync(Path.Combine(ui.DataDir, "large"), "Large");
-        await Task.Run(() => repo.UpsertBatchAsync(Enumerable.Range(0, Count).Select(i => new MediaItem
+        var folder = Path.Combine(ui.DataDir, "large");
+        _rootId = await d.Service<ILibraryRootRepository>().AddAsync(folder, "Large");
+        await Task.Run(() => d.Service<IMediaFileRepository>().UpsertBatchAsync(Enumerable.Range(0, Count).Select(i => new MediaItem
         {
-            LibraryRootId = rootId,
-            FullPath = Path.Combine(ui.DataDir, "large", $"folder {i % 40}", $"video {i:D5}.mp4"),
+            LibraryRootId = _rootId,
+            FullPath = Path.Combine(folder, $"folder {i % 40}", $"video {i:D5}.mp4"),
             Filename = $"video {i:D5}.mp4", Extension = ".mp4", DurationMs = 60_000 + i,
         }).ToList()));
+    });
+
+    public async ValueTask DisposeAsync() => await ui.RunAsync(async d =>
+    {
+        await d.Service<IMediaFileRepository>().DeleteByRootAsync(_rootId, []);
+        await d.Service<ILibraryRootRepository>().RemoveAsync(_rootId);
+        await d.Service<LibraryViewModel>().RefreshAsync();
+    });
+}
+
+/// <summary>The library page with thousands of videos. Times go to ui-artifacts/large-library.txt.</summary>
+[Collection(UiCollection.Name)]
+public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary>
+{
+    private const int Count = LargeLibrary.Count;
+
+    /// <summary>Opens the grid of the library page, and leaves the page as it was.</summary>
+    private Task InGridAsync(Func<UiDriver, LibraryViewModel, ListBox, Task> scenario, string name) => ui.RunAsync(async d =>
+    {
+        try
+        {
+            await d.ClickAsync("Nav.Library");
+            var library = (LibraryViewModel)d.Main.OverlayPage!;
+            await library.RefreshAsync();
+            Assert.True(library.Items.Count >= Count);
+            library.IsGridView = true;
+            await scenario(d, library, d.FindByName<ListBox>("LibraryGrid"));
+        }
+        finally
+        {
+            var library = d.Service<LibraryViewModel>();
+            library.IsGridView = false;
+            library.SearchText = "";
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    }, name);
+
+    private static int CardsIn(ListBox grid) => grid.GetVisualDescendants().OfType<ListBoxItem>().Count();
+
+    [Fact]
+    public Task Grid_OnlyBuildsTheCardsInView() => InGridAsync(async (d, library, grid) =>
+    {
+        d.Screenshot("grid");
+        Assert.InRange(CardsIn(grid), 10, 200);
+
+        // Scrolling uses the same cards again, for the right videos.
+        grid.ScrollIntoView(Count / 2);
+        UiDriver.Pump();
+        var middle = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(Count / 2));
+        Assert.Same(library.Items[Count / 2], middle.DataContext);
+        Assert.InRange(CardsIn(grid), 10, 200);
+
         var log = new List<string>();
         void Measure(string what, Action action)
         {
@@ -34,80 +84,73 @@ public sealed class LargeLibraryTests(UiFixture ui)
             UiDriver.Pump();
             log.Add($"{what}: {watch.ElapsedMilliseconds} ms");
         }
-        try
+        Measure("type 1 letter", () => library.SearchText = "v");
+        Measure("type 2 letters", () => library.SearchText = "vi");
+        Measure("clear search", () => library.SearchText = "");
+        Measure("sort", () => library.SortByCommand.Execute("Duration"));
+        Measure("close grid", () => library.IsGridView = false);
+        Measure("open grid", () => library.IsGridView = true);
+        await File.WriteAllLinesAsync(Path.Combine(ui.ArtifactsDir, "large-library.txt"), log);
+    }, nameof(Grid_OnlyBuildsTheCardsInView));
+
+    [Fact]
+    public Task Keyboard_GoesOnAtTheSameVideo_AfterARefresh() => InGridAsync(async (_, library, grid) =>
+    {
+        grid.ScrollIntoView(Count / 2);
+        UiDriver.Pump();
+        grid.SelectedIndex = Count / 2;
+        Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(Count / 2)).Focus();
+        var selected = library.SelectedItem!.MediaItem.Id;
+
+        await library.RefreshAsync();
+        UiDriver.Pump();
+
+        var focused = Assert.IsType<ListBoxItem>(TopLevel.GetTopLevel(grid)!.FocusManager!.GetFocusedElement());
+        Assert.Equal(selected, ((LibraryItemViewModel)focused.DataContext!).MediaItem.Id);
+    }, nameof(Keyboard_GoesOnAtTheSameVideo_AfterARefresh));
+
+    [Fact]
+    public Task HiddenGrid_BuildsNoCards_AndOpensAtTheSelectedVideo() => InGridAsync((_, library, grid) =>
+    {
+        library.IsGridView = false;
+        UiDriver.Pump();
+        var hidden = library.ShownCards;
+        for (var i = 0; i < 5; i++)
         {
-            await d.ClickAsync("Nav.Library");
-            var library = (LibraryViewModel)d.Main.OverlayPage!;
-            await library.RefreshAsync();
-            Assert.True(library.Items.Count >= Count);
-            Measure("type 1 letter", () => library.SearchText = "v");
-            Measure("type 2 letters", () => library.SearchText = "vi");
-            Measure("clear search", () => library.SearchText = "");
-            Measure("sort", () => library.SortByCommand.Execute("Duration"));
-            Measure("open grid", () => library.IsGridView = true);
-            var grid = d.FindByName<ListBox>("LibraryGrid");
-            d.Screenshot("grid");
-            var cards = grid.GetVisualDescendants().OfType<ListBoxItem>().Count();
-            log.Add($"cards built: {cards}");
-            Assert.InRange(cards, 10, 200);
-
-            // Scrolling uses the same cards again, for the right videos.
-            grid.ScrollIntoView(Count / 2);
+            library.SelectedItem = library.Items[Count - 1 - i * 300];
             UiDriver.Pump();
-            var middle = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(Count / 2));
-            Assert.Same(library.Items[Count / 2], middle.DataContext);
-            Assert.InRange(grid.GetVisualDescendants().OfType<ListBoxItem>().Count(), 10, 200);
-
-            // The keyboard goes on at the same video after the list was built again.
-            grid.SelectedIndex = Count / 2;
-            middle.Focus();
-            var selected = library.SelectedItem!.MediaItem.Id;
-            await library.RefreshAsync();
-            UiDriver.Pump();
-            var focused = Assert.IsType<ListBoxItem>(TopLevel.GetTopLevel(grid)!.FocusManager!.GetFocusedElement());
-            Assert.Equal(selected, ((LibraryItemViewModel)focused.DataContext!).MediaItem.Id);
-
-            // Browsing the list builds no cards in the hidden grid, and the grid opens at the selected video.
-            library.IsGridView = false;
-            UiDriver.Pump();
-            var hidden = library.ShownCards;
-            for (var i = 0; i < 5; i++)
-            {
-                library.SelectedItem = library.Items[Count - 1 - i * 300];
-                UiDriver.Pump();
-            }
-            Assert.Equal(hidden, library.ShownCards);
-            library.IsGridView = true;
-            UiDriver.Pump();
-            Assert.NotNull(grid.ContainerFromItem(library.SelectedItem!));
-
-            // The selection bar only counts videos that are shown.
-            library.Items[0].IsSelected = library.Items[1].IsSelected = true;
-            library.OnItemSelectionChanged();
-            Assert.Equal(2, library.SelectedCount);
-            library.SearchText = library.Items[0].DisplayName;
-            Assert.Equal(1, library.SelectedCount);
-            library.SearchText = "";
-            Assert.Equal(2, library.SelectedCount);
-            await library.RefreshAsync();
-            Assert.False(library.HasSelection);
-
-            // Leaving the page frees the pictures, and coming back shows cards again.
-            await d.ClickAsync("Nav.Settings");
-            UiDriver.Pump();
-            Assert.Equal(0, library.ShownCards);
-            await d.ClickAsync("Nav.Library");
-            UiDriver.Pump();
-            Assert.InRange(library.ShownCards, 10, 200);
         }
-        finally
-        {
-            await File.WriteAllLinesAsync(Path.Combine(ui.ArtifactsDir, "large-library.txt"), log);
-            d.Service<LibraryViewModel>().IsGridView = false;
-            await repo.DeleteByRootAsync(rootId, []);
-            await roots.RemoveAsync(rootId);
-            await d.Service<LibraryViewModel>().RefreshAsync();
-            await d.ClickAsync("Nav.NowPlaying");
-        }
-    });
+        Assert.Equal(hidden, library.ShownCards);
+        library.IsGridView = true;
+        UiDriver.Pump();
+        Assert.NotNull(grid.ContainerFromItem(library.SelectedItem!));
+        return Task.CompletedTask;
+    }, nameof(HiddenGrid_BuildsNoCards_AndOpensAtTheSelectedVideo));
+
+    [Fact]
+    public Task SelectionBar_OnlyCountsVideosThatAreShown() => InGridAsync(async (_, library, _) =>
+    {
+        library.Items[0].IsSelected = library.Items[1].IsSelected = true;
+        library.OnItemSelectionChanged();
+        Assert.Equal(2, library.SelectedCount);
+        library.SearchText = library.Items[0].DisplayName;
+        Assert.Equal(1, library.SelectedCount);
+        library.SearchText = "";
+        Assert.Equal(2, library.SelectedCount);
+        await library.RefreshAsync();
+        Assert.False(library.HasSelection);
+    }, nameof(SelectionBar_OnlyCountsVideosThatAreShown));
+
+    [Fact]
+    public Task LeavingThePage_FreesThePictures_AndComingBackShowsThem() => InGridAsync(async (d, library, _) =>
+    {
+        UiDriver.Pump();
+        Assert.InRange(library.ShownCards, 10, 200);
+        await d.ClickAsync("Nav.Settings");
+        UiDriver.Pump();
+        Assert.Equal(0, library.ShownCards);
+        await d.ClickAsync("Nav.Library");
+        UiDriver.Pump();
+        Assert.InRange(library.ShownCards, 10, 200);
+    }, nameof(LeavingThePage_FreesThePictures_AndComingBackShowsThem));
 }
