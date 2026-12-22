@@ -60,10 +60,11 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _deviceInfoText = "Not connected";
     [ObservableProperty] private string _deviceStatusText = "";
     [ObservableProperty] private string _deviceSlideText = "";
-    [ObservableProperty] private bool _isDeviceConnected;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CalibrationOffsetText))] private bool _isDeviceConnected;
 
     // Default sync offset (ms) for HDSP latency compensation
-    [ObservableProperty] private int _defaultOffsetMs; // 0 = automatic, from the network delay
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CalibrationOffsetText)), NotifyPropertyChangedFor(nameof(HasOwnOffset))]
+    private int _defaultOffsetMs; // 0 = automatic, from the network delay
 
     // Arrow key seek step in seconds
     [ObservableProperty] private int _seekStepSeconds = 15;
@@ -1212,8 +1213,14 @@ public partial class SettingsViewModel : ObservableObject
         DefaultOffsetMs = offset != 0 ? offset : Math.Sign(delta); // 0 would mean automatic again
     }
 
+    public string CalibrationOffsetText => DefaultOffsetMs != 0 ? $"{DefaultOffsetMs} ms" : $"{CalibrationOffsetMs} ms (automatic)";
+    public bool HasOwnOffset => DefaultOffsetMs != 0;
+
+    [RelayCommand]
+    private void UseAutomaticOffset() => DefaultOffsetMs = 0;
+
     /// <summary>What a video would use: the default offset, or half the round trip while it is automatic.</summary>
-    private int CalibrationOffsetMs => DefaultOffsetMs != 0 ? DefaultOffsetMs : (int)(_handyClient.AvgRoundTripMs / 2);
+    internal int CalibrationOffsetMs => DefaultOffsetMs != 0 ? DefaultOffsetMs : (int)(_handyClient.AvgRoundTripMs / 2);
 
     internal void OnCalibrationTick(object? sender, EventArgs e)
     {

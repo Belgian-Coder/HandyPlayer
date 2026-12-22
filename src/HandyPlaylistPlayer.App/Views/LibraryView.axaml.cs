@@ -20,6 +20,8 @@ public partial class LibraryView : UserControl
         InitializeComponent();
         LibraryList.DoubleTapped += OnListDoubleTapped;
         LibraryGrid.DoubleTapped += OnListDoubleTapped;
+        LibraryList.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
+        LibraryGrid.AddHandler(KeyDownEvent, OnListKeyDown, RoutingStrategies.Tunnel);
         DataContextChanged += OnDataContextChanged;
         ShowSelectionWhenShown(LibraryList);
         ShowSelectionWhenShown(LibraryGrid);
@@ -202,6 +204,22 @@ public partial class LibraryView : UserControl
             Header = "New Playlist...",
             Command = vm.CreatePlaylistAndAddCommand
         });
+    }
+
+    /// <summary>Enter plays the video, like a double-click. Space checks it, like a click on its box.</summary>
+    private void OnListKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || DataContext is not LibraryViewModel vm
+            || e.Source is not ListBoxItem { DataContext: LibraryItemViewModel item }) return;
+        if (e.Key == Key.Enter && vm.PlayItemCommand.CanExecute(item))
+            vm.PlayItemCommand.Execute(item);
+        else if (e.Key == Key.Space)
+        {
+            item.IsSelected = !item.IsSelected;
+            vm.OnItemSelectionChanged();
+        }
+        else return;
+        e.Handled = true;
     }
 
     private void OnListDoubleTapped(object? sender, TappedEventArgs e)

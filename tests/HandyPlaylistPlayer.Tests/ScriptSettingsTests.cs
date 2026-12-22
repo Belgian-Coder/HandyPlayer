@@ -31,6 +31,27 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         });
     }
 
+    /// <summary>With the lowest position above the highest one the movement turned around, although Invert was off.</summary>
+    [Fact]
+    public void RangeSliders_PushEachOther()
+    {
+        avalonia.RunOnUiThread(() =>
+        {
+            var coordinator = Substitute.For<IPlaybackCoordinator>();
+            var vm = new OverrideControlsViewModel(coordinator, ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>()),
+                NullLogger<OverrideControlsViewModel>.Instance) { RangeMax = 60 };
+
+            vm.RangeMin = 80;
+            Assert.Equal((80, 80), (coordinator.TransformSettings.RangeMin, coordinator.TransformSettings.RangeMax));
+            vm.RangeMax = 30;
+            Assert.Equal((30, 30), (coordinator.TransformSettings.RangeMin, coordinator.TransformSettings.RangeMax));
+
+            Assert.False(vm.IsEdgingOn);
+            vm.EdgeThreshold = 100;
+            Assert.True(vm.IsEdgingOn);
+        });
+    }
+
     /// <summary>An import and a new preset load the list again. The next video then lost the offset of the preset.</summary>
     [Fact]
     public async Task ChosenPreset_StaysChosen_WhenTheListIsLoadedAgain()

@@ -23,6 +23,12 @@ public partial class PlaylistListView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        RenameBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsVisibleProperty || !RenameBox.IsVisible) return;
+            RenameBox.Focus();
+            RenameBox.SelectAll();
+        };
 
         // Drag-drop setup for playlist items reorder
         PlaylistItemsList.AddHandler(PointerPressedEvent, OnItemPointerPressed, RoutingStrategies.Tunnel);

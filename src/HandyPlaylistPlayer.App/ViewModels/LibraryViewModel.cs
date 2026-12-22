@@ -155,6 +155,9 @@ public partial class LibraryViewModel : ObservableObject
     private HashSet<int> _checkedIds = [];
     private DateTime _checkedAt;
 
+    [ObservableProperty] private string _title = "Library";
+    private void UpdateTitle() => Title = $"Library - {Items.Count} items";
+
     private int _loadsStarted, _loadShown;
     private readonly Dictionary<int, int> _removed = []; // the last load that can still have read this video
 
@@ -257,40 +260,36 @@ public partial class LibraryViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ScanAll()
+    private Task ScanAll() => ScanAsync((progress, ct) => _dispatcher.SendAsync(new ScanLibraryCommand(progress), ct), _ => true);
+
+    private Task ScanRoot(int rootId) =>
+        ScanAsync((progress, ct) => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId, progress), ct), root => root.Id == rootId);
+
+    private async Task ScanAsync(Func<IProgress<ScanProgress>, CancellationToken, Task> scan, Func<LibraryRoot, bool> scanned)
     {
         if (IsScanning) return;
         IsScanning = true;
         ScanStatus = "Scanning...";
-
         try
         {
-            IReadOnlyList<string>? lastErrorFiles = null;
+            var skipped = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(); // each folder reports its own files
             var progress = new Progress<ScanProgress>(p =>
             {
-                lastErrorFiles = p.ErrorFiles;
+                foreach (var file in p.ErrorFiles ?? []) skipped[file] = true;
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!IsScanning) return;
                     ScanStatus = p.Errors > 0
                         ? $"Scanned {p.ProcessedFiles}/{p.TotalFiles} ({p.Errors} errors)"
-                        : $"Scanned {p.ProcessedFiles}/{p.TotalFiles}");
+                        : $"Scanned {p.ProcessedFiles}/{p.TotalFiles}";
+                });
             });
 
             // Run scan on thread pool to keep UI responsive
-            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(progress), _closing.Token));
+            await Task.Run(() => scan(progress, _closing.Token));
             await LoadAsync(checkFiles: true);
             if (OnScanCompleted != null) await OnScanCompleted();
-
-            if (lastErrorFiles is { Count: > 0 })
-            {
-                var fileList = string.Join(", ", lastErrorFiles.Take(5));
-                if (lastErrorFiles.Count > 5)
-                    fileList += $" (+{lastErrorFiles.Count - 5} more)";
-                ScanStatus = $"Done — {lastErrorFiles.Count} files skipped (locked/inaccessible): {fileList}";
-            }
-            else
-            {
-                ScanStatus = ScanResult(Roots);
-            }
+            ScanStatus = ScanResult(Roots.Where(scanned), [.. skipped.Keys.Order()]);
         }
         catch (Exception ex)
         {
@@ -304,7 +303,7 @@ public partial class LibraryViewModel : ObservableObject
     }
 
     /// <summary>A folder that is away is skipped without an error, so say it here.</summary>
-    internal static string ScanResult(IEnumerable<LibraryRoot> roots)
+    internal static string ScanResult(IEnumerable<LibraryRoot> roots, IReadOnlyList<string>? skippedFiles = null)
     {
         var missed = roots.Where(r => r.Status is "offline" or "error" or "partial" or "empty")
             .Select(r => r.Status switch
@@ -313,52 +312,10 @@ public partial class LibraryViewModel : ObservableObject
                 "empty" => $"{r.Path} (empty; its videos stay in the library)",
                 _ => r.Path,
             }).ToList();
-        return missed.Count == 0 ? "Scan complete" : $"Scan complete, but not all folders could be read: {string.Join(", ", missed)}";
-    }
-
-    private async Task ScanRoot(int rootId)
-    {
-        if (IsScanning) return;
-        IsScanning = true;
-        ScanStatus = "Scanning...";
-
-        try
-        {
-            IReadOnlyList<string>? lastErrorFiles = null;
-            var progress = new Progress<ScanProgress>(p =>
-            {
-                lastErrorFiles = p.ErrorFiles;
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                    ScanStatus = p.Errors > 0
-                        ? $"Scanned {p.ProcessedFiles}/{p.TotalFiles} ({p.Errors} errors)"
-                        : $"Scanned {p.ProcessedFiles}/{p.TotalFiles}");
-            });
-
-            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId, progress), _closing.Token));
-            await LoadAsync(checkFiles: true);
-            if (OnScanCompleted != null) await OnScanCompleted();
-
-            if (lastErrorFiles is { Count: > 0 })
-            {
-                var fileList = string.Join(", ", lastErrorFiles.Take(5));
-                if (lastErrorFiles.Count > 5)
-                    fileList += $" (+{lastErrorFiles.Count - 5} more)";
-                ScanStatus = $"Done — {lastErrorFiles.Count} files skipped (locked/inaccessible): {fileList}";
-            }
-            else
-            {
-                ScanStatus = ScanResult(Roots.Where(root => root.Id == rootId));
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Scan of root {RootId} failed", rootId);
-            ScanStatus = "Scan failed";
-        }
-        finally
-        {
-            IsScanning = false;
-        }
+        var result = missed.Count == 0 ? "Scan complete" : $"Scan complete, but not all folders could be read: {string.Join(", ", missed)}";
+        if (skippedFiles is not { Count: > 0 }) return result;
+        var more = skippedFiles.Count > 5 ? $" (+{skippedFiles.Count - 5} more)" : "";
+        return $"{result}. {skippedFiles.Count} files skipped (in use or not readable): {string.Join(", ", skippedFiles.Take(5))}{more}";
     }
 
     /// <summary>
@@ -395,20 +352,29 @@ public partial class LibraryViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to add library root");
+            StatusText = $"Could not add the folder: {ex.Message}";
         }
     }
 
     [RelayCommand]
     private async Task RemoveRoot(LibraryRoot root)
     {
-        var message = $"Remove library root '{root.Path}'?\n\n" +
-                      "All scanned media, pairings, playlist entries and playback history under this root are removed from the library, except files that another library folder also holds.\n\n" +
+        var message = $"Remove library folder '{root.Path}'?\n\n" +
+                      "All scanned media, pairings, playlist entries and playback history under this folder are removed from the library, except files that another library folder also holds.\n\n" +
                       "Files on disk are not deleted.";
         if (ConfirmAction != null && !await ConfirmAction(message))
             return;
 
-        await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
-        await LoadAsync();
+        try
+        {
+            await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
+            await LoadAsync(checkFiles: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to remove library root");
+            StatusText = $"Could not remove the folder: {ex.Message}";
+        }
     }
 
     [RelayCommand]
@@ -463,7 +429,7 @@ public partial class LibraryViewModel : ObservableObject
             if (gone.Contains(item.MediaItem.Id))
             {
                 RemoveFromList([item.MediaItem.Id]);
-                StatusText = $"Library - {Items.Count} items";
+                StatusText = "";
                 _thumbnailService.DeleteThumbnail(item.MediaItem.Id);
             }
             else
@@ -653,6 +619,7 @@ public partial class LibraryViewModel : ObservableObject
         using var closed = _duplicateScan = new CancellationTokenSource();
         IsDuplicateScan = true;
         DuplicateStatus = "Scanning for duplicates...";
+        ShowMissingFiles = false;
         ShowDuplicates = true;
 
         try
@@ -707,6 +674,7 @@ public partial class LibraryViewModel : ObservableObject
     [RelayCommand]
     private async Task ShowMissingFilesPanel()
     {
+        CloseDuplicates(); // one list at a time: they cover each other
         var missing = await Task.Run(() => _dispatcher.QueryAsync(new GetMissingFilesQuery()));
         MissingFiles.Clear();
         foreach (var item in missing)
@@ -715,19 +683,30 @@ public partial class LibraryViewModel : ObservableObject
         ShowMissingFiles = MissingFiles.Count > 0;
     }
 
+    internal void RemoveMissingFile(MissingFileViewModel file)
+    {
+        MissingFiles.Remove(file);
+        MissingCount = MissingFiles.Count;
+        if (MissingCount == 0) ShowMissingFiles = false;
+    }
+
     [RelayCommand]
     private void CloseMissingFiles() { ShowMissingFiles = false; }
 
     [RelayCommand]
     private async Task SetScriptOffset(LibraryItemViewModel? item)
     {
-        if (item == null || !item.IsPaired) return;
-        var pairing = await _pairingRepo.GetForVideoAsync(item.MediaItem.Id);
-        if (pairing == null) return;
+        if (item == null) return;
+        var pairing = item.IsPaired ? await _pairingRepo.GetForVideoAsync(item.MediaItem.Id) : null;
+        if (pairing == null)
+        {
+            StatusText = $"'{item.DisplayName}' has no script. Pair it with a script first.";
+            return;
+        }
         var current = pairing.OffsetMs.ToString(CultureInfo.InvariantCulture);
         var input = PromptAction != null
             ? await PromptAction.Invoke(
-                $"Offset in ms for this video's script (current: {current}):",
+                $"Offset in ms for this video's script, from -500 to 500 (current: {current}).\nDevice late? Use +. Device early? Use -.",
                 current)
             : null;
         if (input == null) return;
@@ -978,7 +957,8 @@ public partial class LibraryViewModel : ObservableObject
         };
 
         Items.ReplaceAll(sorted.ToList());
-        StatusText = $"Library - {Items.Count} items";
+        UpdateTitle();
+        StatusText = "";
         UpdateEmpty();
         UpdateSelectionState(); // the buttons for the selection only act on videos that are shown
     }
@@ -1155,6 +1135,7 @@ public partial class LibraryViewModel : ObservableObject
             item.Thumbnail = null;
             thumb?.Dispose();
         }
+        UpdateTitle();
         UpdateEmpty();
         UpdateSelectionState();
     }
@@ -1320,7 +1301,7 @@ public partial class MissingFileViewModel : ObservableObject
     public MediaItem MediaItem { get; }
     private readonly LibraryViewModel _parent;
 
-    public string DisplayName => MediaItem.Filename;
+    public string DisplayName => Path.GetFileName(MediaItem.FullPath); // a video and its script can both be missing
     public string FullPath    => MediaItem.FullPath;
 
     public MissingFileViewModel(MediaItem item, LibraryViewModel parent)
@@ -1351,8 +1332,7 @@ public partial class MissingFileViewModel : ObservableObject
             return;
         }
 
-        _parent.MissingFiles.Remove(this);
-        _parent.MissingCount = _parent.MissingFiles.Count;
+        _parent.RemoveMissingFile(this);
         await _parent.RefreshAsync(checkFiles: true);
         _parent.StatusText = $"Relocated '{DisplayName}'";
     }
@@ -1360,11 +1340,12 @@ public partial class MissingFileViewModel : ObservableObject
     [RelayCommand]
     private async Task Remove()
     {
+        if (_parent.ConfirmAction != null && !await _parent.ConfirmAction(
+                $"Remove '{DisplayName}' from the library?\n\nIts pairing, playlist entries and playback history are removed too.")) return;
         try
         {
             await _parent.Dispatcher.SendAsync(new RemoveMediaFromLibraryCommand(MediaItem));
-            _parent.MissingFiles.Remove(this);
-            _parent.MissingCount = _parent.MissingFiles.Count;
+            _parent.RemoveMissingFile(this);
             _parent.RemoveMediaItemFromList(MediaItem.Id);
             _parent.StatusText = $"Removed '{DisplayName}' from library";
         }

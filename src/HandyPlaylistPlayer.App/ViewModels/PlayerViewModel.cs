@@ -624,13 +624,13 @@ public partial class PlayerViewModel : ObservableObject
             var rtt = _handyClient.AvgRoundTripMs;
             var protocol = _handyClient.Protocol == HandyProtocol.HDSP ? "HDSP" : "HSSP";
             var rttText = rtt > 0 ? $"{rtt}ms" : "?";
-            var quality = rtt switch { < 80 => "OK", < 200 => "Fair", _ => "High" };
+            var quality = rtt switch { <= 0 => "unknown", < 80 => "OK", < 200 => "Fair", _ => "High" };
             ConnectionHealthText = $"{protocol} | RTT: {rttText} ({quality})";
-            ConnectionQualityColor = rtt switch { < 80 => "#4CAF50", < 200 => "#FF9800", _ => "#F44336" };
+            ConnectionQualityColor = rtt switch { <= 0 => "Gray", < 80 => "#4CAF50", < 200 => "#FF9800", _ => "#F44336" };
         }
         else if (state == DeviceConnectionState.Connecting)
         {
-            ConnectionHealthText = "Connecting...";
+            ConnectionHealthText = ""; // the status beside it says it already
             ConnectionQualityColor = "#FF9800";
         }
         else
@@ -683,12 +683,6 @@ public partial class PlayerViewModel : ObservableObject
             if (currentItem != null)
             {
                 await ApplyUsualOffsetAsync();
-                if (!_offsetPinned && _handyClient.AvgRoundTripMs > 0 && IsDeviceConnected)
-                {
-                    var autoOffset = AutoOffset(_handyClient.AvgRoundTripMs);
-                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                        DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
-                }
             }
             else if (OverrideControls.SelectedPreset is { OffsetMs: not 0 } preset)
             {
@@ -713,9 +707,6 @@ public partial class PlayerViewModel : ObservableObject
                         var autoOffset = AutoOffset(rtt);
                         ApplyOffset(autoOffset, pinned: false);
                         _logger.LogInformation("Auto-detected sync offset from network RTT: {Rtt}ms → offset {Offset}ms", rtt, autoOffset);
-                        if (IsDeviceConnected)
-                            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                                DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
                     }
                 }
             }
@@ -1504,8 +1495,22 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    public void HandleNudgeOffsetPlus() => OverrideControls.NudgeOffsetCommand.Execute("10");
-    public void HandleNudgeOffsetMinus() => OverrideControls.NudgeOffsetCommand.Execute("-10");
+    public void HandleNudgeOffsetPlus() => NudgeOffset("10");
+    public void HandleNudgeOffsetMinus() => NudgeOffset("-10");
+
+    /// <summary>What a key just changed. Shown for a moment, because Script settings can be closed.</summary>
+    [ObservableProperty] private string _keyMessage = "";
+    private int _keyMessages;
+
+    private async void NudgeOffset(string amount)
+    {
+        OverrideControls.NudgeOffsetCommand.Execute(amount);
+        var offset = OverrideControls.OffsetMs;
+        KeyMessage = $"Offset {offset:+0;-0;0} ms{(Math.Abs(offset) == 500 ? " (the limit)" : "")}";
+        var shown = ++_keyMessages;
+        await Task.Delay(3000);
+        if (shown == _keyMessages) KeyMessage = "";
+    }
 
     // A-B Loop
     [RelayCommand]

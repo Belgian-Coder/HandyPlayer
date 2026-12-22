@@ -28,7 +28,7 @@ public partial class OverrideControlsViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SpeedLimitText))] private double _speedLimit; // 0 = off
     [ObservableProperty] private double _intensity = 100; // percentage: 100 = normal, 50 = half, 150 = amplified
     [ObservableProperty] private bool _invert;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(EdgeThresholdText))] private double _edgeThreshold; // 0 = off, value = positions/sec threshold
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(EdgeThresholdText)), NotifyPropertyChangedFor(nameof(IsEdgingOn))] private double _edgeThreshold; // 0 = off, value = positions/sec threshold
     [ObservableProperty] private double _edgeReduction = 50; // percentage: 50 = half speed above threshold
     [ObservableProperty] private bool _isExpertMode;
     [ObservableProperty] private bool _isPanelVisible;
@@ -41,6 +41,7 @@ public partial class OverrideControlsViewModel : ObservableObject
 
     public string SpeedLimitText => SpeedText(SpeedLimit);
     public string EdgeThresholdText => SpeedText(EdgeThreshold);
+    public bool IsEdgingOn => EdgeThreshold >= 0.5;
     private static string SpeedText(double value) => value < 0.5 ? "Off" : $"{value:F0} u/s";
 
     // Set by PlayerViewModel on each file load
@@ -110,8 +111,19 @@ public partial class OverrideControlsViewModel : ObservableObject
     /// <summary>The offset must be the one of the video, the default one or the automatic one again.</summary>
     internal event Action? UsualOffsetWanted;
 
-    partial void OnRangeMinChanged(int value) => ApplyToCoordinator();
-    partial void OnRangeMaxChanged(int value) => ApplyToCoordinator();
+    // Crossed sliders turned the movement around, although Invert was off.
+    partial void OnRangeMinChanged(int value)
+    {
+        if (!_suppressApply && value > RangeMax) RangeMax = value;
+        ApplyToCoordinator();
+    }
+
+    partial void OnRangeMaxChanged(int value)
+    {
+        if (!_suppressApply && value < RangeMin) RangeMin = value;
+        ApplyToCoordinator();
+    }
+
     partial void OnOffsetMsChanged(int value) => ApplyToCoordinator();
     partial void OnSpeedLimitChanged(double value) => ApplyToCoordinator();
     partial void OnIntensityChanged(double value) => ApplyToCoordinator();
@@ -240,8 +252,8 @@ public partial class OverrideControlsViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new UpdatePairingOffsetCommand(CurrentVideoId, CurrentScriptId, OffsetMs));
-            VideoOffsetStatus = $"Saved {OffsetMs}ms to video";
-            _ = ClearVideoOffsetStatusAsync();
+            VideoOffsetStatus = OffsetMs != 0 ? $"Saved {OffsetMs} ms to video" : "This video uses the usual offset again";
+            _ = ClearVideoOffsetStatusAsync(VideoOffsetStatus);
         }
         catch (Exception ex)
         {
@@ -250,10 +262,10 @@ public partial class OverrideControlsViewModel : ObservableObject
         }
     }
 
-    private async Task ClearVideoOffsetStatusAsync()
+    private async Task ClearVideoOffsetStatusAsync(string shown)
     {
-        await Task.Delay(3000);
-        VideoOffsetStatus = "";
+        await Task.Delay(5000);
+        if (VideoOffsetStatus == shown) VideoOffsetStatus = "";
     }
 
     [RelayCommand]

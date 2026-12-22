@@ -59,9 +59,10 @@ public partial class SettingsView : UserControl
         {
             // A modifier on its own is not a shortcut: keep waiting.
         }
-        else if (e.Key == Key.Escape)
+        else if (e.Key is Key.Escape or Key.Tab)
         {
             vm.CancelKeyCaptureCommand.Execute(null);
+            if (e.Key == Key.Tab) return; // it goes to the next field, here and on every page
         }
         else
         {

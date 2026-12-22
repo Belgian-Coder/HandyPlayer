@@ -7,13 +7,17 @@
     <Grid ColumnDefinitions="250,*" Margin="16">
         <!-- Playlist sidebar -->
         <DockPanel Grid.Column="0" Margin="0,0,12,0">
-            <TextBlock DockPanel.Dock="Top" Text="{Binding StatusText}"
+            <TextBlock DockPanel.Dock="Top" Text="{Binding StatusText}" TextWrapping="Wrap"
                        FontSize="{StaticResource FontSizeHeading}" FontWeight="Bold" Margin="0,0,0,8" />
 
             <!-- Create new -->
             <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
                 <TextBox Grid.Column="0" Text="{Binding NewPlaylistName}"
-                         PlaceholderText="New playlist..." />
+                         PlaceholderText="New playlist...">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding CreatePlaylistCommand}" />
+                    </TextBox.KeyBindings>
+                </TextBox>
                 <Button Grid.Column="1" Content="+" Margin="4,0,0,0"
                         Command="{Binding CreatePlaylistCommand}"
                         ToolTip.Tip="Create static playlist" />
@@ -56,8 +60,12 @@
                 <Button Content="Rename" FontSize="{StaticResource FontSizeSmall}" Padding="6,2" MinWidth="0" MinHeight="0"
                         Command="{Binding StartRenameCommand}" IsEnabled="{Binding SelectedPlaylist, Converter={x:Static ObjectConverters.IsNotNull}}"
                         IsVisible="{Binding !IsRenaming}" />
-                <TextBox Text="{Binding RenameText}" Width="200"
-                         IsVisible="{Binding IsRenaming}" />
+                <TextBox x:Name="RenameBox" Text="{Binding RenameText}" Width="200"
+                         IsVisible="{Binding IsRenaming}">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding ConfirmRenameCommand}" />
+                    </TextBox.KeyBindings>
+                </TextBox>
                 <Button Content="OK" FontSize="{StaticResource FontSizeSmall}" Padding="6,2" MinWidth="0" MinHeight="0"
                         Command="{Binding ConfirmRenameCommand}"
                         IsVisible="{Binding IsRenaming}" />

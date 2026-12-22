@@ -21,6 +21,13 @@ public partial class QueuePanelView : UserControl
     {
         InitializeComponent();
         QueueList.DoubleTapped += OnDoubleTapped;
+        QueueList.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || DataContext is not QueuePanelViewModel vm
+                || e.Source is not ListBoxItem { DataContext: QueueItemViewModel item }) return;
+            vm.PlayItemCommand.Execute(item); // like a double-click
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         DataContextChanged += OnDataContextChanged;
 
         // Drag-drop setup

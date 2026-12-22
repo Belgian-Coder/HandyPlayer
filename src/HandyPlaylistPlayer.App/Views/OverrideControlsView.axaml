@@ -18,18 +18,18 @@
                 </StackPanel>
             </Grid>
 
-            <TextBlock Text="The Handy plays the script by itself (HSSP), so only the offset works. To use the other settings, choose Streaming (HDSP) in Settings, tab Device."
+            <TextBlock Text="The Handy plays the script by itself (HSSP), so only the offset works. To use the other settings, choose Streaming (HDSP) in Settings, tab Connection."
                        AutomationProperties.AutomationId="Overrides.OnlyOffset" TextWrapping="Wrap" FontWeight="SemiBold"
                        IsVisible="{Binding OnlyOffsetWorks}" />
 
             <!-- Range -->
             <Grid ColumnDefinitions="96,*,40,*,40" IsEnabled="{Binding !OnlyOffsetWorks}">
                 <TextBlock Text="Range" VerticalAlignment="Center" />
-                <Slider Grid.Column="1" Minimum="0" Maximum="100"
+                <Slider Grid.Column="1" Minimum="0" Maximum="100" ToolTip.Tip="Lowest position" AutomationProperties.Name="Lowest position"
                         Value="{Binding RangeMin}" />
                 <TextBlock Grid.Column="2" Text="{Binding RangeMin}" HorizontalAlignment="Center"
                            VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}" />
-                <Slider Grid.Column="3" Minimum="0" Maximum="100"
+                <Slider Grid.Column="3" Minimum="0" Maximum="100" ToolTip.Tip="Highest position" AutomationProperties.Name="Highest position"
                         Value="{Binding RangeMax}" />
                 <TextBlock Grid.Column="4" Text="{Binding RangeMax}" HorizontalAlignment="Center"
                            VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}" />
@@ -37,8 +37,7 @@
 
             <!-- Latency Offset -->
             <Grid ColumnDefinitions="96,Auto,Auto,Auto,Auto,*,60">
-                <TextBlock Text="Offset" VerticalAlignment="Center"
-                           ToolTip.Tip="Device late? Use +. Device early? Use -." Background="Transparent" />
+                <TextBlock Text="Offset" VerticalAlignment="Center" />
                 <Button Grid.Column="1" Content="-50" FontSize="{StaticResource FontSizeCaption}" Padding="4,2"
                         Command="{Binding NudgeOffsetCommand}" CommandParameter="-50" />
                 <Button Grid.Column="2" Content="-10" FontSize="{StaticResource FontSizeCaption}" Padding="4,2" Margin="2,0"
@@ -59,7 +58,8 @@
                 </TextBlock>
             </Grid>
             <!-- Save offset to current video pairing -->
-            <StackPanel Orientation="Horizontal" Spacing="4" Margin="80,0,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="96,0,0,0">
+                <TextBlock Text="Device late? Use +. Device early? Use -." FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" VerticalAlignment="Center" />
                 <Button Content="Save to Video" FontSize="{StaticResource FontSizeCaption}" Padding="6,2"
                         Command="{Binding SaveOffsetToVideoCommand}"
                         IsVisible="{Binding HasPairing}"
@@ -104,7 +104,7 @@
                            HorizontalAlignment="Center" Text="{Binding EdgeThresholdText}" />
                 <TextBlock Grid.Column="3" Text="Keep" VerticalAlignment="Center" HorizontalAlignment="Center"
                            ToolTip.Tip="How much of those moves is left (% of the original)" />
-                <Slider Grid.Column="4" Minimum="10" Maximum="90"
+                <Slider Grid.Column="4" Minimum="10" Maximum="90" IsEnabled="{Binding IsEdgingOn}"
                         Value="{Binding EdgeReduction}" />
                 <TextBlock Grid.Column="5" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}"
                            HorizontalAlignment="Center">

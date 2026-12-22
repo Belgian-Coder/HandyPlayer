@@ -187,7 +187,11 @@
                                 <Grid ColumnDefinitions="*,Auto,Auto">
                                     <TextBox x:Name="ConnectionKeyBox" Grid.Column="0" Text="{Binding ConnectionKey}"
                                              AutomationProperties.AutomationId="Settings.ConnectionKey"
-                                             PlaceholderText="Enter your connection key" />
+                                             PlaceholderText="Enter your connection key">
+                                        <TextBox.KeyBindings>
+                                            <KeyBinding Gesture="Enter" Command="{Binding SaveKeyAndConnectCommand}" />
+                                        </TextBox.KeyBindings>
+                                    </TextBox>
                                     <Button Grid.Column="1" Content="Save" Margin="8,0,0,0"
                                             Command="{Binding SaveConnectionKeyCommand}" />
                                     <Button Grid.Column="2" Content="Save and Connect" Margin="8,0,0,0" Classes="btn-primary"
@@ -298,13 +302,10 @@
                                             Command="{Binding NudgeCalibrationOffsetCommand}" CommandParameter="10" />
                                     <Button Content="+50" FontSize="{StaticResource FontSizeCaption}" Padding="6,2"
                                             Command="{Binding NudgeCalibrationOffsetCommand}" CommandParameter="50" />
-                                    <TextBlock VerticalAlignment="Center" Margin="4,0,0,0" FontFamily="Consolas">
-                                        <TextBlock.Text>
-                                            <MultiBinding StringFormat="{}{0}ms">
-                                                <Binding Path="DefaultOffsetMs" />
-                                            </MultiBinding>
-                                        </TextBlock.Text>
-                                    </TextBlock>
+                                    <TextBlock VerticalAlignment="Center" Margin="4,0,4,0" Text="{Binding CalibrationOffsetText}" />
+                                    <Button Content="Automatic" FontSize="{StaticResource FontSizeCaption}" Padding="6,2"
+                                            Command="{Binding UseAutomaticOffsetCommand}" IsVisible="{Binding HasOwnOffset}"
+                                            ToolTip.Tip="Let the app choose the offset from the network delay" />
                                 </StackPanel>
 
                                 <TextBlock Text="{Binding CalibrationStatusText}"
@@ -648,7 +649,7 @@
                                             Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
                                         <Grid ColumnDefinitions="*,Auto,Auto">
                                             <TextBlock Grid.Column="0" Text="{Binding Path}" VerticalAlignment="Center" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Path}" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Status}"
+                                            <TextBlock Grid.Column="1" Text="{Binding Status, Converter={x:Static converters:FolderStatusConverter.Instance}}"
                                                        VerticalAlignment="Center" Margin="8,0" Opacity="0.6" FontSize="{StaticResource FontSizeBody}" />
                                             <Button Grid.Column="2" Content="Remove" FontSize="{StaticResource FontSizeSmall}"
                                                     Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).RemoveLibraryRootCommand}"

@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Runtime;
 using Xunit;
 
 namespace HandyPlaylistPlayer.UiTests;
@@ -161,6 +163,40 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
         Assert.False(library.HasSelection);
     }, nameof(SelectionBar_OnlyCountsVideosThatAreShown));
 
+    /// <summary>Without a mouse no video could be played or checked.</summary>
+    [Fact]
+    public Task Keys_CheckAndPlayTheVideoThatHasTheFocus() => InGridAsync(async (d, library, grid) =>
+    {
+        library.SelectedItem = library.Items[0];
+        UiDriver.Pump();
+        library.StatusText = "A long message about a file that could not be found: " + new string('x', 300);
+        library.ScanStatus = "Scan complete, but not all folders could be read: " + new string('y', 200);
+        UiDriver.Pump();
+        d.Screenshot("long messages");
+        Assert.InRange(d.Find("Library.Status").Bounds.Width, 100, d.Window.Width);
+        library.StatusText = library.ScanStatus = "";
+
+        Assert.True(grid.ContainerFromIndex(1)!.Focus());
+        d.Press(Key.Space, PhysicalKey.Space);
+        Assert.True(library.Items[1].IsSelected);
+        Assert.Equal(1, library.SelectedCount);
+        d.Press(Key.Space, PhysicalKey.Space);
+        Assert.False(library.HasSelection);
+
+        var queue = d.Service<IQueueService>();
+        try
+        {
+            var second = library.Items[1].MediaItem.Id;
+            d.Press(Key.Enter, PhysicalKey.Enter);
+            await d.WaitUntilAsync(() => queue.CurrentItem?.Video.Id == second, "it plays");
+        }
+        finally
+        {
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+            queue.Clear();
+        }
+    }, nameof(Keys_CheckAndPlayTheVideoThatHasTheFocus));
+
     /// <summary>"Delete" and the other buttons for the selection work in the grid too, so it must show what is checked.</summary>
     [Fact]
     public Task CheckedVideo_ShowsItInTheGrid() => InGridAsync((d, library, grid) =>
@@ -172,8 +208,7 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
         UiDriver.Pump();
         d.Screenshot("checked card");
         CheckBox Box(int i) => Assert.Single(grid.ContainerFromIndex(i)!.GetVisualDescendants().OfType<CheckBox>());
-        Assert.False(Box(0).IsVisible);
-        Assert.True(Box(1).IsEffectivelyVisible);
+        Assert.Equal((0, 1), (Box(0).Opacity, Box(1).Opacity));
         Box(1).IsChecked = false;
         UiDriver.Pump();
         Assert.False(library.Items[1].IsSelected);

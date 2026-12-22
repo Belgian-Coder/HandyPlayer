@@ -3,23 +3,24 @@
              xmlns:vm="using:HandyPlaylistPlayer.App.ViewModels"
              xmlns:m="using:HandyPlaylistPlayer.Core.Models"
              x:Class="HandyPlaylistPlayer.App.Views.LibraryView"
+             xmlns:converters="using:HandyPlaylistPlayer.App.Converters"
              xmlns:controls="using:HandyPlaylistPlayer.App.Controls"
              x:DataType="vm:LibraryViewModel">
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="16">
-        <!-- Header -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
-            <TextBlock Text="{Binding StatusText}" FontSize="{StaticResource FontSizeHeading}" FontWeight="Bold"
+        <!-- Header. A long message gets lines of its own: beside the buttons it pushed them out of the window. -->
+        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,8">
+          <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
+            <TextBlock Text="{Binding Title}" FontSize="{StaticResource FontSizeHeading}" FontWeight="Bold"
                        VerticalAlignment="Center" />
-            <Button Command="{Binding ScanAllCommand}" Content="Scan All"
+            <Button Grid.Column="1" Command="{Binding ScanAllCommand}" Content="Scan All"
                     IsEnabled="{Binding !IsScanning}" />
-            <ProgressBar Width="80" Height="4" IsVisible="{Binding IsScanning}"
+            <ProgressBar Grid.Column="2" Width="80" Height="4" IsVisible="{Binding IsScanning}"
                          IsIndeterminate="True" VerticalAlignment="Center" />
-            <TextBlock Text="{Binding ScanStatus}" VerticalAlignment="Center"
-                       FontSize="{StaticResource FontSizeBody}" Opacity="0.7" />
-            <TextBlock Text="{Binding LastSyncText}" VerticalAlignment="Center"
-                       FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" Margin="8,0,0,0" />
+            <TextBlock Grid.Column="3" Text="{Binding LastSyncText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8">
             <!-- Grid/List toggle -->
-            <ToggleButton IsChecked="{Binding IsGridView}" ToolTip.Tip="Toggle Grid/List view" Padding="6,4">
+            <ToggleButton AutomationProperties.Name="Show as grid" IsChecked="{Binding IsGridView}" ToolTip.Tip="Toggle Grid/List view" Padding="6,4">
                 <Panel>
                     <PathIcon Data="M3 3h7v7H3V3zm11 0h7v7h-7V3zM3 14h7v7H3v-7zm11 0h7v7h-7v-7z"
                               Width="14" Height="14" IsVisible="{Binding IsGridView}" />
@@ -36,6 +37,13 @@
                     Command="{Binding GrowCardsCommand}"
                     IsVisible="{Binding IsGridView}"
                     ToolTip.Tip="Larger cards" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="{Binding StatusText}" AutomationProperties.AutomationId="Library.Status" TextWrapping="Wrap"
+                     AutomationProperties.LiveSetting="Polite"
+                     IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding ScanStatus}" TextWrapping="Wrap" Opacity="0.8" AutomationProperties.LiveSetting="Polite"
+                     IsVisible="{Binding ScanStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
 
         <!-- Search + Add Folder -->
@@ -81,10 +89,11 @@
                         <StackPanel Orientation="Horizontal" Spacing="4">
                             <TextBlock Text="{Binding Path}" FontSize="{StaticResource FontSizeSmall}" MaxWidth="420" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Path}"
                                        VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding Status}" FontSize="{StaticResource FontSizeSmall}" Opacity="0.6"
+                            <TextBlock Text="{Binding Status, Converter={x:Static converters:FolderStatusConverter.Instance}}" FontSize="{StaticResource FontSizeSmall}" Opacity="0.6"
                                        VerticalAlignment="Center" />
-                            <Button Content="x" FontSize="{StaticResource FontSizeCaption}" Padding="4,0"
-                                    VerticalAlignment="Center" MinWidth="0" MinHeight="0"
+                            <Button Content="x" FontSize="{StaticResource FontSizeSmall}" Padding="4,0"
+                                    VerticalAlignment="Center" MinWidth="28" MinHeight="28" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                    ToolTip.Tip="Remove this folder from the library" AutomationProperties.Name="Remove folder"
                                     Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).RemoveRootCommand}"
                                     CommandParameter="{Binding}" />
                         </StackPanel>
@@ -319,14 +328,28 @@
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                         <Setter Property="VerticalContentAlignment" Value="Stretch" />
                     </Style>
+                    <Style Selector="Border.library-card">
+                        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+                    </Style>
+                    <Style Selector="ListBoxItem:selected Border.library-card">
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                    </Style>
+                    <Style Selector="ListBoxItem CheckBox">
+                        <Setter Property="Opacity" Value="0" />
+                    </Style>
+                    <Style Selector="ListBoxItem:pointerover CheckBox">
+                        <Setter Property="Opacity" Value="1" />
+                    </Style>
+                    <Style Selector="ListBoxItem CheckBox:checked">
+                        <Setter Property="Opacity" Value="1" />
+                    </Style>
                 </ListBox.Styles>
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:LibraryItemViewModel">
-                        <Border CornerRadius="{StaticResource RadiusMd}"
+                        <Border Classes="library-card" CornerRadius="{StaticResource RadiusMd}"
                                 Background="{DynamicResource CardBgBrush}"
-                                BorderBrush="{DynamicResource CardBorderBrush}"
                                 TextElement.Foreground="{DynamicResource TextFgBrush}"
-                                BorderThickness="1" Padding="8" ClipToBounds="True">
+                                BorderThickness="2" Padding="7" ClipToBounds="True">
                             <Grid RowDefinitions="*,Auto,Auto">
                                 <!-- Thumbnail or fallback icon -->
                                 <Panel Grid.Row="0">
@@ -336,8 +359,8 @@
                                               VerticalAlignment="Center" HorizontalAlignment="Center" />
                                     <!-- Thumbnail overlays icon when available -->
                                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
-                                    <!-- Checked in the list: the buttons for the selection act on it here too -->
-                                    <CheckBox IsChecked="{Binding IsSelected}" IsVisible="{Binding IsSelected}"
+                                    <!-- Seen when checked, and on the card under the mouse -->
+                                    <CheckBox IsChecked="{Binding IsSelected}"
                                               AutomationProperties.Name="Selected" Padding="0" Margin="4" MinWidth="0"
                                               HorizontalAlignment="Left" VerticalAlignment="Top" />
                                 </Panel>
@@ -393,7 +416,7 @@
                                                     <DataTemplate x:DataType="vm:LibraryItemViewModel">
                                                         <TextBlock Text="{Binding MediaItem.FullPath}"
                                                                    FontSize="{StaticResource FontSizeSmall}"
-                                                                   TextTrimming="CharacterEllipsis"
+                                                                   TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding MediaItem.FullPath}"
                                                                    Margin="8,1,0,1" Opacity="0.85" />
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
@@ -428,12 +451,12 @@
                                             BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
                                         <Grid ColumnDefinitions="*,Auto,Auto">
                                             <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding MediaItem.Filename}"
+                                                <TextBlock Text="{Binding DisplayName}"
                                                            FontSize="{StaticResource FontSizeBody}"
                                                            TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Text="{Binding MediaItem.FullPath}"
-                                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5"
-                                                           TextTrimming="CharacterEllipsis" />
+                                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.7"
+                                                           TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding MediaItem.FullPath}" />
                                             </StackPanel>
                                             <Button Grid.Column="1" Content="Relocate..."
                                                     Command="{Binding RelocateCommand}"
@@ -453,7 +476,7 @@
             <!-- Empty state overlay -->
             <TextBlock Text="{Binding EmptyText}"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                       FontSize="{StaticResource FontSizeSubtitle}" Opacity="0.5"
+                       FontSize="{StaticResource FontSizeSubtitle}" Opacity="0.7"
                        IsHitTestVisible="False">
                 <TextBlock.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -473,7 +496,7 @@
 
         <!-- Bottom status -->
         <StackPanel Grid.Row="6" Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-            <TextBlock Text="Double-click to play | Right-click for options | Checkboxes for bulk actions | Click headers to sort" FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" />
+            <TextBlock Text="Double-click or Enter to play | Right-click for options | Checkboxes for bulk actions | Click headers to sort" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
         </StackPanel>
     </Grid>
 </UserControl>

@@ -17,6 +17,7 @@ using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
 using HandyPlaylistPlayer.Core.Features.Library.GetMissingFiles;
 using HandyPlaylistPlayer.Core.Features.Library.RelocateMediaFile;
 using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
+using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.ToggleWatched;
 using HandyPlaylistPlayer.Core.Features.Library.UpdatePairingOffset;
 using HandyPlaylistPlayer.Core.Features.Playlists.GetAllPlaylists;
@@ -456,8 +457,18 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             var missing = new MissingFileViewModel(video, vm);
             vm.MissingFiles.Add(missing);
             vm.MissingCount = 1;
+            vm.ShowMissingFiles = true;
+            Assert.Equal("clip.mp4", missing.DisplayName);
 
+            string? question = null;
+            vm.ConfirmAction = q => { question = q; return Task.FromResult(false); };
             WaitFor(missing.RemoveCommand.ExecuteAsync(null));
+            Assert.Contains("playback history", question);
+            Assert.Single(vm.MissingFiles);
+
+            vm.ConfirmAction = _ => Task.FromResult(true);
+            WaitFor(missing.RemoveCommand.ExecuteAsync(null));
+            Assert.False(vm.ShowMissingFiles); // it stayed open without files
 
             dispatcher.Received(1).SendAsync(
                 Arg.Is<RemoveMediaFromLibraryCommand>(c => c.Item.Id == 7), Arg.Any<CancellationToken>());
@@ -620,6 +631,28 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             WaitFor(loading);
 
             Assert.Equal([2], vm.Items.Select(i => i.MediaItem.Id));
+        });
+    }
+
+    /// <summary>Only the files of the folder that reported last were named, and then not the folder that was gone.</summary>
+    [Fact]
+    public void ScanAll_NamesTheSkippedFilesOfEveryFolder_AndTheMissingFolder()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, _, _) = CreateLibraryVm([]);
+            dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>())
+                .Returns([new LibraryRoot { Id = 1, Path = "A", Status = "online" }, new LibraryRoot { Id = 2, Path = "B", Status = "offline" }]);
+            dispatcher.SendAsync(Arg.Do<ScanLibraryCommand>(command =>
+            {
+                command.Progress!.Report(new ScanProgress(1, 1, 1, null, ["one.mp4"]));
+                command.Progress.Report(new ScanProgress(1, 1, 1, null, ["two.mp4"]));
+            }), Arg.Any<CancellationToken>());
+
+            WaitFor(vm.ScanAllCommand.ExecuteAsync(null));
+
+            Assert.Contains("B", vm.ScanStatus);
+            Assert.Contains("2 files skipped (in use or not readable): one.mp4, two.mp4", vm.ScanStatus);
         });
     }
 
@@ -927,6 +960,11 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             WaitFor(vm.SetScriptOffsetCommand.ExecuteAsync(vm.Items[0]));
             Assert.Equal("Offset must be between -500 and 500 ms", vm.StatusText);
             dispatcher.DidNotReceive().SendAsync(Arg.Any<UpdatePairingOffsetCommand>(), Arg.Any<CancellationToken>());
+
+            vm.Items[0].IsPaired = false;
+            WaitFor(vm.SetScriptOffsetCommand.ExecuteAsync(vm.Items[0])); // nothing happened, without a word
+            Assert.Contains("has no script", vm.StatusText);
+            vm.Items[0].IsPaired = true;
 
             vm.PromptAction = (_, _) => Task.FromResult<string?>("250");
             WaitFor(vm.SetScriptOffsetCommand.ExecuteAsync(vm.Items[0]));

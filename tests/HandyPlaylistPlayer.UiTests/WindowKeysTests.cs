@@ -207,4 +207,84 @@ public sealed class WindowKeysTests(UiFixture ui)
             UiDriver.Pump();
         }
     });
+
+    /// <summary>Script settings can be closed, or the player fullscreen: the keys changed the offset without a sign of it.</summary>
+    [Fact]
+    public Task OffsetKeys_ShowTheNewOffset() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        var player = d.Main.Player;
+        var before = player.OverrideControls.OffsetMs;
+        try
+        {
+            player.OverrideControls.OffsetMs = 480;
+            player.HandleNudgeOffsetPlus();
+            UiDriver.Pump();
+            Assert.Equal("Offset +490 ms", player.KeyMessage);
+            Assert.True(d.Find("KeyMessage").IsEffectivelyVisible);
+            d.Screenshot("offset key");
+            player.HandleNudgeOffsetPlus();
+            Assert.Equal("Offset +500 ms (the limit)", player.KeyMessage);
+            await d.WaitUntilAsync(() => player.KeyMessage.Length == 0, "the message goes away");
+        }
+        finally { player.OverrideControls.OffsetMs = before; }
+    });
+
+    /// <summary>Tab as a shortcut made every page unusable without a mouse.</summary>
+    [Fact]
+    public Task Tab_CannotBecomeAShortcut() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Settings");
+        var settings = (SettingsViewModel)d.Main.OverlayPage!;
+        var tab = settings.SelectedTabIndex;
+        try
+        {
+            settings.SelectedTabIndex = d.Window.GetVisualDescendants().OfType<SettingsView>().Last()
+                .GetVisualDescendants().OfType<TabItem>().ToList().FindIndex(t => t.Header as string == "Keys");
+            UiDriver.Pump();
+            var entry = settings.Keybindings[0];
+            var key = entry.Key;
+            settings.StartKeyCaptureCommand.Execute(entry);
+            Assert.True(settings.IsCapturingKey);
+
+            d.Press(Key.Tab, PhysicalKey.Tab);
+
+            Assert.False(settings.IsCapturingKey);
+            Assert.Equal(key, entry.Key);
+        }
+        finally
+        {
+            settings.SelectedTabIndex = tab;
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    });
+
+    [Fact]
+    public Task Enter_PlaysTheVideoOfTheQueueThatHasTheFocus() => ui.RunAsync(async d =>
+    {
+        var queue = d.Service<IQueueService>();
+        var panel = d.Main.Player.QueuePanel;
+        var wasVisible = panel.IsVisible;
+        panel.IsVisible = true;
+        try
+        {
+            queue.Clear();
+            queue.Enqueue(Enumerable.Range(1, 3).Select(i => new QueueItem
+                { Video = new MediaItem { Id = 9100 + i, Filename = $"Part {i}.mp4", FullPath = $"/none/Part {i}.mp4", Extension = ".mp4" } }));
+            UiDriver.Pump();
+            var list = d.FindByName<ListBox>("QueueList");
+            Assert.True(list.ContainerFromIndex(2)!.Focus());
+
+            d.Press(Key.Enter, PhysicalKey.Enter);
+
+            await d.WaitUntilAsync(() => queue.CurrentIndex == 2, "the third video plays");
+        }
+        finally
+        {
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+            queue.Clear();
+            panel.IsVisible = wasVisible;
+            UiDriver.Pump();
+        }
+    });
 }
