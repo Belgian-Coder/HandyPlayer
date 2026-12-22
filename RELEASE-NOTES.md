@@ -19,6 +19,7 @@ settings and playlists. It has no new dependencies.
   the start and paused. Without a video, it now says what to do.
 - The Patterns page shows whether the device is connected and has a Connect button.
 - Emergency Stop, pressed right after Play All, now always wins.
+- The help text of a page button in the menu no longer opens over the next button.
 
 ## Playlists and queue
 
