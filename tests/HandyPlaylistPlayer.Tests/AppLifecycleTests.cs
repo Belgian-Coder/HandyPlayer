@@ -59,6 +59,7 @@ public class AppLifecycleTests
         { new DllNotFoundException("libmpv-2"), "libmpv" },
         { new TypeInitializationException("x", new DllNotFoundException("libmpv-2")), "libmpv" },
         { new SqliteException("file is not a database", 26), "handy.db" },
+        { new SqliteException("attempt to write a readonly database", 8), "read-only" },
         { new UnauthorizedAccessException("denied"), "data folder" },
         { new AlreadyRunningException(), "already open" },
         { new InvalidOperationException("other"), "cannot start" },
@@ -68,4 +69,15 @@ public class AppLifecycleTests
     [MemberData(nameof(Problems), DisableDiscoveryEnumeration = true)]
     public void StartupProblem_SaysWhatIsWrong(Exception error, string expected) =>
         Assert.Contains(expected, StartupProblem.Describe(error, "/data"), StringComparison.Ordinal);
+
+    /// <summary>In HSSP the device plays by itself: without this it goes on when the app is gone.</summary>
+    [Fact]
+    public void ACrash_StopsTheDevice()
+    {
+        var coordinator = Substitute.For<IPlaybackCoordinator>();
+        AppShutdown.OnCrash(() => coordinator, new InvalidOperationException("crash"));
+        coordinator.Received(1).EmergencyStopAsync();
+
+        AppShutdown.OnCrash(() => throw new ObjectDisposedException("services"), "no exception"); // while closing
+    }
 }

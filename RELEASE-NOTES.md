@@ -1,7 +1,7 @@
 # HandyPlayer 1.1.11
 
-This patch makes the player easier to read and fixes the settings, playlist and player
-pages. It has no new dependencies.
+This patch makes the player easier to read, keeps the device and the video together, and
+fixes the settings, playlist and player pages. It has no new dependencies.
 
 ## Easier to read
 
@@ -16,8 +16,35 @@ pages. It has no new dependencies.
 - Questions fit their window, name what they do ("Remove", "Clear" or "Delete"), and close
   with Escape.
 
+## The device
+
+- During a seek the device stops at once and starts when the video is there. Before, it
+  played on at the old place, and on a slow drive it could start too early.
+- With a negative offset the device no longer starts too early at the beginning of a video.
+- When the app ends by an error, it stops the device first.
+- When the Handy was restarted or used by another app, the app sets the right mode again.
+  Before, it said "Connected" while nothing moved.
+- A lost last move, such as the one to the bottom at a pause, is sent again.
+- More than 100% intensity stays inside the range that you chose.
+- A very low speed limit no longer keeps the device at the bottom.
+- The device stays in time after the computer slept or its clock was changed.
+
+## Videos and scripts
+
+- A video that cannot be opened gives a message. One that hangs, for example on a network
+  drive, no longer holds up the next video.
+- Quick clicks on the seek buttons add up.
+- Names such as "Scene_1080p_60fps" and "Video.mp4.funscript" find their own script. The
+  script of a film no longer goes to its trailer or preview.
+- Scripts in UTF-16, or with a number as their version, can be read.
+- A script that you edit while it is next in the queue is read again.
+- Many videos are marked as watched in one step.
+
 ## Fixed
 
+- After an import the chosen preset stays chosen. The GPU rendering API and the ICC color
+  profile say that they change after a restart.
+- Closing the app during a scan no longer loses the queue or the position.
 - Calibration stops when you open another tab of Settings. Before, the device went on
   moving while its Stop button was out of sight.
 - A shortcut that waits for a key stops waiting when you open another tab. Before, it took

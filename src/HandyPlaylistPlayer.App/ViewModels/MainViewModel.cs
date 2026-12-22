@@ -117,14 +117,19 @@ public partial class MainViewModel : ObservableObject
         _ = RestoreQueueOnStartupAsync();
     }
 
+    private readonly CancellationTokenSource _startupScan = new();
+
+    public void CancelStartupScan() => _startupScan.Cancel();
+
     private async Task ScanLibraryOnStartupAsync()
     {
+        var ct = _startupScan.Token;
         try
         {
             // Wait for UI to fully render and become responsive before scanning
-            await Task.Delay(3000);
+            await Task.Delay(3000, ct);
             _logger.LogInformation("Starting background library scan on startup");
-            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand()));
+            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(), ct), ct);
             _logger.LogInformation("Background library scan completed");
 
             // Refresh library and playlist views with updated data
@@ -134,6 +139,7 @@ public partial class MainViewModel : ObservableObject
             // Start file watchers after initial scan
             _ = _libraryWatcher.StartAsync();
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { } // the app closes; the next start scans again
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Background library scan failed — not critical");

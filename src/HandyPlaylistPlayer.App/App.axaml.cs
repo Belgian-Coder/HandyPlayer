@@ -123,6 +123,8 @@ public partial class App : Application
         ServiceOverrides?.Invoke(services);
         var provider = services.BuildServiceProvider();
         Services = provider;
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            AppShutdown.OnCrash(() => provider.GetRequiredService<IPlaybackCoordinator>(), e.ExceptionObject);
 
         // Run migrations synchronously on thread pool to avoid SynchronizationContext deadlock.
         // This must complete before ViewModels access the DB, and must be synchronous
@@ -158,7 +160,11 @@ public partial class App : Application
         var player = provider.GetRequiredService<PlayerViewModel>();
         var wasPlaying = player.IsVideoPlaying;
         AppShutdown.Run(coordinator,
-            () => provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false),
+            () =>
+            {
+                provider.GetRequiredService<MainViewModel>().CancelStartupScan(); // it can hold the database while the saves wait
+                provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false);
+            },
             [player.SaveProgressAsync, () => SaveQueueAsync(provider, wasPlaying)],
             () => provider.DisposeAsync().AsTask());
         Log.CloseAndFlush();
@@ -358,7 +364,7 @@ public partial class App : Application
 
         try
         {
-            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}");
+            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath};Default Timeout=2");
             conn.Open();
 
             string hwDecode     = "auto";
@@ -429,7 +435,7 @@ public partial class App : Application
         if (!File.Exists(dbPath)) return (w, h);
         try
         {
-            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}");
+            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath};Default Timeout=2");
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT key, value FROM app_settings WHERE key IN ('thumbnail_width','thumbnail_height')";
@@ -453,7 +459,7 @@ public partial class App : Application
         if (!File.Exists(dbPath)) return;
         try
         {
-            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}");
+            using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath};Default Timeout=2");
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = $"SELECT key, value FROM app_settings WHERE key IN ('{SettingKeys.AppTheme}', '{SettingKeys.AccentColor}')";

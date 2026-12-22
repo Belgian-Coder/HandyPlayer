@@ -29,6 +29,20 @@ internal static class AppShutdown
         Wait(Task.Run(dispose), SaveTime, "dispose services");
     }
 
+    /// <summary>
+    /// The app is about to end by an error. In HSSP the device plays the script by itself, so it would go on alone.
+    /// </summary>
+    public static void OnCrash(Func<IPlaybackCoordinator> coordinator, object error)
+    {
+        try
+        {
+            Log.Fatal(error as Exception, "HandyPlayer ends by an error: {Error}", error);
+            Wait(Task.Run(() => coordinator().EmergencyStopAsync()), DeviceTime, "stop the device");
+        }
+        catch { /* nothing may hold up the end */ }
+        Log.CloseAndFlush();
+    }
+
     private static Task Start(Func<Task> save)
     {
         try { return save(); }

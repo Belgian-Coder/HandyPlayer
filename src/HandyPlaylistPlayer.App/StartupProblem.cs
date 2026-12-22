@@ -21,6 +21,9 @@ internal static class StartupProblem
                          + (OperatingSystem.IsWindows() ? "Install HandyPlayer again, or unpack the whole ZIP file to a new folder."
                              : OperatingSystem.IsMacOS() ? "Install it with: brew install mpv"
                              : "Install the libmpv package of your Linux distribution.");
+                case SqliteException { SqliteErrorCode: 8 }: // read-only
+                    return $"HandyPlayer may only read its database:\n{Path.Combine(dataDir, "handy.db")}\n\n"
+                         + "Check that this file and its folder are not read-only and that you may write in them.";
                 case SqliteException:
                     return $"HandyPlayer cannot open its database:\n{Path.Combine(dataDir, "handy.db")}\n\n"
                          + "Check that no other program uses the file and that the disk is not full. "

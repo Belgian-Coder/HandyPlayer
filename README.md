@@ -85,7 +85,7 @@ Automatically matches video files with their corresponding funscript files:
 2. **Normalized match** (same folder, tags stripped) - Confidence: 90%
 3. **Cross-folder match** (any folder, normalized name) - Confidence: 70%
 
-Normalization strips brackets, known tags (1080p, 4k, x264, hevc, 60fps, etc.), replaces separators, and lowercases for fuzzy matching.
+Normalization strips brackets, known tags (1080p, 4k, x264, hevc, 60fps, etc.), replaces separators, and lowercases for fuzzy matching. A trailer, teaser, preview or sample counts as another video.
 
 Manual pairings override auto-pairing and are never replaced.
 
