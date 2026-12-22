@@ -1005,12 +1005,13 @@ public partial class PlayerViewModel : ObservableObject
         _currentScriptFileId = OverrideControls.CurrentScriptId = pair?.Id ?? 0;
         await ApplyUsualOffsetAsync();
         if (load != _loadVersion) return;
+        var paused = _coordinator.StopCount != stops && _coordinator.State == PlaybackState.Paused; // the load ends that state
         await _dispatcher.SendAsync(new LoadMediaCommand(CurrentVideoPath, scriptPath));
         if (load != _loadVersion || _coordinator.IsPatternMode) return; // a pattern was started meanwhile
         CurrentScript = _coordinator.CurrentScript;
         IsScriptUnreadable = CurrentScript == null;
         // Stopped meanwhile: stay at the start. Paused meanwhile: go back to the place, but do not play.
-        if (_coordinator.StopCount != stops && _coordinator.State != PlaybackState.Paused) return;
+        if (_coordinator.StopCount != stops && !paused && _coordinator.State != PlaybackState.Paused) return;
         if (positionMs > 0) await _dispatcher.SendAsync(new SeekCommand(positionMs));
         if (!playing || load != _loadVersion || _coordinator.StopCount != stops) return;
         await _dispatcher.SendAsync(new PlayPauseCommand(false));

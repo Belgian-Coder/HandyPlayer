@@ -1536,6 +1536,7 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ImportData(Window window)
     {
+        var imported = false;
         try
         {
             var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -1550,6 +1551,7 @@ public partial class SettingsViewModel : ObservableObject
             await using var stream = await files[0].OpenReadAsync();
             using var reader = new StreamReader(stream);
             await ImportJsonAsync(await reader.ReadToEndAsync());
+            imported = true;
 
             var (gpuApi, iccProfile) = (MpvGpuApiIndex, MpvIccProfile);
 
@@ -1565,6 +1567,11 @@ public partial class SettingsViewModel : ObservableObject
 
             StatusText = (gpuApi, iccProfile) == (MpvGpuApiIndex, MpvIccProfile) ? "Imported successfully."
                 : "Imported successfully. The GPU rendering API and ICC color profile change after a restart.";
+        }
+        catch (Exception ex) when (imported)
+        {
+            _logger.LogError(ex, "Failed to show the imported settings");
+            StatusText = "Imported successfully. Start HandyPlayer again to use all of it.";
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

@@ -8,6 +8,7 @@ using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
 using HandyPlaylistPlayer.Core.Features.Playback.Seek;
 using HandyPlaylistPlayer.Core.Features.Playback.Stop;
 using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
+using HandyPlaylistPlayer.Core.Features.Settings.GetSetting;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
@@ -300,6 +301,37 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
         await _dispatcher.Received(after == PlaybackState.Paused ? 1 : 0).SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
         Assert.Contains("cannot be read", _player.ScriptName, StringComparison.Ordinal); // the fake loads no script
+    }
+
+    /// <summary>The load ends the pause, so the video stayed at 0:00.</summary>
+    [Fact]
+    public async Task OpenScript_WhenPausedBeforeTheLoad_GoesBackToThePlace()
+    {
+        CreateViewModel();
+        Select(Item(1));
+        await Pump();
+        _coordinator.State.Returns(PlaybackState.Playing);
+        _dispatcher.ClearReceivedCalls();
+        var offset = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == SettingKeys.DefaultOffsetMs), Arg.Any<CancellationToken>()).Returns(offset.Task);
+        var hold = HoldLoad(1);
+        var done = Task.CompletedTask;
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekPosition = 42_000;
+            done = _player.UseScriptAsync("/v/other.funscript");
+        });
+        _coordinator.StopCount.Returns(1);
+        _coordinator.State.Returns(PlaybackState.Paused);
+        offset.SetResult(null);
+        await Pump();
+        _coordinator.State.Returns(PlaybackState.Stopped);
+        hold.SetResult(Unit.Value);
+        await Pump();
+        await done;
+
+        await _dispatcher.Received(1).SendAsync(Arg.Is<SeekCommand>(c => c.PositionMs == 42_000), Arg.Any<CancellationToken>());
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
