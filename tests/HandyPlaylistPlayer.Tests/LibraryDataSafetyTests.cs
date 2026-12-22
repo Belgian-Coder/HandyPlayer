@@ -507,6 +507,27 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         await change;
     }
 
+    /// <summary>Some shares give an error every time. The app must not scan them again and again.</summary>
+    [Fact]
+    public async Task Watcher_ThatAlwaysFails_StopsTrying()
+    {
+        await _roots.AddAsync(_dir);
+        using var watcher = Watcher(Substitute.For<IDispatcher>());
+        await watcher.StartAsync();
+        var scans = 0;
+        watcher.LibraryChanged += (_, _) => Interlocked.Increment(ref scans);
+        var watchers = (List<FileSystemWatcher>)typeof(LibraryWatcher)
+            .GetField("_watchers", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(watcher)!;
+        var fail = typeof(LibraryWatcher).GetMethod("OnWatcherError", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        for (var i = 0; i < 12; i++)
+        {
+            if (watchers.ToArray() is [var first, ..]) fail.Invoke(watcher, [first, new ErrorEventArgs(new IOException("not supported"))]);
+            await Task.Delay(120);
+        }
+        Assert.InRange(Volatile.Read(ref scans), 1, 5);
+        Assert.NotEmpty(watchers); // what still works stays
+    }
+
     private static Task NextChange(LibraryWatcher watcher)
     {
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
