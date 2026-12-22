@@ -230,7 +230,7 @@ public partial class MainViewModel : ObservableObject
             // Player tab — hide overlay, player is always visible underneath
             OverlayPage = null;
             IsOverlayVisible = false;
-            _playerViewModel.IsVideoVisible = true;
+            _playerViewModel.IsVideoVisible = !ShowShortcutHelp; // the video would cover the key list
         }
         else
         {

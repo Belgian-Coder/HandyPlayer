@@ -1342,7 +1342,7 @@ public partial class MissingFileViewModel : ObservableObject
     {
         if (_parent.ConfirmAction != null && !await _parent.ConfirmAction(
                 $"Remove '{DisplayName}' from the library?\n\nIts pairing, playlist entries and playback history are removed too.")) return;
-        if (File.Exists(FullPath))
+        if (await Task.Run(() => File.Exists(FullPath))) // a network folder that is gone can take long to answer
         {
             _parent.RemoveMissingFile(this);
             _parent.StatusText = $"'{DisplayName}' is there again, so it stays in the library";

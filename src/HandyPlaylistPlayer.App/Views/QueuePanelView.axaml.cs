@@ -30,9 +30,22 @@ public partial class QueuePanelView : UserControl
             _enterIsDown = true;
             vm.PlayItemCommand.Execute(item); // like a double-click
         }, RoutingStrategies.Tunnel);
-        // On the window: the focus can be elsewhere when the key goes up.
-        AttachedToVisualTree += (_, e) => TopLevel.GetTopLevel(this)?.AddHandler(KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel, true);
-        DetachedFromVisualTree += (_, e) => (e.RootVisual as TopLevel)?.RemoveHandler(KeyUpEvent, OnKeyUp);
+        // On the window: the focus can be elsewhere when the key goes up, also in another app.
+        AttachedToVisualTree += (_, _) =>
+        {
+            _window = TopLevel.GetTopLevel(this) as Window;
+            if (_window == null) return;
+            _window.AddHandler(KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel, true);
+            _window.Deactivated += OnWindowDeactivated;
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_window == null) return;
+            _window.RemoveHandler(KeyUpEvent, OnKeyUp);
+            _window.Deactivated -= OnWindowDeactivated;
+            _window = null;
+            _enterIsDown = false;
+        };
         DataContextChanged += OnDataContextChanged;
 
         // Drag-drop setup
@@ -46,6 +59,9 @@ public partial class QueuePanelView : UserControl
     }
 
     private bool _enterIsDown;
+    private Window? _window;
+
+    private void OnWindowDeactivated(object? sender, EventArgs e) => _enterIsDown = false;
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {

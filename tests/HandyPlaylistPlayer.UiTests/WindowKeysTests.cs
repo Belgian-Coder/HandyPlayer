@@ -303,6 +303,9 @@ public sealed class WindowKeysTests(UiFixture ui)
         var (main, player) = (d.Main, d.Main.Player);
         main.ShowShortcutHelp = true;
         Assert.False(player.IsVideoVisible);
+        main.SelectedNavIndex = 1;
+        main.SelectedNavIndex = 0; // F does this too
+        Assert.False(main.Player.IsVideoVisible);
         main.ShowShortcutHelp = false;
         Assert.True(player.IsVideoVisible);
         return Task.CompletedTask;
@@ -315,11 +318,17 @@ public sealed class WindowKeysTests(UiFixture ui)
         var panel = d.Main.Player.QueuePanel;
         var wasVisible = panel.IsVisible;
         panel.IsVisible = true;
+        // Real files: the queue skips a missing one by itself.
+        var folder = Directory.CreateTempSubdirectory("handyplayer-enter-");
         try
         {
             queue.Clear();
-            queue.Enqueue(Enumerable.Range(1, 3).Select(i => new QueueItem
-                { Video = new MediaItem { Id = 9100 + i, Filename = $"Part {i}.mp4", FullPath = $"/none/Part {i}.mp4", Extension = ".mp4" } }));
+            queue.Enqueue(Enumerable.Range(1, 3).Select(i =>
+            {
+                var path = Path.Combine(folder.FullName, $"Part {i}.mp4");
+                File.WriteAllText(path, "");
+                return new QueueItem { Video = new MediaItem { Id = 9100 + i, Filename = Path.GetFileName(path), FullPath = path, Extension = ".mp4" } };
+            }));
             UiDriver.Pump();
             var list = d.FindByName<ListBox>("QueueList");
             Assert.True(list.ContainerFromIndex(2)!.Focus());
@@ -347,6 +356,7 @@ public sealed class WindowKeysTests(UiFixture ui)
             queue.Clear();
             panel.IsVisible = wasVisible;
             UiDriver.Pump();
+            folder.Delete(true);
         }
     });
 }
