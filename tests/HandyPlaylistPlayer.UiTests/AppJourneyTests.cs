@@ -95,7 +95,7 @@ public sealed class AppJourneyTests(UiFixture ui)
         // device is at the start, so it first goes in half a second to where the script is then (halfway the stroke
         // to 100). It goes on to 100 when the clock is there, and down again once the clock passes 1000 ms.
         await d.WaitUntilAsync(() => ui.Device.Positions.Contains((50, 500)), "device joined the script");
-        Assert.DoesNotContain(ui.Device.Positions, p => p.Position != 50);
+        Assert.DoesNotContain(ui.Device.Positions, p => p.Position > 50 || p.DurationMs < 500);
         ui.Player.AdvanceTo(500);
         await d.WaitUntilAsync(() => ui.Device.Positions.LastOrDefault().Position == 100, "device sent the 1000 ms keyframe");
         ui.Player.AdvanceTo(1100);

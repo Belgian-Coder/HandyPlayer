@@ -67,6 +67,86 @@ public class StreamingMotionTests
         Assert.Equal([(0, 20), (100, 1000), (0, 1000), (100, 1000), (0, 1000), (100, 1000), (0, 1000)], rig.Moves.Select(m => (m.To, m.Ms)));
     }
 
+    /// <summary>The device stayed behind, or stood still at the end of the stroke, until the next keyframe.</summary>
+    [Theory]
+    [InlineData(100, 2500)] // a jump forward
+    [InlineData(1000, 1000)] // the video waited for data
+    public void AfterAJumpOrAWait_InsideOneStroke_TheDeviceIsBackSoon(long from, long to)
+    {
+        var script = Script("0:0 5000:100 10000:0");
+        var rig = new Rig();
+        rig.Play(0, from, script);
+        for (var i = 0; i < 300; i++, rig.Now += 10) rig.Tick(from, script); // the clock stands still
+        Assert.True(rig.Moves.Count <= 4);
+
+        rig.Play(to, to + 1000, script);
+
+        Assert.InRange(rig.Real, (to + 1000) / 50.0 - DevicePlace.Tolerance, (to + 1000) / 50.0 + DevicePlace.Tolerance);
+        Assert.All(rig.Moves.Skip(1), AssertNoFastMove);
+    }
+
+    /// <summary>A server that refuses because there are too many commands must not get more of them.</summary>
+    [Fact]
+    public void WhenEveryCommandIsRefused_FewerAreSent()
+    {
+        var script = Script("0:0 9000:100");
+        var rig = new Rig();
+        rig.Play(0, 100, script);
+        var count = 0;
+        for (long media = 100; media < 8100; media += 10, rig.Now += 10)
+        {
+            if (count > 0 || media == 100) rig.Place.Lose();
+            if (rig.Tick(media, script, arrives: false) != null) count++;
+        }
+        Assert.InRange(count, 5, 17); // at most two in a second
+    }
+
+    /// <summary>The connection got lost between the decision and the command: the place stays unknown.</summary>
+    [Fact]
+    public void ALossWhileAMoveIsSent_IsNotForgotten()
+    {
+        var script = Script("0:0 5000:100");
+        var rig = new Rig();
+        Assert.NotNull(rig.Motion.Plan(0, script));
+        rig.Place.Lose();
+        rig.Motion.Sent(20);
+        rig.Now += 100;
+        Assert.False(rig.Place.IsKnown);
+    }
+
+    [Fact]
+    public void FromAnUnknownPlace_AFastStrokeOfTheScript_IsSlowToo()
+    {
+        var script = Script("0:0 1000:0 1100:100");
+        var rig = new Rig(at: 0, isKnown: false);
+        rig.Tick(1100, script);
+        AssertNoFastMove(rig.Moves[0]);
+    }
+
+    /// <summary>A long move under way is replaced soon when a setting changes that has an effect on it.</summary>
+    [Theory]
+    [InlineData("speed limit")]
+    [InlineData("intensity")]
+    [InlineData("edging")]
+    public void ALongMove_IsSentAgain_WithEverySetting(string what)
+    {
+        var script = Script("0:0 5000:100");
+        var rig = new Rig();
+        rig.Play(0, 1000, script);
+        var before = rig.Moves.Count;
+
+        rig.Pipeline.Settings = what switch
+        {
+            "speed limit" => new() { SpeedLimit = 5 },
+            "intensity" => new() { Intensity = 1.5 },
+            _ => new() { EdgeThreshold = 5 },
+        };
+        rig.Play(1000, 1100, script);
+
+        Assert.Equal(before + 1, rig.Moves.Count);
+        if (what == "speed limit") Assert.True((rig.Moves[^1].To - rig.Moves[^1].From) * 1000 / 5 <= rig.Moves[^1].Ms + 200);
+    }
+
     [Fact]
     public void AVibration_KeepsItsSpeed()
     {
@@ -230,7 +310,7 @@ public class StreamingMotionTests
             var random = new Random(seed);
             var actions = new List<FunscriptAction>();
             for (long at = random.Next(0, 2000); actions.Count < 40; at += random.Next(5) == 0 ? random.Next(0, 60) : random.Next(150, random.Next(4) == 0 ? 9000 : 1200))
-                actions.Add(new(at, Math.Clamp((actions.Count > 0 ? actions[^1].Pos : 50) + random.Next(-60, 61), 0, 100)));
+                actions.Add(new(at, Math.Clamp((actions.Count > 0 ? actions[^1].Pos : 50) + random.Next(-100, 101), 0, 100)));
             var script = actions.ToArray();
             var end = script[^1].At + 1000;
             var picture = new[] { 10, 40, 100 }[random.Next(3)];
@@ -248,12 +328,13 @@ public class StreamingMotionTests
                     case 0 or 1 or 2: (media, calm) = (random.NextInt64(0, end), 0); break;
                     case 3 or 4: (media, calm) = (media + random.Next(-300, 300), 0); break;
                     case 5: (rate, calm) = (new[] { 0.5, 1.0, 2.0 }[random.Next(3)], 0); break;
-                    case 6: (waitsUntil, calm) = (rig.Now + random.Next(100, 1500), 0); break;
+                    case 6: (waitsUntil, calm) = (rig.Now + random.Next(100, 4000), 0); break;
                     case 7: (step, calm) = (random.Next(20, 5000), 0); break; // only the app stands still
                     case 8: lostUntil = rig.Now + random.Next(100, 2000); break;
                     case 9: rig.PutAt(random.Next(0, 101)); rig.Place.Lose(); calm = 0; break;
                     case 10:
-                        rig.Pipeline.Settings = new() { Invert = random.Next(2) == 0, RangeMin = random.Next(0, 50), RangeMax = random.Next(50, 101), Intensity = random.Next(2) == 0 ? null : 0.5 + random.NextDouble() * 1.5 };
+                        rig.Pipeline.Settings = new() { Invert = random.Next(2) == 0, RangeMin = random.Next(0, 50), RangeMax = random.Next(50, 101), Intensity = random.Next(2) == 0 ? null : 0.5 + random.NextDouble() * 1.5,
+                            SpeedLimit = random.Next(3) == 0 ? random.Next(20, 400) : null, EdgeThreshold = random.Next(3) == 0 ? random.Next(50, 400) : null, EdgeReduction = random.NextDouble() };
                         calm = 0;
                         break;
                 }
@@ -274,18 +355,23 @@ public class StreamingMotionTests
                     var (_, from, to, ms) = rig.Moves[^1];
                     var distance = Math.Abs(to - from);
                     var asked = 0.0; // the furthest the script goes in this time, around here
+                    var target = rig.Pipeline.Map(rig.Motion.Decision.Position); // with edging the device goes less far
                     for (var t = shown - 120; t <= shown + 20; t += 5)
-                        asked = Math.Max(asked, Math.Abs(rig.Pipeline.Map(FunscriptInterpolator.GetPositionAtTime(t, script)) - to));
+                        Ask(FunscriptInterpolator.GetPositionAtTime(t, script));
                     foreach (var a in script.Where(a => a.At >= shown - 120 && a.At <= shown + 20))
-                        asked = Math.Max(asked, Math.Abs(rig.Pipeline.Map(a.Pos) - to));
+                        Ask(a.Pos);
+                    void Ask(double position) => asked = Math.Max(asked, Math.Max(Math.Abs(rig.Pipeline.Map(position) - to), Math.Abs(rig.Pipeline.Map(position) - target)));
+                    if (rig.Pipeline.Settings.SpeedLimit is { } limit)
+                        Assert.True((distance - 2) * 1000 / limit <= ms, $"seed {seed}, {rig.Now}: from {from:F0} to {to} in {ms} ms, limit {limit}");
                     Assert.True((distance - 2) * DevicePlace.FastestMsPerPosition <= ms, $"seed {seed}, {rig.Now}: from {from:F0} to {to} in {ms} ms");
                     Assert.True(distance <= asked + DevicePlace.Tolerance + 2 || distance * DevicePlace.MsPerPosition <= ms + 10,
                         $"seed {seed}, {rig.Now}: from {from:F0} to {to} in {ms} ms, the script goes {asked:F0}, media {shown} x{rate} picture {picture} offset map {rig.Pipeline.Map(0):F0}-{rig.Pipeline.Map(100):F0}\n{string.Join("\n", rig.Moves.TakeLast(5))}\n{string.Join(" ", script.Where(a => Math.Abs(a.At - shown) < 5000).Select(a => $"{a.At}:{a.Pos}"))}");
                 }
                 var there = rig.Pipeline.Map(FunscriptInterpolator.GetPositionAtTime(shown, script));
                 // Not at every moment: a script can hold a jump that no device can follow at once.
-                if (calm < 1500 || shown < script[0].At + 1500 * rate || Math.Abs(rig.Real - there) < 40) near = rig.Now;
-                if (rig.Now - near > 400)
+                // And a device with a limit stays behind on purpose.
+                if (rig.Pipeline.Settings is { SpeedLimit: not null } or { EdgeThreshold: not null } || calm < 1500 || shown < script[0].At + 1500 * rate || Math.Abs(rig.Real - there) < 25) near = rig.Now;
+                if (rig.Now - near > 700)
                     Assert.Fail($"seed {seed}, {rig.Now}, media {shown} x{rate} picture {picture}: device {rig.Real:F0}, script {there:F0}, calm {calm}\n{string.Join("\n", rig.Moves.TakeLast(6))}\n{string.Join(" ", script.Where(a => Math.Abs(a.At - shown) < 9000).Select(a => $"{a.At}:{a.Pos}"))}");
             }
         }

@@ -125,6 +125,7 @@ public class HandyApiClient : IDeviceBackend
                 _httpClient = null;
             }
             BeginStop();
+            CountLostMove(); // nobody knows where the other device is
             _playsInFlight = new int[1];
             _deviceMayMove = false;
             _lastStopFailed = false;
@@ -912,7 +913,7 @@ public class HandyApiClient : IDeviceBackend
     {
         if (_httpClient == null)
         {
-            Interlocked.Increment(ref _lostMoves);
+            CountLostMove();
             return Task.CompletedTask;
         }
 
@@ -1041,15 +1042,23 @@ public class HandyApiClient : IDeviceBackend
 
     private const int LateAnswerMs = 1000;
     private int _lostMoves;
-    private long _unansweredSince; // 0 = every move was answered
 
-    public int LostMoves => Volatile.Read(ref _lostMoves)
-        + (Interlocked.Read(ref _unansweredSince) is var since && since != 0 && Environment.TickCount64 - since > LateAnswerMs ? 1 : 0);
+    public int LostMoves => Volatile.Read(ref _lostMoves);
+
+    /// <summary>
+    /// A move that is refused, late or without an answer. A late one counts twice: when it is late, and when it is answered
+    /// at last, because it can have reached the device after a newer one.
+    /// </summary>
+    private void CountLostMove() => Interlocked.Increment(ref _lostMoves);
 
     /// <summary>Returns false when the command did not work and may be sent again.</summary>
     private async Task<bool> SendHdspPositionAsync(int position, int durationMs, int count, bool first, CancellationToken ct)
     {
-        if (_httpClient is not { } client) return true;
+        if (_httpClient is not { } client)
+        {
+            CountLostMove();
+            return true;
+        }
         try
         {
             var shouldLog = count <= 10 || count % 100 == 0;
@@ -1063,13 +1072,14 @@ public class HandyApiClient : IDeviceBackend
             using var content = CreatePositionContent(position, durationMs);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(HdspTimeout);
-            Interlocked.CompareExchange(ref _unansweredSince, Environment.TickCount64, 0);
-            using var response = await client.PutAsync("hdsp/xpt", content, timeout.Token);
+            var answer = client.PutAsync("hdsp/xpt", content, timeout.Token);
+            var isLate = await Task.WhenAny(answer, Task.Delay(LateAnswerMs, CancellationToken.None)) != answer;
+            if (isLate) CountLostMove();
+            using var response = await answer;
             var body = await response.Content.ReadAsStringAsync(timeout.Token);
             var error = HandyApiException.FromResponse(response, body);
 
-            Interlocked.Exchange(ref _unansweredSince, 0);
-            if (error != null) Interlocked.Increment(ref _lostMoves);
+            if (isLate || error != null) CountLostMove();
             if (error == null)
             {
                 _consecutiveFailures = 0;
@@ -1086,14 +1096,12 @@ public class HandyApiClient : IDeviceBackend
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            Interlocked.Exchange(ref _unansweredSince, 0);
-            Interlocked.Increment(ref _lostMoves); // nobody knows whether it arrived
+            CountLostMove(); // nobody knows whether it arrived
             return true;
         }
         catch (Exception ex) // includes HTTP timeouts, which surface as OperationCanceledException
         {
-            Interlocked.Exchange(ref _unansweredSince, 0);
-            Interlocked.Increment(ref _lostMoves);
+            CountLostMove();
             _logger.LogWarning(ex, "HDSP send failed: pos={Position} dur={Duration}", position, durationMs);
             if (first) OnSendFailed();
         }

@@ -134,6 +134,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (_deviceBackend != null)
             _deviceBackend.ConnectionStateChanged -= OnDeviceStateChanged;
 
+        if (!ReferenceEquals(_deviceBackend, backend)) _place.Lose();
         _deviceBackend = backend;
         _deviceBackend.ConnectionStateChanged += OnDeviceStateChanged;
     }

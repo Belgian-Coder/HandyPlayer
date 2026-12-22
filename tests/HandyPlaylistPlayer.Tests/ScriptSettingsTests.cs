@@ -305,6 +305,7 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
     /// <summary>A pause sent the device to 0, but it is not there: the first move of the next play may not be a fast one.</summary>
     [Theory]
     [InlineData("the command got lost")]
+    [InlineData("another device")]
     [InlineData("the calibration moved it")]
     [InlineData("an emergency stop")]
     public async Task ThePlayAfterSomethingElse_StartsSlowly(string what)
@@ -323,7 +324,14 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken);
         await coordinator.MoveToBottomAsync();
         await Task.Delay(600, TestContext.Current.CancellationToken); // down, as far as the app knows
-        if (what == "the command got lost") device.LostMoves.Returns(1);
+        if (what == "another device")
+        {
+            device = Substitute.For<IDeviceBackend>();
+            device.IsStreamingMode.Returns(true);
+            device.ConnectionState.Returns(DeviceConnectionState.Connected);
+            coordinator.SetDeviceBackend(device);
+        }
+        else if (what == "the command got lost") device.LostMoves.Returns(1);
         else if (what == "an emergency stop") await coordinator.EmergencyStopAsync();
         else coordinator.DeviceMovesElsewhere();
         device.ClearReceivedCalls();
@@ -334,6 +342,31 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
 
         var first = device.ReceivedCalls().First(call => call.GetMethodInfo().Name == nameof(IDeviceBackend.SendPositionAsync));
         Assert.Equal((0, 500), (first.GetArguments()[0], first.GetArguments()[1]));
+    }
+
+    /// <summary>
+    /// A pause cancelled the move that was on its way. That counted as lost, so with a speed limit the next play sent the
+    /// device to 0 again, where it was already, and waited up to 10 seconds.
+    /// </summary>
+    [Fact]
+    public async Task APause_DoesNotCancelTheMoveOnItsWay()
+    {
+        var player = Substitute.For<IMediaPlayer>();
+        player.State.Returns(PlaybackState.Playing);
+        var device = Substitute.For<IDeviceBackend>();
+        var tokens = new System.Collections.Concurrent.ConcurrentQueue<CancellationToken>();
+        device.SendPositionAsync(default, default, default).ReturnsForAnyArgs(Task.CompletedTask).AndDoes(call => tokens.Enqueue(call.Arg<CancellationToken>()));
+        foreach (var limit in (double?[])[null, 200])
+        {
+            var pipeline = new ScriptTransformPipeline { Settings = new() { SpeedLimit = limit } };
+            using var engine = new StreamingTickEngine(player, device, new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, pipeline, NullLogger.Instance, tickRateMs: 10);
+            await engine.StartAsync(TestContext.Current.CancellationToken);
+            await Task.Delay(limit == null ? 200 : 900, TestContext.Current.CancellationToken);
+            await engine.StopAsync();
+        }
+
+        Assert.True(tokens.Count > 2);
+        Assert.DoesNotContain(tokens, token => token.IsCancellationRequested);
     }
 
     [Fact]

@@ -727,6 +727,50 @@ public class DeviceSafetyTests
         await WaitFor(() => client.LostMoves != before, "the lost move");
     }
 
+    /// <summary>One move is late, and the next one is refused: also that loss is counted, whatever the late one does.</summary>
+    [Fact]
+    public async Task Hdsp_ALostMove_IsNotHidden_ByALateOne()
+    {
+        var late = new TaskCompletionSource<string>();
+        var count = 0;
+        var api = new FakeApi(c => c != "xpt" ? Task.FromResult(Ok) : Interlocked.Increment(ref count) == 1 ? late.Task : Task.FromResult(PlayFailed));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.SendPositionAsync(100, 500, Ct);
+        await WaitFor(() => client.LostMoves == 1, "the late move");
+        Assert.Equal(1, client.LostMoves); // once, not at every look
+
+        await client.SendPositionAsync(0, 500, Ct);
+        await WaitFor(() => client.LostMoves == 2, "the refused move");
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>The late one reaches the device after the newer one: then it goes to the wrong place.</summary>
+    [Fact]
+    public async Task Hdsp_ALateMove_ThatArrivesAfterANewerOne_CountsAgain()
+    {
+        var late = new TaskCompletionSource<string>();
+        var count = 0;
+        var api = new FakeApi(c => c == "xpt" && Interlocked.Increment(ref count) == 1 ? late.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.SendPositionAsync(100, 500, Ct);
+        await client.SendPositionAsync(0, 500, Ct); // answered at once: that says nothing about the first
+        await WaitFor(() => client.LostMoves == 1, "the late move");
+        late.SetResult(Ok);
+        await WaitFor(() => client.LostMoves == 2, "its answer");
+    }
+
+    [Fact]
+    public async Task AnotherConnectionKey_IsAnotherDevice()
+    {
+        var client = Create(new FakeApi(_ => Task.FromResult(Ok)), HandyProtocol.HDSP);
+        var before = client.LostMoves;
+        client.SetConnectionKey("another-key");
+        Assert.NotEqual(before, client.LostMoves);
+        await client.DisconnectAsync();
+    }
+
     [Fact]
     public async Task Hdsp_OneRefusedMove_StartsNoReconnect()
     {

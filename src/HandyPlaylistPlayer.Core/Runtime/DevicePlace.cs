@@ -30,6 +30,7 @@ public sealed class DevicePlace(Func<long>? clock = null)
     private long _startMs;
     private int _durationMs; // 0 = no move
     private int _lostMoves;
+    private int _losses;
 
     /// <summary>The lowest and the highest position where the device can be now.</summary>
     public (double Low, double High) Range
@@ -52,11 +53,19 @@ public sealed class DevicePlace(Func<long>? clock = null)
         get { lock (_lock) return _durationMs == 0 ? 0 : (int)Math.Max(0, _startMs + _durationMs - _clock()); }
     }
 
+    /// <summary>How often <see cref="Lose"/> was called.</summary>
+    public int Losses
+    {
+        get { lock (_lock) return _losses; }
+    }
+
     /// <summary>The device was sent to a position.</summary>
-    public void MovesTo(double position, int durationMs)
+    /// <param name="losses">Of when this move was decided: a loss since then can be a loss of this move too.</param>
+    public void MovesTo(double position, int durationMs, int? losses = null)
     {
         lock (_lock)
         {
+            if (losses is { } then && then != _losses) return;
             var now = _clock();
             (_low, _high) = RangeAt(now);
             (_to, _startMs, _durationMs) = (position, now, Math.Max(1, durationMs));
@@ -66,7 +75,7 @@ public sealed class DevicePlace(Func<long>? clock = null)
     /// <summary>Something else moved it, or a command did not arrive.</summary>
     public void Lose()
     {
-        lock (_lock) (_low, _high, _durationMs) = (0, 100, 0);
+        lock (_lock) (_low, _high, _durationMs, _losses) = (0, 100, 0, _losses + 1);
     }
 
     /// <param name="lostMoves">Of the device: <see cref="Interfaces.IDeviceBackend.LostMoves"/>.</param>
@@ -76,15 +85,15 @@ public sealed class DevicePlace(Func<long>? clock = null)
     }
 
     /// <summary>
-    /// How long a move must take. As long as the script asks, when the device is about where the script expects it; else at
-    /// least <see cref="MsPerPosition"/>. With a speed limit it never goes faster than that.
+    /// How long a move must take. As long as the script asks, when the device is known to be about where the script expects
+    /// it; else at least <see cref="MsPerPosition"/>. With a speed limit it never goes faster than that.
     /// </summary>
     /// <param name="scriptDistance">How far the script itself goes in that time.</param>
     public int DurationTo(double position, int durationMs, double scriptDistance, double? speedLimit = null)
     {
         var (low, high) = Range;
         var distance = Math.Max(Math.Abs(position - low), Math.Abs(position - high));
-        var least = distance * (distance <= scriptDistance + Tolerance ? FastestMsPerPosition : MsPerPosition);
+        var least = distance * (high - low <= Tolerance && distance <= scriptDistance + Tolerance ? FastestMsPerPosition : MsPerPosition);
         if (speedLimit is > 0 and var limit) least = Math.Max(least, distance * 1000 / limit);
         return Math.Max(durationMs, (int)Math.Ceiling(Math.Min(least, LongestMs)));
     }
