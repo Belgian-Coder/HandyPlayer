@@ -150,6 +150,10 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
 - **On failure** the line names the failed step and its log path on the build
   machine; the full result is in `.harness/remote-release/last-<target>-<mode>.json`.
   Fix the cause before running again; do not rerun unchanged code.
+- **Check a branch while you edit on:** `bash eng/check-branch.sh <branch> [win-x64|osx-arm64]` validates its
+  newest commit from its own clean copy (about 1 minute, up to 15 minutes in the queue) and prints compile errors
+  and failed tests. `bash eng/check-branch.sh --old <commit> <branch> <source paths>` runs the new tests with old
+  source: they must fail there.
 - **Quick checks stay local:** focused tests for the files you changed. Never
   start two heavy runs at once.
 - **Busy machines: it waits.** When every allowed machine is busy, `build.py`
