@@ -10,6 +10,9 @@ the library, the queue and the keyboard do what you expect. It has no new depend
 - The two Range sliders can no longer cross. That turned the movement around.
 - With HSSP, the script settings that have no effect are off. Settings explain in plain
   words who plays the script.
+- Emergency Stop also works while the next video is still being opened, and while Settings waits
+  for a new shortcut.
+- An old preset with a crossed range moves the device as before, and now shows it as "Invert".
 - "Reset" in the script settings no longer sends the offset 0 for a moment.
 
 ## Playing
@@ -18,6 +21,7 @@ the library, the queue and the keyboard do what you expect. It has no new depend
 - Next goes to the next video when "Repeat this video" is on.
 - A video in the queue uses the script and the offset that it has now, not those of the
   moment you added it.
+- A video that was moved while it waited in the queue plays from its new place.
 - After "Open Script" the offset is no longer saved to the script that you had before.
 
 ## Keyboard
@@ -25,6 +29,7 @@ the library, the queue and the keyboard do what you expect. It has no new depend
 - Enter plays the video that has the focus, in the library and in the queue. Space checks a
   video in the library.
 - Enter also connects after you type the connection key, and saves the name of a playlist.
+- Messages about a key are also visible above the video, and the list of keys is no longer behind it.
 - Tab can no longer become a shortcut. That made every page unusable without a mouse.
 
 ## Library, queue and playlists
@@ -33,6 +38,8 @@ the library, the queue and the keyboard do what you expect. It has no new depend
 - The chosen card in the grid has a coloured border, and every card has a box to check it.
 - "Fix Missing" shows the full file name, asks before it removes a file from the library, and
   closes when nothing is missing.
+- "Fix Missing" keeps a file that is there again. When you moved a file and scanned it, removing the
+  old one keeps its position, script and playlists.
 - "Scan All" names the skipped files of every folder, and also the folders that were not there.
 - "Set Script Offset" says so when the video has no script.
 - The buttons for shuffle and repeat show clearly when they are on. An empty queue has a
