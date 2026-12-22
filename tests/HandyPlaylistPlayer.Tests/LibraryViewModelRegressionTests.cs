@@ -162,16 +162,17 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             overrides.ApplyPlaylistPreset(null);
             Assert.Equal((20, 50, 150, 40), Now());
 
-            overrides.ApplyPlaylistPreset(5);
-            WaitFor(overrides.DeletePresetCommand.ExecuteAsync(null));
-            Assert.Equal((20, 50, 150, 40), Now());
-
             // The old minimum is above the new maximum: the device would not move any more.
             overrides.RangeMin = 45;
             overrides.ApplyPlaylistPreset(6);
             overrides.RangeMax = 30;
             overrides.ApplyPlaylistPreset(null);
             Assert.Equal((0, 30), (overrides.RangeMin, overrides.RangeMax));
+            (overrides.RangeMin, overrides.RangeMax) = (20, 50);
+
+            overrides.ApplyPlaylistPreset(5);
+            WaitFor(overrides.DeletePresetCommand.ExecuteAsync(null));
+            Assert.Equal((20, 50, 150, 40), Now());
         });
     }
 
@@ -289,6 +290,22 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal([3, 4], panel.Items.Select(i => i.QueueItem.Video.Id));
+        });
+    }
+
+    /// <summary>The library keeps names without extension, so a dot in one is a part of it.</summary>
+    [Fact]
+    public void Queue_ShowsAndSortsTheWholeName()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            queue.Enqueue(new[] { "Show.S01E02", "Show.S01E01", "Opened.mp4" }.Select(name => new QueueItem { Video = new MediaItem { Filename = name } }));
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+
+            panel.SortQueueCommand.Execute("Title");
+
+            Assert.Equal(["Opened", "Show.S01E01", "Show.S01E02"], panel.Items.Select(i => i.DisplayName));
         });
     }
 

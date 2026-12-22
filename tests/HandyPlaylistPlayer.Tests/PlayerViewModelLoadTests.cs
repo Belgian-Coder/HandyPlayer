@@ -106,6 +106,8 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 123_000L);
             Dispatcher.UIThread.RunJobs();
             _media.ClearReceivedCalls();
+            _player.OverrideControls.Presets.Add(new Preset { Id = 2, PlaylistId = 5, RangeMax = 60 });
+            _player.OverrideControls.ApplyPlaylistPreset(5);
             if (clear) queue.Clear();
             else queue.Remove(0);
         });
@@ -117,6 +119,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _media.Received(1).SaveLastPositionAsync(1, 123_000);
         await _media.DidNotReceive().SaveLastPositionAsync(1, 0);
         Assert.Empty(_player.CurrentVideoPath);
+        Assert.Equal(100, _player.OverrideControls.RangeMax); // the playlist is over
 
         // The video engine still has it, but Play must not start it again
         avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
@@ -505,6 +508,26 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
 
         await UseScript("/v/7.funscript");
         Assert.Equal((7, -120), (_player.OverrideControls.CurrentScriptId, _player.OverrideControls.OffsetMs));
+    }
+
+    [Fact]
+    public async Task TheOffsetOfTheVideoBefore_ThatComesLate_IsNotUsed()
+    {
+        CreateViewModel();
+        var item = Item(1);
+        item.Script = Script(7);
+        var slow = new TaskCompletionSource<Pairing?>();
+        _pairs.GetForVideoAsync(1).Returns(slow.Task);
+        var late = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => late = _player.ApplyPairingOffsetAsync(item));
+
+        Select(Item(2));
+        await Pump();
+        avalonia.RunOnUiThread(() => slow.SetResult(new Pairing { VideoFileId = 1, ScriptFileId = 7, OffsetMs = -120 }));
+        await Pump();
+        await late;
+
+        Assert.Equal(0, _player.OverrideControls.OffsetMs);
     }
 
     private async Task UseScript(string path)

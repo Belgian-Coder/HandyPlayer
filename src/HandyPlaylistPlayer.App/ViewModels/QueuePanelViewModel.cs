@@ -10,6 +10,7 @@ using HandyPlaylistPlayer.Core.Features.Playlists.AddPlaylistItems;
 using HandyPlaylistPlayer.Core.Features.Playlists.CreatePlaylist;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
+using HandyPlaylistPlayer.Core.Services;
 
 namespace HandyPlaylistPlayer.App.ViewModels;
 
@@ -281,6 +282,10 @@ public partial class QueuePanelViewModel : ObservableObject
         OnPropertyChanged(nameof(IsRepeatActive));
     }
 
+    /// <summary>The library keeps names without extension, so "Show.S01E01" must stay whole; a video opened directly has one.</summary>
+    internal static string NameOf(MediaItem video) =>
+        LibraryIndexer.IsVideoFile(Path.GetExtension(video.Filename)) ? Path.GetFileNameWithoutExtension(video.Filename) : video.Filename;
+
     [RelayCommand]
     private void SortQueue(string? mode)
     {
@@ -288,18 +293,14 @@ public partial class QueuePanelViewModel : ObservableObject
 
         Comparison<QueueItem> comparison = mode switch
         {
-            "TitleDesc"    => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(
-                                 Path.GetFileNameWithoutExtension(b.Video.Filename),
-                                 Path.GetFileNameWithoutExtension(a.Video.Filename)),
+            "TitleDesc"    => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(NameOf(b.Video), NameOf(a.Video)),
             "Duration"     => (a, b) => (a.Video.DurationMs ?? 0).CompareTo(b.Video.DurationMs ?? 0),
             "DurationDesc" => (a, b) => (b.Video.DurationMs ?? 0).CompareTo(a.Video.DurationMs ?? 0),
             "Unwatched"    => (a, b) => (a.Video.WatchedAt.HasValue ? 1 : 0)
                                             .CompareTo(b.Video.WatchedAt.HasValue ? 1 : 0),
             "Watched"      => (a, b) => (b.Video.WatchedAt.HasValue ? 1 : 0)
                                             .CompareTo(a.Video.WatchedAt.HasValue ? 1 : 0),
-            _              => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(
-                                 Path.GetFileNameWithoutExtension(a.Video.Filename),
-                                 Path.GetFileNameWithoutExtension(b.Video.Filename)),
+            _              => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(NameOf(a.Video), NameOf(b.Video)),
         };
 
         // Temporarily unsubscribe so deferred CollectionChanged posts don't duplicate items
@@ -485,7 +486,7 @@ public partial class QueueItemViewModel : ObservableObject
     [ObservableProperty] private bool _isDropTarget;
     [ObservableProperty] private Avalonia.Media.Imaging.Bitmap? _thumbnail;
 
-    public string DisplayName => Path.GetFileNameWithoutExtension(QueueItem.Video.Filename);
+    public string DisplayName => QueuePanelViewModel.NameOf(QueueItem.Video);
     public bool HasScript => QueueItem.Script != null;
     internal void SetDuration(long durationMs)
     {

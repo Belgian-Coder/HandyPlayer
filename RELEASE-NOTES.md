@@ -45,8 +45,8 @@ the library, the queue and the keyboard do what you expect. It has no new depend
 - "Fix Missing" keeps a file that is there again. When you moved a file and scanned it, removing the
   old one keeps its position, script and playlists.
 - Deleting a video that you opened with "Open Video" keeps a script that another video uses.
+- The queue shows and sorts whole names: "Show.S01E01" was only "Show".
 - Another playlist no longer shows the videos of the one before while it loads.
-- "Session 180" no longer gets the script of "Session 360".
 - A network folder that does not answer no longer holds up the other library folders.
 - An M3U file with internet addresses or with "#" in a file name is read correctly.
 - A library that a newer HandyPlayer used is not opened by an older one, so nothing is damaged.

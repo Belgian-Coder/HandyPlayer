@@ -560,6 +560,7 @@ public partial class PlayerViewModel : ObservableObject
         {
             // A pattern runs on its own script and goes on.
             var pattern = _coordinator.IsPatternMode;
+            OverrideControls.ApplyPlaylistPreset(null); // the playlist is over
             _videoRemoved = true;
             CurrentVideoPath = string.Empty;
             CurrentScriptPath = string.Empty;
@@ -1342,6 +1343,7 @@ public partial class PlayerViewModel : ObservableObject
             if (_pairingRepo != null && script != null)
             {
                 var pairing = await _pairingRepo.GetForVideoAsync(item.Video.Id);
+                if (_queue.CurrentItem is { } now && now.Video != item.Video) return; // another video started: it has its own
                 if (pairing != null && pairing.ScriptFileId == script.Id && pairing.OffsetMs != 0)
                 {
                     ApplyOffset(pairing.OffsetMs, pinned: true);
