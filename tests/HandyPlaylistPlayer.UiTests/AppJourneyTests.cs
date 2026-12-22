@@ -171,7 +171,8 @@ public sealed class AppJourneyTests(UiFixture ui)
         Assert.True(d.Find("Player.PlayPause").Focus());
 
         d.Press(Key.Space, PhysicalKey.Space);
-        await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Paused, "paused by Space");
+        // The coordinator, not the player: that one is paused first, and a Space in between pauses again.
+        await d.WaitUntilAsync(() => d.Service<IPlaybackCoordinator>().State == PlaybackState.Paused, "paused by Space");
 
         d.Press(Key.Space, PhysicalKey.Space);
         await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Playing, "resumed by Space");
