@@ -53,6 +53,8 @@ public class AutoPairingEngineTests
     [InlineData("Scene", "Scene_180", true)]
     [InlineData("Session 180", "Session 360", false)]
     [InlineData("Session", "Session 180|Session 360", false)]
+    [InlineData("Session", "Session 180|Session_180", true)]
+    [InlineData("Session", "Session 180|Session_180|Session 360", false)]
     public async Task ANumberThatOnlyOneNameHas_IsNoOtherVideo(string video, string scripts, bool pairs)
     {
         _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", video)]);

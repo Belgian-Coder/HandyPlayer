@@ -166,8 +166,10 @@ public class AutoPairingEngine(
 
                 var name = WithoutNumber(normalized);
                 if (name == normalized || name.Length == 0) continue;
-                if (!_withNumberAny.TryAdd(name, s)) _withNumberAny[name] = null;
-                if (dir != null && !_withNumberSameFolder.TryAdd((dir, name), s)) _withNumberSameFolder[(dir, name)] = null;
+                // A second script with the same number is no other video.
+                if (!_withNumberAny.TryAdd(name, s) && _withNumberAny[name] != any[normalized]) _withNumberAny[name] = null;
+                if (dir != null && !_withNumberSameFolder.TryAdd((dir, name), s)
+                    && _withNumberSameFolder[(dir, name)] != sameFolder[(dir, normalized)]) _withNumberSameFolder[(dir, name)] = null;
             }
 
             _normalizedSameFolder = sameFolder;

@@ -705,6 +705,9 @@ public class HandyApiClient : IDeviceBackend
             epoch = BeginStart();
         }
 
+        // The rest does not need the UI thread, which waits for the device while the app closes: this play must still
+        // get its answer then, and the stop that belongs to it.
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         // HSSP: wait for any in-flight mode-switch restore, then send play with fresh server time.
         await _hsspModeLock.WaitAsync(ct);
         try
@@ -735,6 +738,7 @@ public class HandyApiClient : IDeviceBackend
             return; // HDSP: tick engine simply stops sending positions
         if (ConnectionState == DeviceConnectionState.Disconnected && !_deviceMayMove) return;
 
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // as in StartPlaybackAsync
         await SendHsspStopAsync(client, () => IsCurrent(epoch), ct);
         _logger.LogInformation("HSSP playback stopped");
     }

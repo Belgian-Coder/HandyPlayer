@@ -165,6 +165,13 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             overrides.ApplyPlaylistPreset(5);
             WaitFor(overrides.DeletePresetCommand.ExecuteAsync(null));
             Assert.Equal((20, 50, 150, 40), Now());
+
+            // The old minimum is above the new maximum: the device would not move any more.
+            overrides.RangeMin = 45;
+            overrides.ApplyPlaylistPreset(6);
+            overrides.RangeMax = 30;
+            overrides.ApplyPlaylistPreset(null);
+            Assert.Equal((0, 30), (overrides.RangeMin, overrides.RangeMax));
         });
     }
 

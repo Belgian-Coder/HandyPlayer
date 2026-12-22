@@ -204,8 +204,10 @@ public partial class OverrideControlsViewModel : ObservableObject
     {
         if (_ofPlaylist is not { } applied) return before;
         var now = Now(before.Id);
-        if (now.RangeMax == applied.RangeMax) now.RangeMax = before.RangeMax;
-        now.RangeMin = Math.Min(now.RangeMin == applied.RangeMin ? before.RangeMin : now.RangeMin, now.RangeMax);
+        var range = (Min: now.RangeMin == applied.RangeMin ? before.RangeMin : now.RangeMin,
+            Max: now.RangeMax == applied.RangeMax ? before.RangeMax : now.RangeMax);
+        // An old end and a new one can leave nothing to move in: then the range stays as it is now.
+        if (range.Min < range.Max || range == (before.RangeMin, before.RangeMax)) (now.RangeMin, now.RangeMax) = range;
         if (now.SpeedLimit == applied.SpeedLimit) now.SpeedLimit = before.SpeedLimit;
         if (now.Intensity == applied.Intensity) now.Intensity = before.Intensity;
         if (now.Invert == applied.Invert) now.Invert = before.Invert;

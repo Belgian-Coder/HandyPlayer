@@ -794,8 +794,10 @@ public class DeviceSafetyTests
     }
 
     /// <summary>The server can handle that play after the stop. The app closed in between, and the device played on alone.</summary>
-    [Fact]
-    public async Task Hssp_AStop_IsMissing_UntilThePlayBeforeItIsAnsweredAndStoppedToo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the UI thread waits for the device then, and runs nothing else
+    public async Task Hssp_AStop_IsMissing_UntilThePlayBeforeItIsAnsweredAndStoppedToo(bool isAppClosing)
     {
         var reply = new TaskCompletionSource<string>();
         var asked = new TaskCompletionSource();
@@ -807,16 +809,26 @@ public class DeviceSafetyTests
         });
         var client = Create(api, HandyProtocol.HSSP);
         Assert.True(await client.ConnectAsync(Ct));
-        var play = client.StartPlaybackAsync(0, Ct);
+        var context = SynchronizationContext.Current;
+        if (isAppClosing) SynchronizationContext.SetSynchronizationContext(new BusyContext());
+        Task play;
+        try { play = client.StartPlaybackAsync(0, Ct); }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
         await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         await client.StopPlaybackAsync(Ct);
         Assert.True(client.IsStopMissing);
 
         reply.SetResult(Ok);
-        await play;
+        await play.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Assert.False(client.IsStopMissing);
         await client.DisconnectAsync();
+    }
+
+    /// <summary>A thread that never gets to what is posted to it.</summary>
+    private sealed class BusyContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) { }
     }
 
     /// <summary>Otherwise every play would measure again, and wait for it again.</summary>
