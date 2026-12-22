@@ -16,14 +16,14 @@ public class HandyHostingClient(
         Timeout = TimeSpan.FromSeconds(30)
     };
 
-    public async Task<(string Url, string Sha256)> UploadScriptAsync(string filePath, CancellationToken ct = default)
+    public async Task<(string Url, string Sha256)> UploadScriptAsync(string filePath, bool fresh = false, CancellationToken ct = default)
     {
         var fileBytes = await File.ReadAllBytesAsync(filePath, ct);
         var sha256 = ComputeSha256(fileBytes);
 
         // Check cache first
-        var cachedUrl = await cacheService.GetUrlBySha256Async(sha256);
-        if (cachedUrl != null)
+        var cachedUrl = fresh ? null : await cacheService.GetUrlBySha256Async(sha256);
+        if (!string.IsNullOrEmpty(cachedUrl))
         {
             logger.LogInformation("Script found in cache: {Sha256}", sha256);
             return (cachedUrl, sha256);
@@ -50,6 +50,7 @@ public class HandyHostingClient(
 
         var result = await response.Content.ReadFromJsonAsync<HandyHostingUploadResponse>(HandyApiJson.Options, ct)
             ?? throw new InvalidOperationException("Empty hosting response");
+        if (string.IsNullOrEmpty(result.Url)) throw new InvalidOperationException("The hosting service returned no address");
 
         // Cache
         await cacheService.UpsertAsync(sha256, result.Url);

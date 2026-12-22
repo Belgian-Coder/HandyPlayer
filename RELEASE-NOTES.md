@@ -42,6 +42,7 @@ dependencies.
 - With HSSP a new offset reaches the device after half a second. It took up to 10 seconds.
 - The player says why the device does not move: could not connect, connection lost, or the
   script did not reach the device. The message disappears when it is solved.
+- A script that the server no longer has is uploaded again. The device kept refusing it.
 
 ## Library
 

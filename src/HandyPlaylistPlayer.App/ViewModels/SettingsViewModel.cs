@@ -841,11 +841,11 @@ public partial class SettingsViewModel : ObservableObject
         CustomAccentHex        = accentHex;
         CustomBgHex            = bgHex;
         CustomTextHex          = fgHex;
-        CustomHighlightTextHex = htHex;
         CustomButtonHex        = btnHex;
 
         AccentColors.ApplyCustomColor(accentColor);
         AppThemes.ApplyCustomColors(bgColor, fgColor, htColor, btnColor);
+        CustomHighlightTextHex = htHex = AppThemes.GetCurrentColors().highlightText;
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.AccentColor, accentHex));
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomBgColor, bgHex));
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomTextColor, fgHex));
@@ -1136,7 +1136,7 @@ public partial class SettingsViewModel : ObservableObject
     private void StopCalibration()
     {
         EndCalibration();
-        CalibrationStatusText = $"Saved offset: {DefaultOffsetMs}ms";
+        CalibrationStatusText = DefaultOffsetMs != 0 ? $"Saved offset: {DefaultOffsetMs}ms" : "Offset stays automatic.";
     }
 
     /// <summary>Ends a running calibration. After an emergency stop the device must not get a new movement.</summary>
@@ -1161,9 +1161,13 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void NudgeCalibrationOffset(string amount)
     {
-        if (int.TryParse(amount, out var delta))
-            DefaultOffsetMs = Math.Clamp(DefaultOffsetMs + delta, -500, 500);
+        if (!int.TryParse(amount, out var delta)) return;
+        var offset = Math.Clamp(CalibrationOffsetMs + delta, -500, 500);
+        DefaultOffsetMs = offset != 0 ? offset : Math.Sign(delta); // 0 would mean automatic again
     }
+
+    /// <summary>What a video would use: the default offset, or half the round trip while it is automatic.</summary>
+    private int CalibrationOffsetMs => DefaultOffsetMs != 0 ? DefaultOffsetMs : (int)(_handyClient.AvgRoundTripMs / 2);
 
     internal void OnCalibrationTick(object? sender, EventArgs e)
     {
@@ -1191,7 +1195,7 @@ public partial class SettingsViewModel : ObservableObject
         CalibrationIndicatorTop = 180.0 * (1.0 - position / 100.0);
 
         // Send one position command at each phase transition. As with a video, the offset is added to the time.
-        var goingUp = Math.Max(0, elapsedMs + DefaultOffsetMs) % CalibrationCycleMs < CalibrationHalfCycleMs;
+        var goingUp = Math.Max(0, elapsedMs + CalibrationOffsetMs) % CalibrationCycleMs < CalibrationHalfCycleMs;
         if (goingUp != _calibrationGoingUp)
         {
             _calibrationGoingUp = goingUp;
@@ -1620,6 +1624,7 @@ public partial class SettingsViewModel : ObservableObject
 
         // ── Playlists ────────────────────────────────────────────────────
         var playlistIds = new List<int?>(); // in the order of the file, known once the steps have run
+        var playlistKeys = new List<object>(); // the same order
         if (root.TryGetProperty("Playlists", out var playlists))
         {
             var known = new Dictionary<(string, string, string?, string?), int>();
@@ -1633,6 +1638,7 @@ public partial class SettingsViewModel : ObservableObject
                 var key = (name, type, folder, filter);
                 var place = playlistIds.Count;
                 playlistIds.Add(null);
+                playlistKeys.Add(key);
                 steps.Add(async () =>
                 {
                     if (!known.TryGetValue(key, out var id)) // importing twice must not double the playlists
@@ -1648,7 +1654,11 @@ public partial class SettingsViewModel : ObservableObject
         // ── Presets ──────────────────────────────────────────────────────
         if (root.TryGetProperty("Presets", out var presets))
         {
-            var existing = (await _presetRepo.GetAllAsync()).Select(PresetKey).ToHashSet();
+            // The same preset can exist once for every playlist. A file of an older version does not name the playlist.
+            var stored = await _playlistRepo.GetAllAsync();
+            var existing = (await _presetRepo.GetAllAsync()).Select(x => (Values: PresetKey(x),
+                Playlist: stored.Find(l => l.Id == x.PlaylistId) is { } l ? (object)(l.Name, l.Type, l.FolderPath, l.FilterJson) : null)).ToHashSet();
+            var values = existing.Select(x => x.Values).ToHashSet();
             foreach (var p in presets.EnumerateArray())
             {
                 var preset = new Preset
@@ -1667,8 +1677,10 @@ public partial class SettingsViewModel : ObservableObject
                     EdgeThreshold = p.TryGetProperty("EdgeThreshold", out var et) && et.ValueKind != JsonValueKind.Null ? et.GetDouble() : null,
                     EdgeReduction = p.TryGetProperty("EdgeReduction", out var er) && er.ValueKind != JsonValueKind.Null ? er.GetDouble() : null
                 };
-                var linked = p.TryGetProperty("Playlist", out var pl) ? pl.GetInt32() : -1;
-                if (!existing.Add(PresetKey(preset))) continue;
+                var namesPlaylist = p.TryGetProperty("Playlist", out var pl);
+                var linked = namesPlaylist ? pl.GetInt32() : -1;
+                var isNew = existing.Add((PresetKey(preset), playlistKeys.ElementAtOrDefault(linked)));
+                if (!isNew | (!values.Add(PresetKey(preset)) && !namesPlaylist)) continue;
                 steps.Add(() =>
                 {
                     preset.PlaylistId = playlistIds.ElementAtOrDefault(linked);

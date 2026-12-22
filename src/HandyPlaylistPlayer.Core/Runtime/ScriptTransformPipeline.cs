@@ -6,7 +6,7 @@ public class ScriptTransformPipeline
 {
     public TransformSettings Settings { get; set; } = TransformSettings.Default;
 
-    private long _previousOutput = 50;
+    private long _previousOutput; // pause, stop and the end of a video send the device to 0
     private long _previousTimeMs;
 
     /// <param name="moveMs">How long the device takes for this move. Without it, the time since the previous call counts.</param>
@@ -70,7 +70,7 @@ public class ScriptTransformPipeline
 
     public void Reset()
     {
-        Interlocked.Exchange(ref _previousOutput, 50);
+        Interlocked.Exchange(ref _previousOutput, 0);
         Interlocked.Exchange(ref _previousTimeMs, 0);
     }
 }

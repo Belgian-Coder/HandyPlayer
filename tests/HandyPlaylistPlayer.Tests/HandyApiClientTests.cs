@@ -243,6 +243,35 @@ public class HandyApiClientTests
             $"Expected hssp/play after HSSP mode restore, got: {string.Join(" -> ", order)}");
     }
 
+    /// <summary>A saved address that the server has dropped must not keep the script off the device forever.</summary>
+    [Fact]
+    public async Task RefusedScript_IsUploadedAgain_Once()
+    {
+        var hosting = Substitute.For<IScriptHostingService>();
+        hosting.UploadScriptAsync(default!, default, default).ReturnsForAnyArgs(call => (call.ArgAt<bool>(1) ? "new" : "saved", "sha"));
+        var setups = new List<string>();
+        var http = new ScriptedHandler(async (request, ct) =>
+        {
+            var reply = """{"result":0}""";
+            if (request.RequestUri!.AbsolutePath.EndsWith("/hssp/setup", StringComparison.Ordinal))
+            {
+                var body = await request.Content!.ReadAsStringAsync(ct);
+                setups.Add(body);
+                if (body.Contains("saved", StringComparison.Ordinal)) reply = """{"error":{"code":2000,"message":"download failed","connected":true}}""";
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) };
+        });
+        var client = new HandyApiClient(hosting, new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+
+        await client.SetupScriptAsync(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, TestContext.Current.CancellationToken);
+
+        Assert.Contains("new", setups[^1]);
+        await hosting.Received(1).UploadScriptAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
+    }
+
     private sealed class ScriptedHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
         : HttpMessageHandler
     {

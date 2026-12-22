@@ -1142,7 +1142,8 @@ public partial class LibraryViewModel : ObservableObject
                         if (await _thumbnailService.PrepareAsync(video.Id, video.FullPath, video.DurationMs is not > 0, token) is not { } length)
                             return;
                         await _dispatcher.SendAsync(new SaveVideoDurationCommand(video.Id, length));
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() => item.SetDuration(length));
+                        // The page can have been loaded again meanwhile, with new items.
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() => _allItems.Find(i => i.MediaItem.Id == video.Id)?.SetDuration(length));
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex)

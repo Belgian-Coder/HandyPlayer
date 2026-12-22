@@ -66,6 +66,27 @@ public sealed class ContrastTests(UiFixture ui)
         }
     });
 
+    /// <summary>What the settings page shows is not a choice of the user: the text stays readable on another accent.</summary>
+    [Fact]
+    public Task TextOnASelectedRow_FollowsTheAccent_UnlessChosen() => ui.RunAsync(d =>
+    {
+        try
+        {
+            foreach (var shown in (string[])["#FFFFFF", "#0D0D1A"])
+            foreach (var accent in (string[])["#1A237E", "#4FC3F7"])
+            {
+                AccentColors.ApplyCustomColor(Color.Parse(accent));
+                AppThemes.ApplyCustomColors(null, null, Color.Parse(shown));
+                Assert.True(Ratio(Color.Parse(AppThemes.GetCurrentColors().highlightText), Color.Parse(accent)) >= 4.5, $"{shown} on {accent}");
+            }
+            AppThemes.ApplyCustomColors(null, null, Colors.Yellow);
+            AccentColors.ApplyCustomColor(Color.Parse("#1A237E"));
+            Assert.Equal("#FFFF00", AppThemes.GetCurrentColors().highlightText);
+        }
+        finally { AppThemes.Apply(AppThemeOption.DarkNavy); }
+        return Task.CompletedTask;
+    });
+
     private static double Ratio(Color a, Color b)
     {
         var (x, y) = (Luminance(a), Luminance(b));

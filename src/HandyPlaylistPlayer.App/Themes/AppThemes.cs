@@ -132,8 +132,10 @@ public static class AppThemes
         if (textFg.HasValue)        _textFg.Color        = textFg.Value;
         if (highlightText.HasValue)
         {
-            _highlightText.Color = highlightText.Value;
-            _customHighlightText = highlightText.Value != AccentColors.TextOnAccent; // the settings page also sends what it shows
+            // White and nearly black are also what the app picks itself, and the settings page sends and saves what it
+            // shows. So those two mean automatic; every other color is a choice of the user.
+            _customHighlightText = highlightText.Value != Colors.White && highlightText.Value != AccentColors.DarkText;
+            _highlightText.Color = _customHighlightText ? highlightText.Value : AccentColors.TextOnAccent;
         }
         if (buttonBg.HasValue)      _buttonBg.Color      = buttonBg.Value;
     }

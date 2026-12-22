@@ -74,7 +74,7 @@ public static class AccentColors
         Options.FirstOrDefault(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase))
         ?? Options[0];
 
-    private static readonly Color DarkText = Color.Parse("#0D0D1A");
+    internal static readonly Color DarkText = Color.Parse("#0D0D1A");
 
     /// <summary>White or nearly black, whichever is easier to read on <paramref name="background"/>.</summary>
     public static Color ReadableOn(Color background) =>
@@ -97,7 +97,7 @@ public static class AccentColors
         return 0.2126 * Part(c.R) + 0.7152 * Part(c.G) + 0.0722 * Part(c.B);
     }
 
-    public static Color? TextOnAccent => _onPrimaryBrush?.Color;
+    internal static Color TextOnAccent => ReadableOn(_primaryBrush?.Color ?? Options[0].Primary);
 
     private static void ApplyText(Color primary, Color dark)
     {

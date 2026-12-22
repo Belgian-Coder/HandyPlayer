@@ -67,6 +67,13 @@ public partial class QueuePanelViewModel : ObservableObject
         }
     }
 
+    /// <summary>The length of this video became known.</summary>
+    internal void ShowDuration(QueueItem item)
+    {
+        Items.FirstOrDefault(i => ReferenceEquals(i.QueueItem, item))?.ShowDuration();
+        OnPropertyChanged(nameof(HeaderText));
+    }
+
     public QueuePanelViewModel(IQueueService queue, IDispatcher dispatcher)
     {
         _queue = queue;
@@ -451,6 +458,8 @@ public partial class QueueItemViewModel : ObservableObject
 
     public string DisplayName => Path.GetFileNameWithoutExtension(QueueItem.Video.Filename);
     public bool HasScript => QueueItem.Script != null;
+    internal void ShowDuration() => OnPropertyChanged(nameof(Duration));
+
     public string Duration
     {
         get

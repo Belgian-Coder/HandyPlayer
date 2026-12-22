@@ -395,7 +395,9 @@ public partial class PlayerViewModel : ObservableObject
         };
 
         _coordinator.ScriptSetupFailedChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            ShowDeviceProblem(_coordinator.ScriptSetupFailed ? ScriptNotOnDeviceText : null));
+        {
+            if (_coordinator.DeviceState != DeviceConnectionState.Error) ShowDeviceProblem(_coordinator.ScriptSetupFailed ? ScriptNotOnDeviceText : null);
+        });
 
         _coordinator.DeviceStateChanged += (_, state) =>
         {
@@ -415,7 +417,7 @@ public partial class PlayerViewModel : ObservableObject
                     _ => "Disconnected"
                 };
                 if (state == DeviceConnectionState.Error) ShowDeviceProblem(userConnects ? CouldNotConnectText : ConnectionLostText);
-                else if (!_coordinator.ScriptSetupFailed) ShowDeviceProblem(null);
+                else ShowDeviceProblem(_coordinator.ScriptSetupFailed ? ScriptNotOnDeviceText : null);
 
                 // Update connection health indicator
                 UpdateConnectionHealth(state);
@@ -628,6 +630,10 @@ public partial class PlayerViewModel : ObservableObject
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                         DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
                 }
+            }
+            else if (OverrideControls.SelectedPreset is { OffsetMs: not 0 } preset)
+            {
+                ApplyOffset(preset.OffsetMs, pinned: true);
             }
             else
             {
@@ -1104,7 +1110,7 @@ public partial class PlayerViewModel : ObservableObject
         IsScriptUnreadable = false;
         CurrentVideoPath = item.Video.FullPath;
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
-        ErrorText = string.Empty;
+        ErrorText = _coordinator.DeviceState == DeviceConnectionState.Error ? _deviceProblem ?? string.Empty : string.Empty;
         await _dispatcher.SendAsync(new LoadMediaCommand(
             CurrentVideoPath, string.IsNullOrEmpty(CurrentScriptPath) ? null : CurrentScriptPath));
         if (load != _loadVersion) return;
@@ -1150,6 +1156,7 @@ public partial class PlayerViewModel : ObservableObject
         if (item.Video.Id > 0 && _coordinator.DurationMs is > 0 and var length && item.Video.DurationMs != length)
         {
             item.Video.DurationMs = length;
+            QueuePanel.ShowDuration(item);
             _ = SaveDurationAsync(item.Video.Id, length);
         }
         // Only now: closing the app before the resume position is reached must not save 0 over it.

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core.Interfaces;
@@ -108,6 +109,22 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
         var focused = Assert.IsType<ListBoxItem>(TopLevel.GetTopLevel(grid)!.FocusManager!.GetFocusedElement());
         Assert.Equal(selected, ((LibraryItemViewModel)focused.DataContext!).MediaItem.Id);
     }, nameof(Keyboard_GoesOnAtTheSameVideo_AfterARefresh));
+
+    /// <summary>A card has its own background, so the text color for the accent does not fit on it.</summary>
+    [Fact]
+    public Task SelectedCard_KeepsReadableText() => InGridAsync((d, library, grid) =>
+    {
+        library.SelectedItem = library.Items[0];
+        UiDriver.Pump();
+        var item = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(0));
+        Assert.True(item.IsSelected);
+        d.Screenshot("selected card");
+        var card = item.GetVisualDescendants().OfType<Border>().First(x => x.DataContext == library.Items[0] && x.Padding.Left == 8);
+        var name = card.GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible && t.Text == library.Items[0].DisplayName);
+        var (back, text) = (((ISolidColorBrush)card.Background!).Color, ((ISolidColorBrush)name.Foreground!).Color);
+        Assert.True(HandyPlaylistPlayer.App.Themes.AccentColors.Contrast(back, text) >= 4.5, $"{text} on {back}");
+        return Task.CompletedTask;
+    }, nameof(SelectedCard_KeepsReadableText));
 
     [Fact]
     public Task HiddenGrid_BuildsNoCards_AndOpensAtTheSelectedVideo() => InGridAsync((_, library, grid) =>

@@ -216,7 +216,8 @@
 
                     <!-- One line when it fits. In a narrow window the right part moves to a second line. -->
                     <WrapPanel ItemsAlignment="Justify" ItemSpacing="8" LineSpacing="2">
-                        <StackPanel Orientation="Horizontal">
+                        <WrapPanel LineSpacing="2">
+                          <StackPanel Orientation="Horizontal">
                             <!-- Previous -->
                             <Button Command="{Binding PreviousTrackCommand}"
                                     Padding="8,6" Margin="0,0,2,0" ToolTip.Tip="Previous Track"
@@ -274,6 +275,7 @@
                                 <PathIcon Data="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z"
                                           Width="14" Height="14" />
                             </Button>
+                          </StackPanel>
                             <!-- A-B Loop controls -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0"
                                         IsVisible="{Binding ShowAbLoopButtons}">
@@ -302,11 +304,12 @@
                                               Width="14" Height="14" />
                                 </Button>
                             </StackPanel>
-                        </StackPanel>
+                        </WrapPanel>
                         <!-- Time Display -->
                         <TextBlock Text="{Binding TimeDisplay}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal">
+                        <WrapPanel LineSpacing="2">
+                          <StackPanel Orientation="Horizontal">
                             <!-- Speed control: [−] 1× [+] -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
                                         Spacing="1" Margin="6,0,4,0"
@@ -358,6 +361,8 @@
                                     <TextBlock Text="Audio" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
+                          </StackPanel>
+                          <StackPanel Orientation="Horizontal">
                             <!-- Volume icon -->
                             <PathIcon VerticalAlignment="Center" Margin="0,0,4,0"
                                       Data="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"
@@ -367,7 +372,8 @@
                             <Slider Minimum="0" Maximum="1"
                                     Value="{Binding Volume}" Width="80" VerticalAlignment="Center"
                                     IsVisible="{Binding ShowVolumeControl}" />
-                        </StackPanel>
+                          </StackPanel>
+                        </WrapPanel>
                     </WrapPanel>
                 </StackPanel>
             </Grid>

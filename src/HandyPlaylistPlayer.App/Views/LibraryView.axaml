@@ -325,6 +325,7 @@
                         <Border CornerRadius="{StaticResource RadiusMd}"
                                 Background="{DynamicResource CardBgBrush}"
                                 BorderBrush="{DynamicResource CardBorderBrush}"
+                                TextElement.Foreground="{DynamicResource TextFgBrush}"
                                 BorderThickness="1" Padding="8" ClipToBounds="True">
                             <Grid RowDefinitions="*,Auto,Auto">
                                 <!-- Thumbnail or fallback icon -->

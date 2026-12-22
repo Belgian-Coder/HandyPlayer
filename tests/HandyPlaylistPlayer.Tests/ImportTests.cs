@@ -75,6 +75,31 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
     }
 
     [Fact]
+    public async Task SamePreset_OfTwoPlaylists_IsKeptForBoth()
+    {
+        var vm = Create();
+        var next = 8;
+        _playlists.CreateAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>()).Returns(_ => next++);
+        const string Json = """
+            {"Version":3,"Playlists":[{"Name":"P"},{"Name":"Q"}],
+             "Presets":[{"Name":"Soft","Playlist":0},{"Name":"Soft","Playlist":1},{"Name":"Soft","Playlist":1}]}
+            """;
+
+        await vm.ImportJsonAsync(Json);
+
+        await _presets.Received(1).CreateAsync(Arg.Is<Preset>(p => p.PlaylistId == 8));
+        await _presets.Received(1).CreateAsync(Arg.Is<Preset>(p => p.PlaylistId == 9));
+
+        // Again, and from an older version that does not name the playlist: nothing is doubled.
+        _playlists.GetAllAsync().Returns(new List<Playlist> { new() { Id = 8, Name = "P", Type = "static" }, new() { Id = 9, Name = "Q", Type = "static" } });
+        _presets.GetAllAsync().Returns(new List<Preset> { new() { Name = "Soft", PlaylistId = 8 }, new() { Name = "Soft", PlaylistId = 9 } });
+        _presets.ClearReceivedCalls();
+        await vm.ImportJsonAsync(Json);
+        await vm.ImportJsonAsync("""{"Version":3,"Presets":[{"Name":"Soft"}]}""");
+        await _presets.DidNotReceive().CreateAsync(Arg.Any<Preset>());
+    }
+
+    [Fact]
     public async Task PresetOfAPlaylist_StaysWithIt()
     {
         var vm = Create();

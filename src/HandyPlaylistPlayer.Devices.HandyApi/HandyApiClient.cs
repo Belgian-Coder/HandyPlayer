@@ -320,34 +320,44 @@ public class HandyApiClient : IDeviceBackend
             _logger.LogInformation("HSSP: wrote temp script ({Bytes} bytes, {Lines} actions) to {Path}",
                 csv.Length, script.Actions.Count, tempPath);
 
-            var (url, sha256) = await _hostingService.UploadScriptAsync(tempPath, ct);
-            _lastHsspUrl = url;
-            _lastHsspSha256 = sha256;
-            _logger.LogInformation("HSSP: script uploaded to hosting: url={Url}, sha256={Sha256}", url, sha256);
-
-            // Set mode to HSSP and run setup under the mode lock so it cannot interleave with SendPositionAsync
-            await _hsspModeLock.WaitAsync(ct);
-            try
+            for (var fresh = false; ; fresh = true)
             {
-                await SetModeAsync(_httpClient, HandyDeviceModes.HSSP, ct);
-                _logger.LogInformation("HSSP: device mode set to {Mode}", HandyDeviceModes.HSSP);
+                var (url, sha256) = await _hostingService.UploadScriptAsync(tempPath, fresh, ct);
+                _lastHsspUrl = url;
+                _lastHsspSha256 = sha256;
+                _logger.LogInformation("HSSP: script uploaded to hosting: url={Url}, sha256={Sha256}", url, sha256);
 
-                // Setup HSSP
-                await RetryAsync(async () =>
-                    await _httpClient.PutAsJsonAsync("hssp/setup",
-                        new HandyHsspSetupRequest { Url = url, Sha256 = sha256 }, HandyApiJson.Options, ct), ct);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                OnHsspSendFailed(ex); // the device is out of reach; a failed upload says nothing about the device
-                throw;
-            }
-            finally
-            {
-                _hsspModeLock.Release();
-            }
+                // Set mode to HSSP and run setup under the mode lock so it cannot interleave with SendPositionAsync
+                await _hsspModeLock.WaitAsync(ct);
+                try
+                {
+                    await SetModeAsync(_httpClient, HandyDeviceModes.HSSP, ct);
+                    _logger.LogInformation("HSSP: device mode set to {Mode}", HandyDeviceModes.HSSP);
 
-            _logger.LogInformation("HSSP script setup complete: url={Url}", url);
+                    // Setup HSSP
+                    await RetryAsync(async () =>
+                        await _httpClient.PutAsJsonAsync("hssp/setup",
+                            new HandyHsspSetupRequest { Url = url, Sha256 = sha256 }, HandyApiJson.Options, ct), ct);
+                }
+                catch (HandyApiException ex) when (ex.IsRefused && !fresh)
+                {
+                    // The saved address can be gone from the server. Upload the script again, once.
+                    _logger.LogWarning(ex, "HSSP: the device refused the script; uploading it again");
+                    continue;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    OnHsspSendFailed(ex); // the device is out of reach; a failed upload says nothing about the device
+                    throw;
+                }
+                finally
+                {
+                    _hsspModeLock.Release();
+                }
+
+                _logger.LogInformation("HSSP script setup complete: url={Url}", url);
+                return;
+            }
         }
         catch (Exception ex)
         {
@@ -372,7 +382,7 @@ public class HandyApiClient : IDeviceBackend
             var csv = "#Created by HandyPlaylistPlayer\n"
                 + string.Join('\n', script.Actions.Select(a => $"{a.At},{a.Pos}"));
             await File.WriteAllTextAsync(tempPath, csv, ct);
-            await _hostingService.UploadScriptAsync(tempPath, ct);
+            await _hostingService.UploadScriptAsync(tempPath, ct: ct);
             _logger.LogInformation("Pre-uploaded script ({Count} actions) to hosting service", script.Actions.Count);
         }
         finally

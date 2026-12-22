@@ -55,6 +55,16 @@ public class ScriptTransformPipelineTests
         Assert.InRange(result, 0, 100);
     }
 
+    /// <summary>After pause or stop the device is at 0, so the first move is limited from there.</summary>
+    [Fact]
+    public void FirstMove_KeepsTheSpeedLimit()
+    {
+        var pipeline = new ScriptTransformPipeline { Settings = new TransformSettings { SpeedLimit = 100 } };
+        Assert.Equal(20, pipeline.Transform(100, 0, moveMs: 200));
+        pipeline.Reset();
+        Assert.Equal(20, pipeline.Transform(100, 5000, moveMs: 200));
+    }
+
     [Fact]
     public void Reset_ClearsPreviousState()
     {

@@ -47,13 +47,18 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         player.State.Returns(PlaybackState.Playing);
         player.PositionMs.Returns(0);
         var device = Substitute.For<IDeviceBackend>();
-        var script = new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] };
-        using var engine = new StreamingTickEngine(player, device, script, new ScriptTransformPipeline(), NullLogger.Instance);
-        engine.UpdatePlaybackRate(2);
+        device.IsStreamingMode.Returns(true);
+        device.ConnectionState.Returns(DeviceConnectionState.Connected);
+        var parser = Substitute.For<IFunscriptParser>();
+        parser.ParseFileAsync(default!, default).ReturnsForAnyArgs(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] });
+        var coordinator = new PlaybackCoordinator(parser, NullLogger<PlaybackCoordinator>.Instance) { PlaybackRate = 2 };
+        coordinator.SetMediaPlayer(player);
+        coordinator.SetDeviceBackend(device);
+        await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken);
 
-        await engine.StartAsync(TestContext.Current.CancellationToken);
+        await coordinator.PlayAsync();
         await Task.Delay(300, TestContext.Current.CancellationToken);
-        await engine.StopAsync();
+        await coordinator.StopAsync();
 
         await device.Received(1).SendPositionAsync(100, 500, Arg.Any<CancellationToken>());
     }

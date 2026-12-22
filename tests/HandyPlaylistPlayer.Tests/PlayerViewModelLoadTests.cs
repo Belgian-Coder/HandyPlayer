@@ -286,9 +286,19 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         void State(DeviceConnectionState state) => _coordinator.DeviceStateChanged +=
             Raise.Event<EventHandler<DeviceConnectionState>>(_coordinator, state);
 
+        _coordinator.DeviceState.Returns(DeviceConnectionState.Error);
         State(DeviceConnectionState.Error);
         await Pump();
         Assert.Equal(PlayerViewModel.ConnectionLostText, _player.ErrorText);
+        Select(Item(1)); // the next video does not solve it
+        await Pump();
+        Assert.Equal(PlayerViewModel.ConnectionLostText, _player.ErrorText);
+        _coordinator.ScriptSetupFailed.Returns(true); // it was so before the connection was lost
+        _coordinator.DeviceState.Returns(DeviceConnectionState.Connected);
+        State(DeviceConnectionState.Connected);
+        await Pump();
+        Assert.Equal(PlayerViewModel.ScriptNotOnDeviceText, _player.ErrorText);
+        _coordinator.ScriptSetupFailed.Returns(false);
         State(DeviceConnectionState.Connected);
         await Pump();
         Assert.Empty(_player.ErrorText);
@@ -328,6 +338,17 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Pump();
         Assert.True(settings.IsCalibrationRunning);
         Assert.Equal(1, api.Movements);
+
+        // Automatic: the first click starts from what videos use, and never ends on 0, which means automatic.
+        avalonia.RunOnUiThread(() =>
+        {
+            settings.DefaultOffsetMs = 0;
+            settings.NudgeCalibrationOffsetCommand.Execute("10");
+            Assert.Equal(handy.AvgRoundTripMs / 2 + 10, settings.DefaultOffsetMs);
+            settings.DefaultOffsetMs = 10;
+            settings.NudgeCalibrationOffsetCommand.Execute("-10");
+            Assert.Equal(-1, settings.DefaultOffsetMs);
+        });
 
         _coordinator.StopCount.Returns(1);
         avalonia.RunOnUiThread(() => settings.OnCalibrationTick(null, EventArgs.Empty)); // the headless clock never fires it
