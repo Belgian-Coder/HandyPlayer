@@ -546,6 +546,28 @@ public class PlaybackCoordinatorTests
         await _backend.Received(1).StartPlaybackAsync(20_000, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>The slow start of an older play took the place of the newer one, and then nothing started the device.</summary>
+    [Fact]
+    public async Task AVideoThatWaitsForData_StartsTheDevice_WhenAnOlderStartArrivesLate()
+    {
+        await PlayWithScriptAsync();
+        await _coordinator.PauseAsync();
+        var slow = new TaskCompletionSource();
+        _backend.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(slow.Task, Task.CompletedTask);
+        var older = _coordinator.PlayAsync();
+        await _coordinator.PauseAsync();
+        RaiseVideo(PlaybackState.Buffering);
+        var newer = _coordinator.PlayAsync();
+        RaiseVideo(PlaybackState.Buffering);
+        slow.SetResult();
+        await Task.WhenAll(older, newer);
+        _backend.ClearReceivedCalls();
+
+        RaiseVideo(PlaybackState.Playing);
+
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task AVideoThatWaitsForData_AfterASeek_StartsTheDeviceWhenItGoesOn()
     {

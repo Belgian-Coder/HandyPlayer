@@ -769,6 +769,13 @@ public class HandyApiClient : IDeviceBackend
             if (soft && _timeSync.ClockJumped)
             {
                 await MeasureClockAsync(client, ct); // else the script goes to the wrong time
+                if (_timeSync.ClockJumped)
+                {
+                    // Nothing came back: do not ask again at every position, and notice a connection that is gone.
+                    Interlocked.Exchange(ref _hsspRetryAtTicks,
+                        System.Diagnostics.Stopwatch.GetTimestamp() + 2 * System.Diagnostics.Stopwatch.Frequency);
+                    OnSendFailed();
+                }
                 return; // the position is too old now; the next one comes soon
             }
             Interlocked.Exchange(ref _hsspLastKnownTimeMs, mediaTimeMs);

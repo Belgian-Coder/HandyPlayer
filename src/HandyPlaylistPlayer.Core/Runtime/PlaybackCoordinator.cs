@@ -755,6 +755,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await device.StopPlaybackAsync();
         else if (IsVideoWaiting)
         {
+            intent = Volatile.Read(ref _intent); // a newer play can wait for the video too: leave the start to that one
             Interlocked.Exchange(ref _startAfterWait, intent);
             StopDeviceUntilTheVideoGoesOn(); // the next start waits for it
             await DeviceStopped();

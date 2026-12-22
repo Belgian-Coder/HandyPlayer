@@ -853,6 +853,36 @@ public class DeviceSafetyTests
         await client.DisconnectAsync();
     }
 
+    /// <summary>It asked for the time at every position of the video, and never saw that the connection was gone.</summary>
+    [Fact]
+    public async Task Hssp_AJumpOfTheClock_WithoutNetwork_WaitsBetweenTries_AndReconnects()
+    {
+        var shift = TimeSpan.Zero;
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HSSP, () => DateTimeOffset.UtcNow + shift);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        void Set(string field, long value) =>
+            typeof(HandyApiClient).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(client, value);
+        Set("_hsspLastResyncTicks", System.Diagnostics.Stopwatch.GetTimestamp() - 11 * System.Diagnostics.Stopwatch.Frequency);
+        shift = TimeSpan.FromSeconds(90);
+        api.OnTime = () => throw new HttpRequestException("no network");
+
+        await client.ResyncAsync(0, Ct);
+        var asked = api.Count("time");
+        await client.ResyncAsync(0, Ct);
+        Assert.Equal(asked, api.Count("time"));
+        Assert.Equal(DeviceConnectionState.Connected, client.ConnectionState);
+
+        for (var i = 0; i < 2; i++)
+        {
+            Set("_hsspRetryAtTicks", 0);
+            await client.ResyncAsync(0, Ct);
+        }
+        Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
+        await client.DisconnectAsync();
+    }
+
     [Fact]
     public async Task Hdsp_ShortCommandsAfterALongOne_DoNotHideThatItStillRuns()
     {
