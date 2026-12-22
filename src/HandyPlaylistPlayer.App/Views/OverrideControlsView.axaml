@@ -19,7 +19,7 @@
             </Grid>
 
             <!-- Range -->
-            <Grid ColumnDefinitions="80,*,40,*,40">
+            <Grid ColumnDefinitions="96,*,40,*,40">
                 <TextBlock Text="Range" VerticalAlignment="Center" />
                 <Slider Grid.Column="1" Minimum="0" Maximum="100"
                         Value="{Binding RangeMin}" />
@@ -32,7 +32,7 @@
             </Grid>
 
             <!-- Latency Offset -->
-            <Grid ColumnDefinitions="80,Auto,Auto,Auto,Auto,*,60">
+            <Grid ColumnDefinitions="96,Auto,Auto,Auto,Auto,*,60">
                 <TextBlock Text="Offset" VerticalAlignment="Center"
                            ToolTip.Tip="Device late? Use +. Device early? Use -." Background="Transparent" />
                 <Button Grid.Column="1" Content="-50" FontSize="{StaticResource FontSizeCaption}" Padding="4,2"
@@ -83,7 +83,7 @@
             </Grid>
 
             <!-- Intensity -->
-            <Grid ColumnDefinitions="80,*,60">
+            <Grid ColumnDefinitions="96,*,60">
                 <TextBlock Text="Intensity" VerticalAlignment="Center" />
                 <Slider Grid.Column="1" Minimum="10" Maximum="200"
                         Value="{Binding Intensity}" />
@@ -98,7 +98,7 @@
             </Grid>
 
             <!-- Edging Throttle -->
-            <Grid ColumnDefinitions="80,*,60,80,*,60">
+            <Grid ColumnDefinitions="96,*,60,80,*,60">
                 <TextBlock Text="Edging from" VerticalAlignment="Center" ToolTip.Tip="Moves faster than this (positions per second) get smaller. 0 = off." />
                 <Slider Grid.Column="1" Minimum="0" Maximum="500"
                         Value="{Binding EdgeThreshold}" />
