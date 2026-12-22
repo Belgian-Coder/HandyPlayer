@@ -130,8 +130,8 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     {
         LibraryRoot Root(string path, string status) => new() { Path = path, Status = status };
         Assert.Equal("Scan complete", LibraryViewModel.ScanResult([Root("X:/a", "online")]));
-        var text = LibraryViewModel.ScanResult([Root("X:/a", "online"), Root("X:/b", "offline"), Root("X:/c", "error")]);
-        Assert.Contains("X:/b, X:/c", text, StringComparison.Ordinal);
+        var text = LibraryViewModel.ScanResult([Root("X:/a", "online"), Root("X:/b", "offline"), Root("X:/c", "partial")]);
+        Assert.Contains("X:/b, a part of X:/c", text, StringComparison.Ordinal);
         Assert.DoesNotContain("X:/a", text, StringComparison.Ordinal);
     }
 
@@ -238,8 +238,11 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             panel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(panel.IsShuffleActive)) shown = panel.IsShuffleActive; };
 
             panel.CycleShuffleModeCommand.Execute(null);
+            Assert.True(shown);
             queue.JumpTo(1);
-            queue.Next(); // the end: shuffled once more, then in order
+            Assert.Null(queue.Next()); // once is once
+            queue.ShuffleMode = ShuffleMode.Off;
+            queue.JumpTo(0);
             Dispatcher.UIThread.RunJobs();
             Assert.False(shown);
 

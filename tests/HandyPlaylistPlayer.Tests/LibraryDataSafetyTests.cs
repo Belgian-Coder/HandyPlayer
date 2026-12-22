@@ -353,6 +353,26 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     private LibraryWatcher Watcher(IDispatcher dispatcher) =>
         new(_roots, dispatcher, NullLogger<LibraryWatcher>.Instance, debounceDelay: TimeSpan.FromMilliseconds(25));
 
+    /// <summary>A drive that is not mounted leaves its empty folder behind.</summary>
+    [Fact]
+    public async Task Scan_OfAnEmptyFolder_KeepsTheVideosOfTheDriveThatIsGone()
+    {
+        var path = FilePath("lib", "a.mp4");
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(rootId);
+        var id = (await _media.GetByPathAsync(path))!.Id;
+        await _media.SaveLastPositionAsync(id, 1234);
+        File.Delete(path);
+
+        await Scan(rootId);
+        Assert.Equal(1234, (await _media.GetByIdAsync(id))!.LastPositionMs);
+        Assert.Equal("empty", Assert.Single(await _roots.GetAllAsync()).Status);
+
+        FilePath("lib", "b.mp4"); // the folder is there: now a.mp4 is really gone
+        await Scan(rootId);
+        Assert.Null(await _media.GetByIdAsync(id));
+    }
+
     /// <summary>Windows drops the messages of a large copy: without a new scan those files stayed away.</summary>
     [Fact]
     public async Task Watcher_ThatMissedChanges_ScansAgain()

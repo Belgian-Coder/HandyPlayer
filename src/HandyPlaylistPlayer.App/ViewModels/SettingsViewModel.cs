@@ -1334,10 +1334,10 @@ public partial class SettingsViewModel : ObservableObject
             if (folders.Count > 0)
             {
                 var rootId = await _dispatcher.SendAsync(new AddLibraryRootCommand(folders[0].Path.LocalPath));
-                await LoadSettingsAsync();
+                await LoadRootsAsync();
                 StatusText = "Folder added. Looking for videos...";
                 await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId)));
-                await LoadSettingsAsync();
+                await LoadRootsAsync();
                 StatusText = LibraryViewModel.ScanResult(LibraryRoots.Where(root => root.Id == rootId));
             }
         }
@@ -1362,7 +1362,18 @@ public partial class SettingsViewModel : ObservableObject
             return;
 
         await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
-        await LoadSettingsAsync();
+        await LoadRootsAsync();
+    }
+
+    /// <summary>Only the folders: loading every setting again would undo a connection key that is typed but not saved.</summary>
+    private async Task LoadRootsAsync()
+    {
+        var roots = await _dispatcher.QueryAsync(new GetLibraryRootsQuery());
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            LibraryRoots.Clear();
+            foreach (var root in roots) LibraryRoots.Add(root);
+        });
     }
 
     [RelayCommand]
@@ -1384,8 +1395,7 @@ public partial class SettingsViewModel : ObservableObject
                 finally { _scanLock.Release(); }
             });
 
-            // Reload library roots to reflect cleared state
-            await LoadSettingsAsync();
+            await LoadRootsAsync();
             StatusText = "Database cache cleared. Re-scan your library to rebuild.";
         }
         catch (Exception ex)

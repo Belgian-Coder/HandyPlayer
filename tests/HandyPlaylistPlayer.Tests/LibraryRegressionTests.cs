@@ -284,7 +284,7 @@ public sealed class LibraryRegressionTests
 
         await mediaRepo.Received(1).UpsertBatchAsync(
             Arg.Is<IReadOnlyList<MediaItem>>(b => b.Count == 1 && b[0].FullPath == goodFile));
-        await rootRepo.Received(1).UpdateStatusAsync(1, "online", Arg.Any<DateTime?>());
+        await rootRepo.Received(1).UpdateStatusAsync(1, "partial", Arg.Any<DateTime?>());
         Assert.NotNull(keptPaths);
         Assert.Contains(goodFile, keptPaths!);
         Assert.Contains(lockedFile, keptPaths!);

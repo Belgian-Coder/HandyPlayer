@@ -27,6 +27,42 @@ public sealed class SettingsViewModelThemeLoadTests : IClassFixture<AvaloniaTest
     public SettingsViewModelThemeLoadTests(AvaloniaTestFixture avalonia) => _avalonia = avalonia;
 
     [Fact]
+    public async Task RemovingAFolder_KeepsAKeyThatIsTypedButNotSaved()
+    {
+        var dispatcher = CreateDispatcher(new Dictionary<string, string?> { [SettingKeys.ConnectionKey] = "old" });
+        dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+        SettingsViewModel vm = null!;
+        _avalonia.RunOnUiThread(() =>
+        {
+            AccentColors.Initialize();
+            AppThemes.Initialize();
+            var handy = CreateHandy();
+            vm = new SettingsViewModel(
+                dispatcher, handy, CreatePlayer(dispatcher, handy), Substitute.For<IVideoPlayer>(),
+                new DatabaseConfig(":memory:"), Substitute.For<IPlaylistRepository>(), Substitute.For<IPresetRepository>(),
+                Substitute.For<IPlaybackCoordinator>(), NullLogger<SettingsViewModel>.Instance);
+        });
+        await Pump(() => vm.ConnectionKey == "old");
+
+        vm.ConnectionKey = "typed";
+        Task removal = null!;
+        _avalonia.RunOnUiThread(() => removal = vm.RemoveLibraryRootCommand.ExecuteAsync(new LibraryRoot { Id = 1, Path = "x" }));
+        await Pump(() => removal.IsCompleted);
+
+        Assert.Equal("typed", vm.ConnectionKey);
+    }
+
+    private async Task Pump(Func<bool> done)
+    {
+        for (var i = 0; i < 1000 && !done(); i++)
+        {
+            _avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs());
+            await Task.Delay(10);
+        }
+        Assert.True(done());
+    }
+
+    [Fact]
     public async Task LoadSettings_RestoresThemeAndCustomColors_WithoutPersistingAnything()
     {
         var settings = new Dictionary<string, string?>

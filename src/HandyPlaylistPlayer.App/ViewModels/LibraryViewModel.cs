@@ -304,7 +304,13 @@ public partial class LibraryViewModel : ObservableObject
     /// <summary>A folder that is away is skipped without an error, so say it here.</summary>
     internal static string ScanResult(IEnumerable<LibraryRoot> roots)
     {
-        var missed = roots.Where(r => r.Status is "offline" or "error").Select(r => r.Path).ToList();
+        var missed = roots.Where(r => r.Status is "offline" or "error" or "partial" or "empty")
+            .Select(r => r.Status switch
+            {
+                "partial" => $"a part of {r.Path}",
+                "empty" => $"{r.Path} (empty; its videos stay in the library)",
+                _ => r.Path,
+            }).ToList();
         return missed.Count == 0 ? "Scan complete" : $"Scan complete, but not all folders could be read: {string.Join(", ", missed)}";
     }
 
@@ -339,7 +345,7 @@ public partial class LibraryViewModel : ObservableObject
             }
             else
             {
-                ScanStatus = ScanResult(Roots);
+                ScanStatus = ScanResult(Roots.Where(root => root.Id == rootId));
             }
         }
         catch (Exception ex)

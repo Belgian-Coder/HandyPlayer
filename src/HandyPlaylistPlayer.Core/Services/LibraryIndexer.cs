@@ -89,6 +89,16 @@ public class LibraryIndexer(
 
             int totalFiles = mediaFiles.Count;
 
+            // A drive or share that is not mounted leaves an empty folder. Without this check the scan would remove
+            // every video of it, with its pairings, playlist entries, history and saved positions.
+            if (totalFiles == 0 && !fileSystem.Directory.EnumerateFileSystemEntries(root.Path).Any()
+                && await mediaRepo.GetByLibraryRootAsync(root.Id) is { Count: > 0 })
+            {
+                await rootRepo.UpdateStatusAsync(root.Id, "empty");
+                logger.LogWarning("Library root is empty, its videos stay in the library: {Path}", root.Path);
+                return;
+            }
+
             await RenameCaseChangesAsync(root.Id, mediaFiles.Select(f => f.Path).ToList());
 
             var errorFiles = new List<string>();
@@ -156,7 +166,7 @@ public class LibraryIndexer(
 
             await mediaRepo.DeleteByRootAsync(root.Id, discoveredPaths);
 
-            await rootRepo.UpdateStatusAsync(root.Id, "online", DateTime.UtcNow);
+            await rootRepo.UpdateStatusAsync(root.Id, unreadableDirs.Any(IsForUsers) ? "partial" : "online", DateTime.UtcNow);
             logger.LogInformation("Scan complete for {Path}: {Count} files, {Errors} errors, {SkippedDirs} unreadable folders",
                 root.Path, processedCount, errorCount, unreadableDirs.Count);
         }
@@ -191,7 +201,7 @@ public class LibraryIndexer(
             var newPath = foundAnyCase[row.FullPath].FirstOrDefault(p => !known.Contains(p));
             if (newPath == null) continue;
             // On Linux "clip.mp4" and "Clip.mp4" are two files: only the same size makes it a renamed one.
-            if (OperatingSystem.IsLinux() && row.FileSize != fileSystem.FileInfo.New(newPath).Length) continue;
+            if (OperatingSystem.IsLinux() && row.FileSize != SizeOf(newPath)) continue;
 
             await mediaRepo.RenamePathAsync(row.Id, newPath, rootId);
             known.Add(newPath);
@@ -310,6 +320,17 @@ public class LibraryIndexer(
 
         return (files, unreadableDirs, repeatedDirs);
     }
+
+    /// <summary>Null when the file is gone or cannot be read: that must not end the scan.</summary>
+    private long? SizeOf(string path)
+    {
+        try { return fileSystem.FileInfo.New(path).Length; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>False for a folder of the system, such as "System Volume Information", which nobody can read.</summary>
+    private bool IsForUsers(string dir) =>
+        (fileSystem.DirectoryInfo.New(dir).Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0;
 
     /// <summary>False when it is a link that cannot be followed, for example one that the network share does not allow.</summary>
     private bool LinkTarget(string dir, out string? target)
