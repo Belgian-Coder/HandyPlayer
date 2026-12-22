@@ -1054,8 +1054,7 @@ public class HandyApiClient : IDeviceBackend
     private readonly ConcurrentDictionary<long, Task> _unanswered = new();
     private long _moveNumber; // goes on after a reconnect, unlike the count of the log
 
-    public Task MovesAnsweredAsync() => _unanswered.IsEmpty ? Task.CompletedTask
-        : Task.WhenAny(Task.WhenAll(_unanswered.Values), Task.Delay(LateAnswerMs));
+    public Task MovesAnsweredAsync() => _unanswered.IsEmpty ? Task.CompletedTask : Task.WhenAll(_unanswered.Values);
 
     /// <summary>Returns false when the command did not work and may be sent again.</summary>
     private async Task<bool> SendHdspPositionAsync(int position, int durationMs, int count, bool first, CancellationToken ct)

@@ -26,7 +26,7 @@ public interface IDeviceBackend : IDisposable
     /// takes too long: nobody knows where the device is.
     /// </summary>
     int LostMoves => 0;
-    /// <summary>Waits until every move of <see cref="SendPositionAsync"/> has its answer, but not longer than a second.</summary>
+    /// <summary>Ends when every move that <see cref="SendPositionAsync"/> sent until now is answered or lost: then it fails.</summary>
     Task MovesAnsweredAsync() => Task.CompletedTask;
     Task SendPositionAsync(int position, int durationMs, CancellationToken ct = default);
     Task ResyncAsync(long mediaTimeMs, CancellationToken ct = default);

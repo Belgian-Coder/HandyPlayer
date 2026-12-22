@@ -1164,6 +1164,54 @@ public class PlaybackCoordinatorTests
         Assert.True(_coordinator.IsPatternMode);
     }
 
+    /// <summary>
+    /// The device goes down after a pause or a stop, once more when an earlier move was answered late, and never after
+    /// something newer. "At once" is in the moment in which the pause is reported.
+    /// </summary>
+    [Theory]
+    [InlineData("pause", false, "", 1)]
+    [InlineData("pause", false, "emergency at once", 0)]
+    [InlineData("pause", false, "play at once", 0)]
+    [InlineData("pause", true, "", 2)]
+    [InlineData("pause", true, "emergency at once", 0)]
+    [InlineData("pause", true, "emergency", 1)]
+    [InlineData("pause", true, "play", 1)]
+    [InlineData("pause", true, "pause", 3)] // each pause sends it down, only the last one again
+    [InlineData("stop", false, "", 1)]
+    [InlineData("stop", true, "", 2)]
+    [InlineData("stop", true, "emergency", 1)]
+    public async Task TheDeviceGoesDown_AfterAPauseOrStop_UnlessSomethingNewerCame(string first, bool isLate, string next, int moves)
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.PlayAsync();
+        var earlier = new TaskCompletionSource();
+        _backend.MovesAnsweredAsync().Returns(isLate ? earlier.Task : Task.CompletedTask);
+        _backend.ClearReceivedCalls();
+        Task Next(string what) => what switch
+        {
+            "emergency" => _coordinator.EmergencyStopAsync(),
+            "play" => _coordinator.PlayAsync(),
+            "pause" => _coordinator.PauseAsync(),
+            _ => Task.CompletedTask,
+        };
+        var atOnce = Task.CompletedTask;
+        if (next.EndsWith("at once"))
+            _coordinator.PlaybackStateChanged += (_, state) =>
+            {
+                if (state == PlaybackState.Paused) atOnce = Next(next.Split(' ')[0]);
+            };
+
+        await (first == "pause" ? _coordinator.PauseAsync() : _coordinator.StopAsync());
+        await atOnce;
+        if (isLate) await Task.Delay(1300, TestContext.Current.CancellationToken); // it waits a second for the answer
+        if (!next.EndsWith("at once")) await Next(next);
+        if (isLate && next == "pause") await Task.Delay(1300, TestContext.Current.CancellationToken);
+        earlier.TrySetException(new HttpRequestException("lost")); // that counts as an answer
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await _backend.Received(moves).SendPositionAsync(0, Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>The queue would start the next video, and with it the device.</summary>
     [Theory]
     [InlineData("emergency")]

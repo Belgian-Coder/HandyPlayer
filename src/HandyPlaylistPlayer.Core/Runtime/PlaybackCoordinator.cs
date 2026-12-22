@@ -418,7 +418,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
 
         if (IsLatest(intent))
+        {
             SetState(PlaybackState.Paused);
+            // Not awaited: with HSSP it takes a moment, and the pause is done.
+            if (IsConnectedForStop()) _ = LogAsync(MoveToBottomAsync(intent));
+        }
         mediaError?.Throw();
     }
 
@@ -928,7 +932,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private async Task MoveToBottomAsync(int intent)
     {
         if (_deviceBackend is not { } device) return;
-        await device.MovesAnsweredAsync(); // one that is on its way could arrive after this one, and the device would stay up
+        // One that is on its way could arrive after this one, and the device would stay up.
+        var earlier = device.MovesAnsweredAsync();
+        if (!earlier.IsCompleted) await Task.WhenAny(earlier, Task.Delay(EarlierMovesMs));
         if (!IsLatest(intent)) return;
         var ms = IsStreamingMode ? TransformSettings.MoveToBottomMs : 500; // HSSP has no speed limit
         _place.MovesTo(0, ms);
@@ -936,6 +942,22 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         catch { _place.Lose(); throw; }
         // An emergency stop or a play came in between, or the script plays: then nobody knows which move was the last one.
         if (!IsLatest(intent) || DeviceShouldPlay) _place.Lose();
+        if (!earlier.IsCompleted) _ = LogAsync(MoveToBottomAgainAsync(device, intent, ms, earlier));
+    }
+
+    private const int EarlierMovesMs = 1000;
+
+    /// <summary>Once, when the last of the earlier moves is answered or lost, and only when nothing newer came.</summary>
+    private async Task MoveToBottomAgainAsync(IDeviceBackend device, int intent, int ms, Task earlier)
+    {
+        await Task.WhenAny(earlier); // does not throw when one is lost
+        if (IsLatest(intent) && !DeviceShouldPlay && ReferenceEquals(device, _deviceBackend)) await device.SendPositionAsync(0, ms);
+    }
+
+    private async Task LogAsync(Task move)
+    {
+        try { await move; }
+        catch (Exception ex) { _logger.LogWarning(ex, "The device could not be sent down"); }
     }
 
     private bool IsPatternOnlyMode() => _currentScript != null && (_isPatternMode || _mediaPlayer == null);

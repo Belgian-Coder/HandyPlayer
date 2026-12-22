@@ -390,20 +390,6 @@ public partial class PlayerViewModel : ObservableObject
                     _ => "No media loaded"
                 };
             });
-
-            // Only return to bottom on explicit pause — Stopped covers normal StopAsync/MediaEnded
-            // (which already move to bottom) and EmergencyStopAsync (which must send no new movement).
-            if (state == PlaybackState.Paused
-                && _handyClient != null && _handyClient.ConnectionState == DeviceConnectionState.Connected)
-            {
-                _ = Task.Run(async () =>
-                {
-                    // Play may have been pressed again by now; a stroke to the bottom would fight the script.
-                    if (_coordinator.State != PlaybackState.Paused) return;
-                    try { await _coordinator.MoveToBottomAsync(); }
-                    catch { }
-                });
-            }
         };
 
         _coordinator.ScriptSetupFailedChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -881,17 +867,7 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task MoveToBottomAndPause()
-    {
-        var wasPlaying = IsRunning(_coordinator.State);
-        await _coordinator.PauseAsync();
-        // Pausing already sends the device to the bottom.
-        if (!wasPlaying && _handyClient != null && _handyClient.ConnectionState == DeviceConnectionState.Connected)
-        {
-            try { await _coordinator.MoveToBottomAsync(); }
-            catch { }
-        }
-    }
+    private Task MoveToBottomAndPause() => _coordinator.PauseAsync(); // every pause sends the device down
 
     [RelayCommand]
     private void NextTrack()
