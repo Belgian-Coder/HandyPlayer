@@ -27,8 +27,6 @@ no new dependencies.
   use + or -.
 - Checked boxes, switched-on buttons and the open tab have the accent colour too.
 - Screen readers can name every button, slider and field.
-- After a pattern has stopped, Play goes on with the video that is on the screen, from its saved
-  place. It started the pattern again.
 - Moving through a pattern no longer changes the saved place of the video.
 - A pattern that you start while a video is still opening no longer jumps to the place of the video.
 - A video that cannot be opened no longer shows the script and the tracks of the one before.

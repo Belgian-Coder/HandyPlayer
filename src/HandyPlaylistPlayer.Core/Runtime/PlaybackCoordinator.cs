@@ -153,7 +153,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await StopCoreAsync();
             ScriptSetupFailed = false;
             _isPatternMode = false;
-            _hasPatternRate = false;
             _ = _deviceBackend?.SetPlaybackRateAsync(PlaybackRate);
             _patternClock?.Dispose();
             _patternClock = null;
@@ -166,8 +165,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 if (load == Volatile.Read(ref _loads)) await _mediaPlayer.LoadAsync(videoPath);
             }
             finally { Interlocked.Exchange(ref _opening, 0); }
-            IsLoadCutOff = load != Volatile.Read(ref _loads);
-            if (IsLoadCutOff) return; // the user chose something else meanwhile
+            if (load != Volatile.Read(ref _loads)) return; // the user chose something else meanwhile
 
             if (scriptPath != null)
             {
@@ -210,8 +208,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _loadLock.Release();
         }
     }
-
-    public bool IsLoadCutOff { get; private set; }
 
     private int _loads;   // number of the newest load
     private int _opening; // 1 while the player opens a video
@@ -284,7 +280,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private async Task LoadPatternCoreAsync(FunscriptDocument pattern, CancellationToken ct)
     {
-        var stops = StopCount;
         CancelDeviceSync();
         await OvertakeLoadAsync();
         await _loadLock.WaitAsync(ct);
@@ -293,15 +288,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await StopCoreAsync();
             ScriptSetupFailed = false;
             _pipeline.Reset();
-            _videoScript = _currentScript;
             _currentScript = pattern;
             _isPatternMode = true;
-            if (StopCount != stops) // it came too early to leave this pattern
-            {
-                LeavePattern();
-                return;
-            }
-            _hasPatternRate = true;
             _ = _deviceBackend?.SetPlaybackRateAsync(1.0);
             _patternClock?.Dispose();
             _patternClock = new PatternClockMediaPlayer(pattern.DurationMs);
@@ -316,21 +304,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _loadLock.Release();
         }
     }
-
-    private FunscriptDocument? _videoScript; // waits until the pattern is over
-
-    /// <summary>
-    /// The first thing that every stop does: whatever comes next, also a play before the device has stopped, is for the
-    /// video that the player shows.
-    /// </summary>
-    private void LeavePattern()
-    {
-        if (!_isPatternMode) return;
-        _currentScript = _videoScript;
-        _isPatternMode = false;
-    }
-
-    private volatile bool _hasPatternRate; // the device; it gets the speed of the video before that plays again
 
     private volatile FunscriptDocument? _deviceScript; // the script that the device has; it plays that one, whatever the video
 
@@ -486,7 +459,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                     await _patternClock.PauseAsync();
                     await _patternClock.SeekAsync(0);
                 }
-                LeavePattern();
             }
             else if (_mediaPlayer != null)
             {
@@ -526,7 +498,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogWarning("Emergency stop triggered on coordinator");
         Interlocked.Increment(ref _stopCount);
         NewIntent(play: false);
-        LeavePattern();
 
         // Device first: stopping physical motion is the point of an emergency stop, so neither the tick engine
         // nor the media player may prevent it. Every step is isolated; one failure never skips the next.
@@ -822,11 +793,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
 
             if (IsLeftForLater(intent)) return true;
-            if (_hasPatternRate && !_isPatternMode)
-            {
-                _hasPatternRate = false;
-                await device.SetPlaybackRateAsync(PlaybackRate);
-            }
             // With a negative offset the script starts later than the video. The device cannot start before 0.
             while (CurrentPositionMs + TransformSettings.OffsetMs is < 0 and var early
                    && IsLatest(intent) && DeviceShouldPlay && IsDeviceReady && !IsLeftForLater(intent))

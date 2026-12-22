@@ -44,8 +44,6 @@ public interface IPlaybackCoordinator
     event EventHandler<string>? MediaFailed;
 
     Task LoadAsync(string videoPath, string? scriptPath, CancellationToken ct = default);
-    /// <summary>Something else, such as a pattern, came during the last load: the video has no script, or is not open at all.</summary>
-    bool IsLoadCutOff { get; }
 
     /// <summary>
     /// Pre-parse and pre-upload the next script in the background.

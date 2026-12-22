@@ -138,87 +138,25 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.False(_player.HasMultipleTracks);
     }
 
-    /// <summary>The pattern sent the video back to its start, or came while the video was still being opened.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PlayAfterAPattern_GoesBackToThePlaceOfTheVideo(bool duringTheLoad)
-    {
-        _media.GetByIdAsync(1).Returns(Item(1, 60_000).Video);
-        var script = new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] };
-        _coordinator.CurrentScript.Returns(script);
-        TaskCompletionSource<Unit>? opening = duringTheLoad ? HoldLoad(1) : null;
-        await PlayFromAQueue();
-        _coordinator.IsPatternMode.Returns(true);
-        _coordinator.IsLoadCutOff.Returns(duringTheLoad);
-        _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
-        opening?.SetResult(Unit.Value);
-        await Pump();
-        _coordinator.IsPatternMode.Returns(false);
-        _coordinator.IsLoadCutOff.Returns(false);
-        _dispatcher.ClearReceivedCalls();
-        avalonia.RunOnUiThread(() =>
-        {
-            _player.SeekPosition = 0;
-            _player.PlaybackSpeed = 1.5;
-        });
-
-        for (var i = 0; i < 2; i++)
-        {
-            avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
-            await Pump();
-        }
-
-        // The first time from where the user was, the second time it is just Play
-        await _dispatcher.Received(duringTheLoad ? 1 : 0).SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
-        await _dispatcher.Received(1).SendAsync(new SeekCommand(60_000), Arg.Any<CancellationToken>());
-        await _dispatcher.Received(2).SendAsync(new PlayPauseCommand(false), Arg.Any<CancellationToken>());
-        Assert.Same(script, _player.CurrentScript);
-        if (!duringTheLoad) Assert.Equal(1.5, _player.PlaybackSpeed); // what the user set stays
-    }
-
-    [Fact]
-    public async Task PlayAfterAPattern_StaysAtAPlaceThatTheUserChose()
-    {
-        _media.GetByIdAsync(1).Returns(Item(1, 60_000).Video);
-        await PlayFromAQueue();
-        _coordinator.IsPatternMode.Returns(true);
-        _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
-        _coordinator.IsPatternMode.Returns(false);
-        _dispatcher.ClearReceivedCalls();
-        avalonia.RunOnUiThread(() =>
-        {
-            _player.SeekPosition = 2000;
-            _player.PlayPauseCommand.Execute(null);
-        });
-        await Pump();
-        await _dispatcher.Received(1).SendAsync(new PlayPauseCommand(false), Arg.Any<CancellationToken>());
-        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
-    }
-
     /// <summary>The time in the pattern was saved as the place in the video.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ASeekInAPattern_IsNotThePlaceOfTheVideo(bool stopped)
+    [Fact]
+    public async Task ASeekInAPattern_IsNotThePlaceOfTheVideo()
     {
         _media.GetByIdAsync(1).Returns(Item(1, 60_000).Video);
         var queue = await PlayFromAQueue();
         _coordinator.IsPatternMode.Returns(true);
         _coordinator.CurrentPositionMs.Returns(20_000);
+        _coordinator.DurationMs.Returns(120_000);
         avalonia.RunOnUiThread(() => _ = _player.HandleSeekForward());
         await Pump();
         Assert.True(_player.SeekPosition > 20_000);
-        _coordinator.IsPatternMode.Returns(false);
-        if (stopped) _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
-        await Pump();
-        if (stopped) Assert.Equal(0, _player.SeekPosition);
         avalonia.RunOnUiThread(() =>
         {
             queue.Enqueue([Item(2)]);
             queue.JumpTo(1);
         });
         await Pump();
+        Assert.Equal(2, queue.CurrentItem?.Video.Id);
         await _media.DidNotReceive().SaveLastPositionAsync(1, Arg.Any<long?>());
     }
 
