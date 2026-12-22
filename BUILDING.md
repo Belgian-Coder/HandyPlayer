@@ -259,9 +259,9 @@ build warnings or errors.
 
 | Candidate | Packaged source | Verified result |
 | --- | --- | --- |
-| Windows x64 Candidate | `2b40d193497fbed5d01b256599f6465b34d46134` | ZIP and required MSI; [draft](https://github.com/Belgian-Coder/HandyPlayer/releases/tag/untagged-d9af21a02aa4cf5fae2e). Complete request 233.95s, packaging 163.92s. |
-| Windows x64 Full | `4fcccbb6701c6a131da9597b8a67c37d543b652b` | ZIP, required MSI and Inno EXE; [draft](https://github.com/Belgian-Coder/HandyPlayer/releases/tag/untagged-a26cc65bc91044c9f68c). Complete request 397.25s, packaging 285.84s. |
-| macOS ARM64 | `83702bb1ddb742431df45f14e27b2d436483f881` | ZIP and DMG, strict ad-hoc signature checks; [draft](https://github.com/Belgian-Coder/HandyPlayer/releases/tag/untagged-342f0e28e63da3b840fb). Original validation/package request 72.08s; later upload-only resume 23.07s. |
+| Windows x64 Candidate | `2b40d193497fbed5d01b256599f6465b34d46134` | ZIP and required MSI; draft deleted 2026-12-22. Complete request 233.95s, packaging 163.92s. |
+| Windows x64 Full | `4fcccbb6701c6a131da9597b8a67c37d543b652b` | ZIP, required MSI and Inno EXE; draft deleted 2026-12-22. Complete request 397.25s, packaging 285.84s. |
+| macOS ARM64 | `83702bb1ddb742431df45f14e27b2d436483f881` | ZIP and DMG, strict ad-hoc signature checks; draft deleted 2026-12-22. Original validation/package request 72.08s; later upload-only resume 23.07s. |
 
 All uploaded assets, including each draft manifest, were verified by exact size
 and SHA-256. The Mac upload retained the original qualified checkout, packages
