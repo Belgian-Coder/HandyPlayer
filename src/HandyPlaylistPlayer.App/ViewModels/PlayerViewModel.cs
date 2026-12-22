@@ -1069,16 +1069,31 @@ public partial class PlayerViewModel : ObservableObject
         SeekPosition = value;
         // Keep _isSeeking true briefly to absorb remaining queued Posts.
         // Cancel previous delay if a new seek arrives before it completes.
+        await EndSeekingAsync(150);
+    }
+
+    /// <summary>The time follows the video again after the delay, counted from the last seek.</summary>
+    private async Task EndSeekingAsync(int delayMs)
+    {
         _seekDelayCts?.Cancel();
         _seekDelayCts?.Dispose();
         var cts = _seekDelayCts = new CancellationTokenSource();
         try
         {
-            await Task.Delay(150, cts.Token);
+            await Task.Delay(delayMs, cts.Token);
             _isSeeking = false;
         }
         catch (OperationCanceledException) { }
     }
+
+    /// <summary>The mouse was taken away during a seek, for example by another window: no seek.</summary>
+    public void OnSeekCancelled()
+    {
+        SeekPreviewText = "";
+        _isSeeking = false;
+    }
+
+    public void UpdateSaveLastPosition(bool enabled) => _saveLastPosition = enabled;
 
     partial void OnVolumeChanged(double value)
     {
@@ -1389,11 +1404,7 @@ public partial class PlayerViewModel : ObservableObject
         _ = ClearSeekingAfterDelay();
     }
 
-    private async Task ClearSeekingAfterDelay()
-    {
-        await Task.Delay(500);
-        _isSeeking = false;
-    }
+    private Task ClearSeekingAfterDelay() => EndSeekingAsync(500);
     public void HandleNudgeOffsetPlus() => OverrideControls.NudgeOffsetCommand.Execute("10");
     public void HandleNudgeOffsetMinus() => OverrideControls.NudgeOffsetCommand.Execute("-10");
 

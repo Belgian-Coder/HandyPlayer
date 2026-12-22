@@ -43,7 +43,7 @@ public partial class PlaylistListViewModel : ObservableObject
 
     public ObservableCollection<Playlist> Playlists { get; } = [];
     public ObservableCollection<MediaItem> SelectedPlaylistItems { get; } = [];
-    public ObservableCollection<MediaItem> FilteredPlaylistItems { get; } = [];
+    public BatchObservableCollection<MediaItem> FilteredPlaylistItems { get; } = [];
     public Action? OnPlaybackStarted { get; set; }
     public Func<string, Task<string?>>? SaveFileAction { get; set; }
     public Func<Task<string?>>? OpenFileAction { get; set; }
@@ -87,8 +87,17 @@ public partial class PlaylistListViewModel : ObservableObject
                 p.ItemCount = counts.GetValueOrDefault(p.Id);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                Playlists.Clear();
-                foreach (var p in playlists) Playlists.Add(p);
+                // Clearing the list also clears the selection. The playlist that is open stays open.
+                var selectedId = SelectedPlaylist?.Id;
+                _reloading = true;
+                try
+                {
+                    Playlists.Clear();
+                    foreach (var p in playlists) Playlists.Add(p);
+                    SelectedPlaylist = Playlists.FirstOrDefault(p => p.Id == selectedId);
+                }
+                finally { _reloading = false; }
+                if (SelectedPlaylist == null) OnSelectedPlaylistChanged(null);
                 StatusText = $"Playlists ({Playlists.Count})";
             });
         }
@@ -135,8 +144,11 @@ public partial class PlaylistListViewModel : ObservableObject
         }
     }
 
+    private bool _reloading;
+
     partial void OnSelectedPlaylistChanged(Playlist? value)
     {
+        if (_reloading) return;
         PlaylistItemFilter = string.Empty;
         if (value != null)
             _ = LoadPlaylistItemsAsync(value);
@@ -158,8 +170,7 @@ public partial class PlaylistListViewModel : ObservableObject
             : SelectedPlaylistItems.Where(i =>
                 i.Filename.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
                 i.FullPath.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
-        FilteredPlaylistItems.Clear();
-        foreach (var item in filtered) FilteredPlaylistItems.Add(item);
+        FilteredPlaylistItems.ReplaceAll(filtered);
     }
 
     private async Task LoadPlaylistItemsAsync(Playlist playlist)

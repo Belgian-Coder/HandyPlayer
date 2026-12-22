@@ -118,8 +118,7 @@
                                       CommandParameter="{Binding SelectedPlaylistItem}" />
                             <Separator IsVisible="{Binding IsStaticPlaylist}" />
                             <MenuItem Header="Remove from Playlist" IsVisible="{Binding IsStaticPlaylist}"
-                                      Command="{Binding RemovePlaylistItemCommand}"
-                                      CommandParameter="{Binding SelectedPlaylistItem}" />
+                                      Click="OnDeleteSelectedClick" />
                         </ContextMenu>
                     </ListBox.ContextMenu>
                     <ListBox.ItemTemplate>

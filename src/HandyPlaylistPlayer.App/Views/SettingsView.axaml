@@ -7,6 +7,10 @@
              x:DataType="vm:SettingsViewModel">
     <DockPanel Margin="16">
         <TextBlock DockPanel.Dock="Top" Text="Settings" FontSize="{StaticResource FontSizeDisplay}" FontWeight="Bold" Margin="0,0,0,12" />
+        <!-- The answer to a click, on every tab -->
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusText}" TextWrapping="Wrap" MaxWidth="600" Margin="0,8,0,0"
+                   AutomationProperties.AutomationId="Settings.Status" AutomationProperties.LiveSetting="Polite"
+                   IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
         <TabControl x:Name="SettingsTabs" SelectedIndex="{Binding SelectedTabIndex}" SelectionChanged="OnTabSelectionChanged">
             <!-- ═══ Appearance Tab ═══ -->
@@ -56,9 +60,6 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
 
-                        <TextBlock Text="{Binding StatusText}"
-                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.7"
-                                   IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
                         <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" Margin="0,4" />
 
@@ -255,7 +256,6 @@
                             </Border>
                         </StackPanel>
 
-                        <TextBlock Text="{Binding StatusText}" Opacity="0.6" FontSize="{StaticResource FontSizeBody}" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -718,7 +718,7 @@
 
                     <Separator Margin="0,8" />
                     <TextBlock Text="Import / Export" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
-                    <TextBlock Text="Export or import all settings, playlists, and presets as JSON."
+                    <TextBlock Text="Export or import settings, presets and playlists as JSON. Of a playlist that you filled yourself only the name is saved, not its videos." TextWrapping="Wrap"
                                Opacity="0.6" FontSize="{StaticResource FontSizeBody}" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button Content="Export..."

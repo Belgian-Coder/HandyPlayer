@@ -455,6 +455,15 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
 
         Assert.False(settings.IsCalibrationRunning);
         Assert.Equal(1, api.Movements);
+
+        // It must not go on behind another tab, where its Stop button is out of sight
+        avalonia.RunOnUiThread(() =>
+        {
+            settings.StartCalibrationCommand.Execute(null);
+            Assert.True(settings.IsCalibrationRunning);
+            settings.SelectedTabIndex++;
+            Assert.False(settings.IsCalibrationRunning);
+        });
     }
 
     private sealed class MovementCounter : HttpMessageHandler

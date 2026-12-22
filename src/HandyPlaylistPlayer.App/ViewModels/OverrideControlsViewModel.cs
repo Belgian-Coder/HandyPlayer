@@ -56,7 +56,7 @@ public partial class OverrideControlsViewModel : ObservableObject
         _ = LoadPlaylistsAsync();
     }
 
-    private async Task LoadPresetsAsync()
+    internal async Task LoadPresetsAsync()
     {
         try
         {

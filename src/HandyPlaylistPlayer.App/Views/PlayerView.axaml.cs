@@ -38,6 +38,7 @@ public partial class PlayerView : UserControl
         SeekSlider.AddHandler(Thumb.DragDeltaEvent, OnSeekDragDelta, handledEventsToo: true);
         SeekSlider.AddHandler(PointerPressedEvent, OnSliderPointerPressed, RoutingStrategies.Tunnel);
         SeekSlider.AddHandler(PointerReleasedEvent, OnSliderPointerReleased, RoutingStrategies.Tunnel);
+        SeekSlider.AddHandler(PointerCaptureLostEvent, OnSliderPointerLost, RoutingStrategies.Direct | RoutingStrategies.Bubble, handledEventsToo: true);
 
         // PlayerView stays in the visual tree permanently (overlay navigation),
         // so we only need to create the VideoView once when the DataContext arrives.
@@ -350,8 +351,22 @@ public partial class PlayerView : UserControl
         return fraction * (SeekSlider.Maximum - SeekSlider.Minimum) + SeekSlider.Minimum;
     }
 
+    /// <summary>Another window took the mouse during a click or drag, so no release comes.</summary>
+    private void OnSliderPointerLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        // After a normal release this comes too. Look again once that has been handled.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isClickSeeking || e.Pointer.Captured != null) return;
+            _isClickSeeking = _isDragging = false;
+            SeekPreviewBorder.IsVisible = false;
+            (DataContext as PlayerViewModel)?.OnSeekCancelled();
+        });
+    }
+
     private void OnSliderPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (!e.GetCurrentPoint(SeekSlider).Properties.IsLeftButtonPressed) return;
         _isClickSeeking = true;
         if (DataContext is PlayerViewModel vm)
         {
@@ -443,6 +458,9 @@ public partial class PlayerView : UserControl
 
     private void OnAutoHideTimerTick(object? sender, EventArgs e)
     {
+        // Not while the user holds the seek bar or has a list open
+        if (_isDragging || _isClickSeeking
+            || TransportControls.GetVisualDescendants().OfType<ComboBox>().Any(box => box.IsDropDownOpen)) return;
         _autoHideTimer.Stop();
         if (DataContext is PlayerViewModel vm && vm.IsFullscreen)
         {

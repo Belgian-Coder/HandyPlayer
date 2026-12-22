@@ -79,7 +79,7 @@ public partial class QueuePanelView : UserControl
     private void OnDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is QueuePanelViewModel vm &&
-            QueueList.SelectedItem is QueueItemViewModel item)
+            (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is QueueItemViewModel item)
         {
             vm.PlayItemCommand.Execute(item);
         }

@@ -20,6 +20,7 @@ using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Services;
 using HandyPlaylistPlayer.Devices.HandyApi;
 using HandyPlaylistPlayer.Media.Mpv;
 using HandyPlaylistPlayer.Storage;
@@ -35,6 +36,7 @@ public partial class SettingsViewModel : ObservableObject
     private readonly IDispatcher _dispatcher;
     private readonly HandyApiClient _handyClient;
     private readonly PlayerViewModel _playerViewModel;
+    private readonly LibraryScanLock _scanLock;
     private readonly IVideoPlayer _mpvAdapter;
     private readonly DatabaseConfig _dbConfig;
     private readonly IPlaylistRepository _playlistRepo;
@@ -412,8 +414,10 @@ public partial class SettingsViewModel : ObservableObject
         IPlaylistRepository playlistRepo,
         IPresetRepository presetRepo,
         IPlaybackCoordinator coordinator,
-        ILogger<SettingsViewModel> logger)
+        ILogger<SettingsViewModel> logger,
+        LibraryScanLock? scanLock = null)
     {
+        _scanLock = scanLock ?? new LibraryScanLock();
         _dispatcher = dispatcher;
         _handyClient = handyClient;
         _playerViewModel = playerViewModel;
@@ -803,6 +807,7 @@ public partial class SettingsViewModel : ObservableObject
         if (Color.TryParse(value.Hex, out var c))
         {
             AppThemes.ApplyCustomColors(null, null, c);
+            CustomHighlightTextHex = AppThemes.GetCurrentColors().highlightText; // white means automatic: show what is used
             _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomHighlightTextColor, value.Hex));
         }
     }
@@ -993,8 +998,11 @@ public partial class SettingsViewModel : ObservableObject
         _mpvAdapter.SetPitchCorrection(value);
     }
 
-    partial void OnSaveLastPositionChanged(bool value) =>
+    partial void OnSaveLastPositionChanged(bool value)
+    {
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.SaveLastPosition, value.ToString().ToLower()));
+        _playerViewModel.UpdateSaveLastPosition(value); // also for the video that is open
+    }
 
     partial void OnRestoreQueueOnStartupChanged(bool value) =>
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.RestoreQueueOnStartup, value.ToString().ToLower()));
@@ -1154,6 +1162,19 @@ public partial class SettingsViewModel : ObservableObject
     {
         EndCalibration();
         CalibrationStatusText = DefaultOffsetMs != 0 ? $"Saved offset: {DefaultOffsetMs}ms" : "Offset stays automatic.";
+    }
+
+    partial void OnSelectedTabIndexChanged(int value)
+    {
+        LeaveTab();
+        StatusText = ""; // it belongs to the tab before
+    }
+
+    /// <summary>Nothing goes on out of sight: no moving device, and no shortcut that waits for a key.</summary>
+    public void LeaveTab()
+    {
+        EndCalibration();
+        CancelKeyCapture();
     }
 
     /// <summary>Ends a running calibration. After an emergency stop the device must not get a new movement.</summary>
@@ -1343,16 +1364,12 @@ public partial class SettingsViewModel : ObservableObject
 
         try
         {
-            await Task.Run(() =>
+            StatusText = "Clearing the database cache. A scan that runs is finished first.";
+            await Task.Run(async () =>
             {
-                using var conn = new SqliteConnection($"Data Source={_dbConfig.DatabasePath}");
-                conn.Open();
-                using var cmd = conn.CreateCommand();
-                // Enable foreign keys so ON DELETE CASCADE cleanly clears dependent rows instead of leaving orphans.
-                // Clears: pairings, media_files (cascades to playlist_items and playback_history), and script_cache.
-                // Preserves: app_settings, library_roots, presets, and playlist definitions.
-                cmd.CommandText = "PRAGMA foreign_keys = ON; DELETE FROM pairings; DELETE FROM media_files; DELETE FROM script_cache;";
-                cmd.ExecuteNonQuery();
+                await _scanLock.WaitAsync(); // a scan that runs would put half of it back
+                try { DeleteLibraryRows(); }
+                finally { _scanLock.Release(); }
             });
 
             // Reload library roots to reflect cleared state
@@ -1364,6 +1381,18 @@ public partial class SettingsViewModel : ObservableObject
             _logger.LogError(ex, "Failed to clear database cache");
             StatusText = $"Error clearing cache: {ex.Message}";
         }
+    }
+
+    private void DeleteLibraryRows()
+    {
+        using var conn = new SqliteConnection(_dbConfig.ConnectionString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        // Enable foreign keys so ON DELETE CASCADE cleanly clears dependent rows instead of leaving orphans.
+        // Clears: pairings, media_files (cascades to playlist_items and playback_history), and script_cache.
+        // Preserves: app_settings, library_roots, presets, and playlist definitions.
+        cmd.CommandText = "PRAGMA foreign_keys = ON; DELETE FROM pairings; DELETE FROM media_files; DELETE FROM script_cache;";
+        cmd.ExecuteNonQuery();
     }
 
     [RelayCommand]
@@ -1406,7 +1435,7 @@ public partial class SettingsViewModel : ObservableObject
                     HwDecode       = await Get(SettingKeys.MpvHwDecode, "auto"),
                     GpuApi         = await Get(SettingKeys.MpvGpuApi, "auto"),
                     Deband         = await Get(SettingKeys.MpvDeband),
-                    DemuxerCacheMb = await Get(SettingKeys.MpvDemuxerCacheMb, "128"),
+                    DemuxerCacheMb = await Get(SettingKeys.MpvDemuxerCacheMb, "150"),
                     Scale          = await Get(SettingKeys.MpvScale, "spline36"),
                     Loudnorm       = await Get(SettingKeys.MpvLoudnorm),
                     IccProfile     = await Get(SettingKeys.MpvIccProfile),
@@ -1498,6 +1527,7 @@ public partial class SettingsViewModel : ObservableObject
             await LoadSettingsAsync();
             // These three are only shown by LoadSettingsAsync, because at startup the player reads them itself.
             await _playerViewModel.ApplyDefaultSettingsOnConnect();
+            await _playerViewModel.OverrideControls.LoadPresetsAsync();
             _mpvAdapter.UpdateScale(ScaleName(_lastStandardScaleIndex));
             _mpvAdapter.UpdateShadersLive((GlslShaderPreset)MpvShaderPresetIndex);
             if (GetWindow?.Invoke() is Views.MainWindow mainWindow)
@@ -1816,6 +1846,7 @@ public partial class SettingsViewModel : ObservableObject
     private void StartKeyCapture(KeybindingEntry? entry)
     {
         if (entry == null) return;
+        CancelKeyCapture(); // of another shortcut
         EditingKeybinding = entry;
         KeyCaptureMessage = "";
         IsCapturingKey = true;

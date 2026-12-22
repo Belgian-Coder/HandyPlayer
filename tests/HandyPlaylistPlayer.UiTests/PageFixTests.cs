@@ -1,0 +1,148 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.App.Views;
+using HandyPlaylistPlayer.Core.Interfaces;
+using Xunit;
+
+namespace HandyPlaylistPlayer.UiTests;
+
+[Collection(UiCollection.Name)]
+public sealed class PageFixTests(UiFixture ui)
+{
+    [Fact]
+    public Task KeyCapture_EndsOnAnotherShortcut_AndOnAnotherTab() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Settings");
+        var settings = d.Service<SettingsViewModel>();
+        await d.WaitUntilAsync(() => settings.Keybindings.Count > 1, "the shortcuts are loaded");
+        var (first, second) = (settings.Keybindings[0], settings.Keybindings[1]);
+        var key = first.Key;
+
+        settings.StartKeyCaptureCommand.Execute(first);
+        settings.StartKeyCaptureCommand.Execute(second);
+        Assert.Equal(key, first.Key);
+
+        settings.StatusText = "about the other tab";
+        settings.SelectedTabIndex = settings.SelectedTabIndex == 0 ? 1 : 0;
+        Assert.False(settings.IsCapturingKey);
+        Assert.Empty(settings.StatusText);
+
+        settings.StatusText = "Imported successfully.";
+        foreach (var tab in Enumerable.Range(0, d.FindByName<TabControl>("SettingsTabs").ItemCount))
+        {
+            settings.SelectedTabIndex = tab;
+            settings.StatusText = "Imported successfully.";
+            Assert.NotNull(d.TryFind("Settings.Status"));
+        }
+        settings.StatusText = "";
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
+    /// <summary>Every visit of the page and every scan loads the list again. That closed the playlist that was open.</summary>
+    [Fact]
+    public Task OpenPlaylist_StaysOpen_WhenTheListIsLoadedAgain() => ui.RunAsync(async d =>
+    {
+        var repo = d.Service<IPlaylistRepository>();
+        var id = await repo.CreateAsync("stays open");
+        await d.ClickAsync("Nav.Playlists");
+        var vm = d.Service<PlaylistListViewModel>();
+        try
+        {
+            await d.WaitUntilAsync(() => vm.Playlists.Any(p => p.Id == id), "the playlist is listed");
+            vm.SelectedPlaylist = vm.Playlists.First(p => p.Id == id);
+            UiDriver.Pump();
+            vm.PlaylistItemFilter = "abc";
+
+            await vm.ReloadAsync();
+            UiDriver.Pump();
+
+            Assert.Equal(id, vm.SelectedPlaylist?.Id);
+            Assert.Equal("abc", vm.PlaylistItemFilter);
+        }
+        finally
+        {
+            await repo.DeleteAsync(id);
+            await vm.ReloadAsync();
+        }
+        Assert.Null(vm.SelectedPlaylist);
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
+    [Fact]
+    public Task Questions_FitTheirWindow_NameTheAction_AndCloseWithEscape() => ui.RunAsync(d =>
+    {
+        var text = "Remove library root 'D:\\a long path'?\n\n" + string.Join("\n", Enumerable.Repeat("A line of text that says what will happen.", 9));
+        var confirm = new ConfirmDialog(text);
+        confirm.Show(d.Window);
+        UiDriver.Pump();
+        Assert.Equal("Remove", confirm.FindControl<Button>("ConfirmButton")!.Content);
+        AssertInside(confirm, confirm.FindControl<TextBlock>("MessageText")!);
+        AssertInside(confirm, confirm.FindControl<Button>("ConfirmButton")!);
+        confirm.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        UiDriver.Pump();
+        Assert.False(confirm.IsVisible);
+
+        var input = new InputDialog(text, "name");
+        input.Show(d.Window);
+        UiDriver.Pump();
+        AssertInside(input, input.FindControl<TextBlock>("PromptText")!);
+        AssertInside(input, input.FindControl<TextBox>("InputText")!);
+        input.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        UiDriver.Pump();
+        Assert.False(input.IsVisible);
+        return Task.CompletedTask;
+    });
+
+    private static void AssertInside(Window window, Control control)
+    {
+        var place = new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+        Assert.True(new Rect(window.ClientSize).Contains(place) && place.Height > 0, $"{control.Name} at {place} is outside {window.ClientSize}");
+        Assert.True(control.DesiredSize.Height <= place.Height + control.Margin.Top + control.Margin.Bottom + 1, $"{control.Name} is cut off");
+    }
+
+    /// <summary>A double click beside the videos started the selected one, and replaced the whole queue with it.</summary>
+    [Fact]
+    public Task DoubleClickBesideTheVideos_PlaysNothing() => ui.RunAsync(async d =>
+    {
+        var folder = UiDriver.SeedFolder("doubleclick", """{"actions":[{"at":0,"pos":0},{"at":1000,"pos":100}]}""");
+        var library = d.Service<LibraryViewModel>();
+        library.PickFolderAsync = _ => Task.FromResult<string?>(folder);
+        await d.ClickAsync("Nav.Library");
+        await d.ClickAsync("Library.AddFolder");
+        await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == "doubleclick"), "doubleclick.mp4 listed");
+        var (search, grid) = (library.SearchText, library.IsGridView);
+        library.SearchText = "doubleclick";
+        library.IsGridView = false;
+        await d.WaitUntilAsync(() => library.Items.Count == 1, "one video shown");
+        var list = d.FindByName<ListBox>("LibraryList");
+        await d.WaitUntilAsync(() => list.ContainerFromIndex(0) != null, "its row is shown");
+        list.SelectedItem = library.Items[0];
+        ui.Player.Calls.Clear();
+
+        DoubleClick(d, list.TranslatePoint(new(list.Bounds.Width / 2, list.Bounds.Height - 10), d.Window)!.Value);
+        Assert.IsType<LibraryViewModel>(d.Main.OverlayPage);
+        Assert.Empty(ui.Player.Calls);
+
+        var row = list.ContainerFromIndex(0)!;
+        DoubleClick(d, row.TranslatePoint(new(row.Bounds.Width / 2, row.Bounds.Height / 2), d.Window)!.Value);
+        await d.WaitUntilAsync(() => ui.Player.LoadedPath == Path.Combine(folder, "doubleclick.mp4"), "a double click on the video plays it");
+
+        (library.SearchText, library.IsGridView) = (search, grid);
+        await d.ClickAsync("Nav.NowPlaying");
+        await d.ClickAsync("Player.EmergencyStop");
+    });
+
+    private static void DoubleClick(UiDriver d, Point point)
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            d.Window.MouseDown(point, MouseButton.Left);
+            d.Window.MouseUp(point, MouseButton.Left);
+        }
+        UiDriver.Pump();
+    }
+}

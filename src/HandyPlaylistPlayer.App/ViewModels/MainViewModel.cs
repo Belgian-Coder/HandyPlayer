@@ -210,7 +210,7 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        if (value != 4) _settingsViewModel.EndCalibration();
+        if (value != 4) _settingsViewModel.LeaveTab();
 
         if (value == 0)
         {

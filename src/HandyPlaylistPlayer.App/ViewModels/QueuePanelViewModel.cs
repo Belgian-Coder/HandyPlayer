@@ -28,7 +28,7 @@ public partial class QueuePanelViewModel : ObservableObject
 
     private string? _thumbnailDir;
 
-    public ObservableCollection<QueueItemViewModel> Items { get; } = [];
+    public BatchObservableCollection<QueueItemViewModel> Items { get; } = [];
 
     /// <summary>Set by the View to show a confirmation dialog before destructive actions.</summary>
     public Func<string, Task<bool>>? ConfirmAction { get; set; }
@@ -355,6 +355,7 @@ public partial class QueuePanelViewModel : ObservableObject
             if (item.QueueItem.Video.Id == mediaFileId)
                 item.IsWatched = true;
         }
+        JumpToNextUnwatchedCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>Clears the watched indicator on queue items matching the given media file ID.</summary>
@@ -367,6 +368,7 @@ public partial class QueuePanelViewModel : ObservableObject
             if (item.QueueItem.Video.Id == mediaFileId)
                 item.IsWatched = false;
         }
+        JumpToNextUnwatchedCommand.NotifyCanExecuteChanged();
     }
 
     private bool _syncWaits;
@@ -407,6 +409,7 @@ public partial class QueuePanelViewModel : ObservableObject
         {
             _headerWaits = false;
             OnPropertyChanged(nameof(HeaderText));
+            JumpToNextUnwatchedCommand.NotifyCanExecuteChanged();
         }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
@@ -462,13 +465,7 @@ public partial class QueuePanelViewModel : ObservableObject
 
         // Full rebuild for reset/replace/move, when indices aren't available,
         // or when counts have diverged
-        Items.Clear();
-        for (int i = 0; i < _queue.Items.Count; i++)
-        {
-            var qi = _queue.Items[i];
-            var vm = new QueueItemViewModel(qi, i == _queue.CurrentIndex);
-            Items.Add(vm);
-        }
+        Items.ReplaceAll(_queue.Items.Select((qi, i) => new QueueItemViewModel(qi, i == _queue.CurrentIndex)).ToList());
         UpdateHeader();
     }
 

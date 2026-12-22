@@ -204,8 +204,9 @@ public partial class LibraryView : UserControl
     {
         if (DataContext is LibraryViewModel vm)
         {
-            var selectedItem = (LibraryList.IsVisible ? LibraryList.SelectedItem : LibraryGrid.SelectedItem)
-                               as LibraryItemViewModel;
+            // Only on a video: not on a column header, a checkbox, the scroll bar or the empty space.
+            if (e.Source is not Visual source || source.FindAncestorOfType<Button>(includeSelf: true) != null) return;
+            var selectedItem = source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext as LibraryItemViewModel;
             if (selectedItem != null && vm.PlayItemCommand.CanExecute(selectedItem))
                 vm.PlayItemCommand.Execute(selectedItem);
         }
