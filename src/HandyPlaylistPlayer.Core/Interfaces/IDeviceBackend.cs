@@ -27,5 +27,8 @@ public interface IDeviceBackend : IDisposable
 
     /// <summary>The offset changed: send the new time soon instead of at the next regular resync.</summary>
     void ResyncSoon() { }
+
+    /// <summary>For a device that plays the script by itself: how fast the script must run.</summary>
+    Task SetPlaybackRateAsync(double rate) => Task.CompletedTask;
     Task EmergencyStopAsync();
 }

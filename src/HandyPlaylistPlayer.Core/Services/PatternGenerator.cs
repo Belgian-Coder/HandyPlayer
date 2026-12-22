@@ -22,6 +22,10 @@ public class PatternGenerator
         amplitudeMin = Math.Clamp(amplitudeMin, 0, 100);
         amplitudeMax = Math.Clamp(amplitudeMax, 0, 100);
 
+        // One cycle too many, cut below: the last move would otherwise end at the last whole step, seconds early.
+        var wantedMs = durationMs;
+        durationMs = (int)Math.Min(durationMs + 2 * Math.Max(40, 1000.0 / frequencyHz), int.MaxValue / 4);
+
         var actions = type switch
         {
             PatternType.Sine => GenerateSine(frequencyHz, amplitudeMin, amplitudeMax, durationMs),
@@ -31,6 +35,9 @@ public class PatternGenerator
             PatternType.Random => GenerateRandom(frequencyHz, amplitudeMin, amplitudeMax, durationMs, seed),
             _ => []
         };
+        var end = FunscriptInterpolator.GetPositionAtTime(wantedMs, actions);
+        actions.RemoveAll(a => a.At >= wantedMs);
+        if (actions.Count > 0) actions.Add(new FunscriptAction(wantedMs, end));
 
         return new FunscriptDocument
         {

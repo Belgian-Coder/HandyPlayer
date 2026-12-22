@@ -1151,6 +1151,9 @@ public class HandyApiClient : IDeviceBackend
                     {
                         // Re-sync time (fewer rounds for reconnect) and restore mode + slide in parallel
                         await _timeSync.SyncAsync(client, rounds: 10, ct: ct);
+                        // Without the server time the device would play its script at the wrong moment.
+                        if (_protocol == HandyProtocol.HSSP && !_timeSync.IsSynced)
+                            throw new InvalidOperationException("The server time is not known");
                         var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
                         await Task.WhenAll(SetModeAsync(client, mode, ct), ResetSlideRangeAsync(ct));
                         if (_protocol == HandyProtocol.HDSP) ResetHdspTrace();

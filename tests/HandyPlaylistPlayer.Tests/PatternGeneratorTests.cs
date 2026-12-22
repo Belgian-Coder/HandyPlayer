@@ -138,4 +138,21 @@ public class PatternGeneratorTests
         Assert.Equal(90, FunscriptInterpolator.GetPositionAtTime(1250, actions));
         Assert.Equal(10, FunscriptInterpolator.GetPositionAtTime(1750, actions));
     }
+
+    [Theory]
+    [InlineData(PatternType.Sine)]
+    [InlineData(PatternType.Sawtooth)]
+    [InlineData(PatternType.Square)]
+    [InlineData(PatternType.Triangle)]
+    [InlineData(PatternType.Random)]
+    public void Generate_LastsAsLongAsChosen_AlsoInTheMiddleOfACycle(PatternType type)
+    {
+        var chosen = PatternGenerator.Generate(type, 0.1, durationMs: 18_000, seed: 1);
+        var longer = PatternGenerator.Generate(type, 0.1, durationMs: 60_000, seed: 1);
+
+        Assert.Equal(18_000, chosen.DurationMs);
+        for (var ms = 0; ms <= 18_000; ms += 250)
+            Assert.InRange(FunscriptInterpolator.GetPositionAtTime(ms, chosen.Actions)
+                - FunscriptInterpolator.GetPositionAtTime(ms, longer.Actions), -2, 2);
+    }
 }

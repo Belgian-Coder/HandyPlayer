@@ -326,7 +326,7 @@ public partial class App : Application
         services.AddCommandHandler<UpdateTransformSettingsCommand, Unit, UpdateTransformSettingsHandler>();
 
         // Command handlers — PatternMode
-        services.AddCommandHandler<GeneratePatternCommand, Unit, GeneratePatternHandler>();
+        services.AddCommandHandler<GeneratePatternCommand, FunscriptDocument, GeneratePatternHandler>();
 
         // Validators
         services.AddValidator<CreatePlaylistCommand, CreatePlaylistValidator>();

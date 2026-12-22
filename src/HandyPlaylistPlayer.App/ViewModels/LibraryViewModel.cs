@@ -995,8 +995,11 @@ public partial class LibraryViewModel : ObservableObject
         _ = LoadPreviewScriptAsync(value);
     }
 
+    private int _previewVersion;
+
     private async Task LoadPreviewScriptAsync(LibraryItemViewModel? item)
     {
+        var version = ++_previewVersion; // a slow file must not replace the script of a video selected later
         if (item == null || !item.IsPaired)
         {
             PreviewScript = null;
@@ -1007,9 +1010,10 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             var script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id));
-            if (script != null && File.Exists(script.FullPath))
+            if (script != null && await Task.Run(() => File.Exists(script.FullPath)))
             {
                 var doc = await Task.Run(() => _scriptParser.ParseFileAsync(script.FullPath));
+                if (version != _previewVersion) return;
                 PreviewScript = doc;
                 HasPreviewScript = doc.Actions.Count > 1;
                 return;
@@ -1020,6 +1024,7 @@ public partial class LibraryViewModel : ObservableObject
             _logger.LogDebug(ex, "Failed to load preview script");
         }
 
+        if (version != _previewVersion) return;
         PreviewScript = null;
         HasPreviewScript = false;
     }

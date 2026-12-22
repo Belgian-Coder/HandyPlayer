@@ -259,6 +259,39 @@ public class HandyApiClientTests
     }
 
     [Fact]
+    public async Task Hssp_IsNotConnectedAgain_WithoutTheServerTime()
+    {
+        var isDown = false;
+        var isTimeKnown = true;
+        var http = new ScriptedHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (isDown && path.EndsWith("/hssp/play", StringComparison.Ordinal)) throw new HttpRequestException("drop");
+            var reply = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
+                : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? isTimeKnown ? """{"time":1700000000000}""" : "{}"
+                : """{"result":0}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) });
+        });
+        var client = new HandyApiClient(Substitute.For<IScriptHostingService>(), new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(TestContext.Current.CancellationToken));
+
+        isDown = true;
+        isTimeKnown = false;
+        var states = new ConcurrentQueue<DeviceConnectionState>();
+        client.ConnectionStateChanged += (_, state) => states.Enqueue(state);
+        for (var i = 0; i < 3 && states.IsEmpty; i++)
+            await Record.ExceptionAsync(() => client.StartPlaybackAsync(0, TestContext.Current.CancellationToken));
+        await Task.Delay(1600, TestContext.Current.CancellationToken); // the first attempt comes after 1 s
+
+        Assert.Contains(DeviceConnectionState.Connecting, states);
+        Assert.DoesNotContain(DeviceConnectionState.Connected, states);
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
     public async Task DisconnectAsync_CancelsAutoReconnect()
     {
         var http = new ScriptedHandler((req, _) =>

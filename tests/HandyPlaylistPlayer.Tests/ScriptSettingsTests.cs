@@ -1,5 +1,6 @@
 using HandyPlaylistPlayer.App.Controls;
 using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.Core.Features.PatternMode.GeneratePattern;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
@@ -99,5 +100,69 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await Task.Delay(300, TestContext.Current.CancellationToken);
         await coordinator.StopAsync();
         await device.DidNotReceive().SendPositionAsync(0, 200, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task APattern_RunsAtItsOwnSpeed_AndTheVideoAtItsOwnAgain()
+    {
+        var device = Substitute.For<IDeviceBackend>();
+        var coordinator = new PlaybackCoordinator(Substitute.For<IFunscriptParser>(), NullLogger<PlaybackCoordinator>.Instance);
+        coordinator.SetMediaPlayer(Substitute.For<IMediaPlayer>());
+        coordinator.SetDeviceBackend(device);
+        coordinator.PlaybackRate = 2;
+        await device.Received(1).SetPlaybackRateAsync(2);
+
+        await coordinator.LoadPatternAsync(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, TestContext.Current.CancellationToken);
+        await device.Received(1).SetPlaybackRateAsync(1);
+        device.ClearReceivedCalls();
+
+        await coordinator.LoadAsync("video.mp4", null, TestContext.Current.CancellationToken);
+        await device.Received(1).SetPlaybackRateAsync(2);
+    }
+
+    [Fact]
+    public async Task APattern_DoesNotStartTheVideo_ThatWasOpenedMeanwhile()
+    {
+        var coordinator = Substitute.For<IPlaybackCoordinator>();
+        var handler = new GeneratePatternHandler(coordinator);
+
+        coordinator.CurrentScript.Returns(new FunscriptDocument());
+        await handler.HandleAsync(new GeneratePatternCommand(HandyPlaylistPlayer.Core.Services.PatternType.Sine), TestContext.Current.CancellationToken);
+        await coordinator.DidNotReceive().PlayAsync();
+
+        coordinator.LoadPatternAsync(default!, default).ReturnsForAnyArgs(call =>
+        {
+            coordinator.CurrentScript.Returns(call.Arg<FunscriptDocument>());
+            return Task.CompletedTask;
+        });
+        await handler.HandleAsync(new GeneratePatternCommand(HandyPlaylistPlayer.Core.Services.PatternType.Sine), TestContext.Current.CancellationToken);
+        await coordinator.Received(1).PlayAsync();
+    }
+
+    [Fact]
+    public async Task ALostConnection_StopsTheMoves()
+    {
+        var player = Substitute.For<IMediaPlayer>();
+        player.State.Returns(PlaybackState.Playing);
+        var device = Substitute.For<IDeviceBackend>();
+        device.IsStreamingMode.Returns(true);
+        device.ConnectionState.Returns(DeviceConnectionState.Connected);
+        var parser = Substitute.For<IFunscriptParser>();
+        parser.ParseFileAsync(default!, default).ReturnsForAnyArgs(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100), new(2000, 0)] });
+        var coordinator = new PlaybackCoordinator(parser, NullLogger<PlaybackCoordinator>.Instance);
+        coordinator.SetMediaPlayer(player);
+        coordinator.SetDeviceBackend(device);
+        await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken);
+        await coordinator.PlayAsync();
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        device.ConnectionState.Returns(DeviceConnectionState.Connecting);
+        device.ConnectionStateChanged += Raise.Event<EventHandler<DeviceConnectionState>>(device, DeviceConnectionState.Connecting);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        device.ClearReceivedCalls();
+        player.PositionMs.Returns(1500);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
     }
 }

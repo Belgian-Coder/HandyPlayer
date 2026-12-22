@@ -93,6 +93,22 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     }
 
     [Fact]
+    public async Task Stop_KeepsTheSavedPosition()
+    {
+        CreateViewModel();
+        Select(Item(1));
+        await Pump();
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 120_000L);
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 0L); // stop goes back to the start
+        await Pump();
+        Select(Item(2));
+        await Pump();
+
+        await _media.Received(1).SaveLastPositionAsync(1, 120_000);
+        await _media.DidNotReceive().SaveLastPositionAsync(1, 0);
+    }
+
+    [Fact]
     public async Task SaveProgress_WhenTheAppCloses_KeepsThePosition_AndIgnoresTheStopThatFollows()
     {
         CreateViewModel();

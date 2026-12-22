@@ -20,13 +20,18 @@ public partial class PatternModeViewModel : ObservableObject
     private string _playingText = string.Empty;
 
     [ObservableProperty] private string _statusText = string.Empty;
-    [ObservableProperty] private PatternType _selectedPattern = PatternType.Sine;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRandom))]
+    private PatternType _selectedPattern = PatternType.Sine;
     [ObservableProperty] private double _frequency = 1.0;
     [ObservableProperty] private int _amplitudeMin;
     [ObservableProperty] private int _amplitudeMax = 100;
     [ObservableProperty] private int _durationSeconds = 60;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private string _seedText = string.Empty;
+
+    /// <summary>Only a random pattern has a seed.</summary>
+    public bool IsRandom => SelectedPattern == PatternType.Random;
 
     /// <summary>For the state of the device and the Connect button.</summary>
     public PlayerViewModel Player { get; }
@@ -66,10 +71,18 @@ public partial class PatternModeViewModel : ObservableObject
     {
         try
         {
-            int? seed = int.TryParse(SeedText, out var s) ? s : null;
-            await _dispatcher.SendAsync(new GeneratePatternCommand(
+            int? seed = null;
+            if (IsRandom && !string.IsNullOrWhiteSpace(SeedText))
+            {
+                if (!int.TryParse(SeedText, out var s))
+                {
+                    StatusText = "The seed must be a whole number.";
+                    return;
+                }
+                seed = s;
+            }
+            _pattern = await _dispatcher.SendAsync(new GeneratePatternCommand(
                 SelectedPattern, Frequency, AmplitudeMin, AmplitudeMax, DurationSeconds * 1000, seed));
-            _pattern = _coordinator.CurrentScript;
             _playingText = $"Playing {SelectedPattern} at {Frequency:F1} Hz";
             ShowState();
         }

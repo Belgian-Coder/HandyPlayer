@@ -136,8 +136,6 @@ public partial class PlayerViewModel : ObservableObject
     {
         _mpvAdapter.SetLiveProperty("speed", value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
         _coordinator.PlaybackRate = value;
-        // Sync playback rate to device (HSSP uses server-side rate control)
-        _ = _handyClient.SetPlaybackRateAsync(value);
     }
 
     [RelayCommand(CanExecute = nameof(CanIncreaseSpeed))]
@@ -429,7 +427,7 @@ public partial class PlayerViewModel : ObservableObject
                 if (state == DeviceConnectionState.Connected)
                 {
                     await ApplyDefaultSettingsOnConnect();
-                    StartAdaptiveOffset();
+                    if (_coordinator.DeviceState == DeviceConnectionState.Connected) StartAdaptiveOffset(); // it can be gone again
                 }
                 else if (state == DeviceConnectionState.Disconnected || state == DeviceConnectionState.Error)
                 {
@@ -493,7 +491,10 @@ public partial class PlayerViewModel : ObservableObject
                     _logger.LogError(ex, "Failed to load queue item: {Path}", item.Video.FullPath);
 
                     // Auto-skip to next track if file is missing, but limit to prevent infinite loop
-                    if (!File.Exists(item.Video.FullPath) && skipCount < _queue.Items.Count)
+                    // Not on the UI thread: for a network folder that is gone the answer can take a long time.
+                    var isMissing = !await Task.Run(() => File.Exists(item.Video.FullPath));
+                    if (!ReferenceEquals(_queue.CurrentItem, item)) return; // the user chose another one meanwhile
+                    if (isMissing && skipCount < _queue.Items.Count)
                     {
                         skipCount++;
                         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -1263,6 +1264,8 @@ public partial class PlayerViewModel : ObservableObject
 
     private async Task SavePositionAsync(int mediaFileId, long? positionMs)
     {
+        // Stop and a pattern send the video back to its start: the place where the user was stays saved.
+        if (positionMs < 1000) return;
         try
         {
             await _mediaFileRepo.SaveLastPositionAsync(mediaFileId, positionMs);

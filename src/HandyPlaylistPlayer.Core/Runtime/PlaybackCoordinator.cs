@@ -51,7 +51,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         set
         {
             Volatile.Write(ref _playbackRate, value);
-            if (!_isPatternMode) _tickEngine?.UpdatePlaybackRate(value); // a pattern has its own clock
+            if (_isPatternMode) return; // a pattern has its own clock
+            _tickEngine?.UpdatePlaybackRate(value);
+            _ = _deviceBackend?.SetPlaybackRateAsync(value);
         }
     }
 
@@ -135,6 +137,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await StopCoreAsync();
             ScriptSetupFailed = false;
             _isPatternMode = false;
+            _ = _deviceBackend?.SetPlaybackRateAsync(PlaybackRate);
             _patternClock?.Dispose();
             _patternClock = null;
             _currentScript = null; // if loading fails, the previous script must not drive the device
@@ -240,6 +243,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _pipeline.Reset();
             _currentScript = pattern;
             _isPatternMode = true;
+            _ = _deviceBackend?.SetPlaybackRateAsync(1.0);
             _patternClock?.Dispose();
             _patternClock = new PatternClockMediaPlayer(pattern.DurationMs);
             _logger.LogInformation("Loaded pattern with {Count} actions (duration={Duration}ms)",
@@ -841,6 +845,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             _deviceScript = null; // it can be restarted by now
             _positionUnknown = true;
+            _ = StopStreamingEngineAsync(); // the next connection starts a new one
         }
         DeviceStateChanged?.Invoke(this, state);
         // The backend reconnected by itself. ConnectDeviceAsync does this step on its own.

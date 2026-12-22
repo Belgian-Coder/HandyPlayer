@@ -377,9 +377,11 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                         var error = MpvInterop.GetErrorString(endFile.Error);
                         _logger.LogWarning("mpv could not play {Path}: {Error}", _currentFilePath, error);
                         SetState(PlaybackState.Stopped);
-                        loading?.TrySetException(File.Exists(_currentFilePath)
+                        // Not on this thread: for a network folder that is gone the answer can take a long time.
+                        var path = _currentFilePath;
+                        _ = Task.Run(() => loading?.TrySetException(File.Exists(path)
                             ? new IOException($"This video cannot be played ({error}).")
-                            : new FileNotFoundException("Video file not found."));
+                            : new FileNotFoundException("Video file not found.")));
                     }
                     break;
 
