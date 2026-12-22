@@ -91,7 +91,7 @@ public class LibraryIndexer(
 
             // A drive or share that is not mounted leaves an empty folder. Without this check the scan would remove
             // every video of it, with its pairings, playlist entries, history and saved positions.
-            if (totalFiles == 0 && !fileSystem.Directory.EnumerateFileSystemEntries(root.Path).Any()
+            if (totalFiles == 0 && !HoldsFiles(root.Path, fileSystem)
                 && await mediaRepo.GetByLibraryRootAsync(root.Id) is { Count: > 0 })
             {
                 await rootRepo.UpdateStatusAsync(root.Id, "empty");
@@ -265,12 +265,23 @@ public class LibraryIndexer(
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     }
 
-    /// <summary>False when it is gone or empty: the folder of a drive that is not mounted can stay behind, empty.</summary>
-    public static bool HoldsFiles(string folder)
+    /// <summary>
+    /// False when it is gone or empty: the folder of a drive that is not mounted can stay behind, empty or with only a
+    /// file that the system put there, such as .DS_Store or desktop.ini.
+    /// </summary>
+    public static bool HoldsFiles(string folder, IFileSystem? fileSystem = null)
     {
-        try { return Directory.EnumerateFileSystemEntries(folder).Any(); }
+        try
+        {
+            return (fileSystem ?? new FileSystem()).DirectoryInfo.New(folder).EnumerateFileSystemInfos()
+                .Any(entry => entry.Name[0] != '.' && (entry.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0
+                    && !SystemFiles.Contains(entry.Name));
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
+
+    // On a network share they can have lost their attributes.
+    private static readonly HashSet<string> SystemFiles = new(StringComparer.OrdinalIgnoreCase) { "desktop.ini", "Thumbs.db" };
 
     private string FolderKey(string path) => fileSystem.Path.GetFullPath(path)
         .TrimEnd(fileSystem.Path.DirectorySeparatorChar, fileSystem.Path.AltDirectorySeparatorChar);
