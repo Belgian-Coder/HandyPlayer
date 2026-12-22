@@ -141,7 +141,7 @@ Open them with the button **Script settings** in the player, or press `O`. These
 Generate device patterns without loading a video:
 
 - **Pattern Types**: Sine, Sawtooth, Square, Triangle, Random
-- **Configurable Parameters**: Frequency (Hz), amplitude range (min/max), duration
+- **Configurable Parameters**: Speed, stroke range, duration
 - **Random Seeds**: Reproducible random patterns with optional seed input
 - Useful for testing device settings and trying script settings
 

@@ -29,7 +29,7 @@
             <StackPanel Spacing="4">
                 <TextBlock FontSize="{StaticResource FontSizeBody}">
                     <TextBlock.Text>
-                        <MultiBinding StringFormat="{}Frequency: {0:F1} Hz">
+                        <MultiBinding StringFormat="{}Speed: {0:F1} times up and down per second">
                             <Binding Path="Frequency" />
                         </MultiBinding>
                     </TextBlock.Text>
@@ -40,12 +40,12 @@
 
             <!-- Amplitude Range -->
             <StackPanel Spacing="4">
-                <TextBlock Text="Amplitude Range" FontSize="{StaticResource FontSizeBody}" />
+                <TextBlock Text="Stroke range (0 = bottom, 100 = top)" FontSize="{StaticResource FontSizeBody}" />
                 <Grid ColumnDefinitions="Auto,*,Auto,*,Auto">
-                    <TextBlock Text="Min:" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <TextBlock Text="From" VerticalAlignment="Center" Margin="0,0,4,0" />
                     <Slider Grid.Column="1" Minimum="0" Maximum="100"
                             Value="{Binding AmplitudeMin}" />
-                    <TextBlock Grid.Column="2" Text="Max:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                    <TextBlock Grid.Column="2" Text="to" VerticalAlignment="Center" Margin="8,0,4,0" />
                     <Slider Grid.Column="3" Minimum="0" Maximum="100"
                             Value="{Binding AmplitudeMax}" />
                     <TextBlock Grid.Column="4" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="{StaticResource FontSizeSmall}">

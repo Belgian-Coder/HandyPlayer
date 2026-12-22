@@ -45,7 +45,7 @@
                     <ItemsControl ItemsSource="{Binding ShortcutHints}" AutomationProperties.AutomationId="Sidebar.Shortcuts">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="{StaticResource FontSizeBody}" Opacity="0.85" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

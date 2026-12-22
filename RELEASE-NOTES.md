@@ -10,7 +10,8 @@ pages. It has no new dependencies.
 - The sidebar, the key list and the tooltips show the keys that you chose in Settings, not
   only the standard keys.
 - The buttons of the player stand on one line. A screen reader can name each of them.
-- On the Patterns page, Connect is at the top.
+- On the Patterns page, Connect is at the top, and "Speed" and "Stroke range" replace the
+  technical terms.
 - Settings show the answer to a click on every tab, for example after an import.
 - Questions fit their window, name what they do ("Remove", "Clear" or "Delete"), and close
   with Escape.
