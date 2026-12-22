@@ -51,7 +51,7 @@
                 <TextBlock Grid.Column="6" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}"
                            HorizontalAlignment="Center">
                     <TextBlock.Text>
-                        <MultiBinding StringFormat="{}{0}ms">
+                        <MultiBinding StringFormat="{}{0} ms">
                             <Binding Path="OffsetMs" />
                         </MultiBinding>
                     </TextBlock.Text>

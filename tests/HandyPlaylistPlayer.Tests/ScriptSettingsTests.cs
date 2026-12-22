@@ -52,6 +52,50 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         });
     }
 
+    [Fact]
+    public void OldPresetWithACrossedRange_MovesTheSame_AndShowsInvert()
+    {
+        avalonia.RunOnUiThread(() =>
+        {
+            var coordinator = Substitute.For<IPlaybackCoordinator>();
+            var vm = new OverrideControlsViewModel(coordinator, ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>()),
+                NullLogger<OverrideControlsViewModel>.Instance);
+
+            var preset = new Preset { Id = 1, Name = "Old", RangeMin = 80, RangeMax = 20 };
+            vm.SelectedPreset = preset;
+
+            var now = coordinator.TransformSettings;
+            Assert.Equal((20, 80, true), (now.RangeMin, now.RangeMax, now.Invert));
+            foreach (var position in new[] { 0, 30, 100 })
+                Assert.Equal(new ScriptTransformPipeline { Settings = new TransformSettings { RangeMin = 80, RangeMax = 20 } }.Transform(position, 0, 1000),
+                    new ScriptTransformPipeline { Settings = now }.Transform(position, 0, 1000));
+        });
+    }
+
+    [Theory]
+    [InlineData(0.3, false)]
+    [InlineData(1, true)]
+    public void SpeedLimitAndEdging_AreOff_WhenTheyReadOff(double value, bool isOn)
+    {
+        avalonia.RunOnUiThread(() =>
+        {
+            var coordinator = Substitute.For<IPlaybackCoordinator>();
+            var vm = new OverrideControlsViewModel(coordinator, ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>()),
+                NullLogger<OverrideControlsViewModel>.Instance) { SpeedLimit = value, EdgeThreshold = value };
+
+            Assert.Equal((isOn, isOn), (vm.SpeedLimitText != "Off", vm.EdgeThresholdText != "Off"));
+            Assert.Equal((isOn, isOn), (coordinator.TransformSettings.SpeedLimit != null, coordinator.TransformSettings.EdgeThreshold != null));
+        });
+    }
+
+    [Fact]
+    public void TabAsASavedShortcut_IsReplaced_ButNotForEmergencyStop()
+    {
+        var map = KeybindingMap.FromJson(new KeybindingMap { ToggleMute = "Tab", NextTrack = "Tab", PlayPause = "N" }.ToJson());
+        Assert.Equal(("M", "", "N"), (map.ToggleMute, map.NextTrack, map.PlayPause)); // N is in use
+        Assert.Equal("Escape", KeybindingMap.FromJson(new KeybindingMap { Escape = "Tab" }.ToJson()).GetAction("Tab"));
+    }
+
     /// <summary>An import and a new preset load the list again. The next video then lost the offset of the preset.</summary>
     [Fact]
     public async Task ChosenPreset_StaysChosen_WhenTheListIsLoadedAgain()

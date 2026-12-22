@@ -41,8 +41,9 @@ public partial class OverrideControlsViewModel : ObservableObject
 
     public string SpeedLimitText => SpeedText(SpeedLimit);
     public string EdgeThresholdText => SpeedText(EdgeThreshold);
-    public bool IsEdgingOn => EdgeThreshold >= 0.5;
-    private static string SpeedText(double value) => value < 0.5 ? "Off" : $"{value:F0} u/s";
+    public bool IsEdgingOn => !IsOff(EdgeThreshold);
+    private static bool IsOff(double speed) => speed < 0.5; // the sliders have no whole steps
+    private static string SpeedText(double value) => IsOff(value) ? "Off" : $"{value:F0} u/s";
 
     // Set by PlayerViewModel on each file load
     public int CurrentVideoId { get; set; }
@@ -95,12 +96,13 @@ public partial class OverrideControlsViewModel : ObservableObject
     {
         if (value == null || _reloading) return;
         _suppressApply = true;
-        RangeMin = value.RangeMin;
-        RangeMax = value.RangeMax;
+        // An earlier version could save a crossed range. That turned the movement around, so show it as Invert.
+        RangeMin = Math.Min(value.RangeMin, value.RangeMax);
+        RangeMax = Math.Max(value.RangeMin, value.RangeMax);
         if (value.OffsetMs != 0) OffsetMs = value.OffsetMs; // 0 = the usual offset
         SpeedLimit = value.SpeedLimit ?? 0;
         Intensity = (value.Intensity ?? 1.0) * 100;
-        Invert = value.Invert;
+        Invert = value.Invert != value.RangeMin > value.RangeMax;
         EdgeThreshold = value.EdgeThreshold ?? 0;
         EdgeReduction = (value.EdgeReduction ?? 0.5) * 100;
         _suppressApply = false;
@@ -140,10 +142,10 @@ public partial class OverrideControlsViewModel : ObservableObject
             RangeMin = RangeMin,
             RangeMax = RangeMax,
             OffsetMs = OffsetMs,
-            SpeedLimit = SpeedLimit > 0 ? SpeedLimit : null,
+            SpeedLimit = IsOff(SpeedLimit) ? null : SpeedLimit,
             Intensity = Intensity != 100 ? Intensity / 100.0 : null,
             Invert = Invert,
-            EdgeThreshold = EdgeThreshold > 0 ? EdgeThreshold : null,
+            EdgeThreshold = IsEdgingOn ? EdgeThreshold : null,
             EdgeReduction = EdgeReduction / 100.0
         };
     }
@@ -220,11 +222,11 @@ public partial class OverrideControlsViewModel : ObservableObject
                 RangeMin = RangeMin,
                 RangeMax = RangeMax,
                 OffsetMs = IsOffsetAutomatic ? 0 : OffsetMs, // it depends on the network and the protocol
-                SpeedLimit = SpeedLimit > 0 ? SpeedLimit : null,
+                SpeedLimit = IsOff(SpeedLimit) ? null : SpeedLimit,
                 Intensity = Intensity != 100 ? Intensity / 100.0 : null,
                 Invert = Invert,
-                EdgeThreshold = EdgeThreshold > 0 ? EdgeThreshold : null,
-                EdgeReduction = EdgeThreshold > 0 ? EdgeReduction / 100.0 : null,
+                EdgeThreshold = IsEdgingOn ? EdgeThreshold : null,
+                EdgeReduction = IsEdgingOn ? EdgeReduction / 100.0 : null,
                 IsExpert = IsExpertMode,
                 PlaylistId = SelectedPlaylistForPreset?.Id
             };

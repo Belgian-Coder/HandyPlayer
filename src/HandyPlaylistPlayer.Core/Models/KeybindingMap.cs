@@ -36,8 +36,24 @@ public class KeybindingMap
 
     public static KeybindingMap FromJson(string json)
     {
-        try { return JsonSerializer.Deserialize<KeybindingMap>(json, JsonOptions) ?? new(); }
+        try { return WithoutTab(JsonSerializer.Deserialize<KeybindingMap>(json, JsonOptions) ?? new()); }
         catch { return new(); }
+    }
+
+    /// <summary>
+    /// An earlier version could save Tab as a shortcut. Then no page could be used without a mouse. Emergency Stop keeps it.
+    /// </summary>
+    private static KeybindingMap WithoutTab(KeybindingMap map)
+    {
+        var standard = new KeybindingMap();
+        foreach (var action in ActionDisplayNames.Keys)
+        {
+            var property = typeof(KeybindingMap).GetProperty(action)!;
+            if (action == nameof(Escape) || (string?)property.GetValue(map) != "Tab") continue;
+            var key = (string)property.GetValue(standard)!;
+            property.SetValue(map, map.GetAction(key) == null ? key : "");
+        }
+        return map;
     }
 
     /// <summary>Returns the action name for a given key string, or null if not bound.</summary>

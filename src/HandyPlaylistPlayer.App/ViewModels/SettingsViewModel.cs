@@ -72,7 +72,7 @@ public partial class SettingsViewModel : ObservableObject
     // Sync calibration
     [ObservableProperty] private bool _isCalibrationRunning;
     [ObservableProperty] private double _calibrationIndicatorTop = 90; // 0=top, 180=bottom
-    [ObservableProperty] private string _calibrationStatusText = "Connect device, then click Start.";
+    [ObservableProperty] private string _calibrationStatusText = "Connect device, then click Start Calibration.";
     private DispatcherTimer? _calibrationTimer;
     private Stopwatch? _calibrationStopwatch;
     private bool _calibrationGoingUp;
@@ -516,6 +516,8 @@ public partial class SettingsViewModel : ObservableObject
                     _defaultOffsetMs = offset;
 #pragma warning restore MVVMTK0034
                     OnPropertyChanged(nameof(DefaultOffsetMs));
+                    OnPropertyChanged(nameof(CalibrationOffsetText));
+                    OnPropertyChanged(nameof(HasOwnOffset));
                 }
                 if (int.TryParse(savedSeekStep, out var seekStep) && seekStep > 0) SeekStepSeconds = seekStep;
                 // Theme palette — assign the backing field directly: the property setter would run
@@ -676,6 +678,7 @@ public partial class SettingsViewModel : ObservableObject
         _handyClient.SetProtocol(protocol);
         if (_handyClient.Protocol != protocol)
             StatusText = "The new protocol is used the next time you connect.";
+        OnPropertyChanged(nameof(CalibrationOffsetText));
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.HandyProtocol, value == 1 ? ProtocolNames.HSSP : ProtocolNames.HDSP));
     }
 
@@ -1170,13 +1173,14 @@ public partial class SettingsViewModel : ObservableObject
     private void StopCalibration()
     {
         EndCalibration();
-        CalibrationStatusText = DefaultOffsetMs != 0 ? $"Saved offset: {DefaultOffsetMs}ms" : "Offset stays automatic.";
+        CalibrationStatusText = DefaultOffsetMs != 0 ? $"Saved offset: {DefaultOffsetMs} ms" : "Offset stays automatic.";
     }
 
     partial void OnSelectedTabIndexChanged(int value)
     {
         LeaveTab();
         StatusText = ""; // it belongs to the tab before
+        OnPropertyChanged(nameof(CalibrationOffsetText)); // the delay can have changed since
     }
 
     /// <summary>Nothing goes on out of sight: no moving device, and no shortcut that waits for a key.</summary>
@@ -1219,8 +1223,8 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void UseAutomaticOffset() => DefaultOffsetMs = 0;
 
-    /// <summary>What a video would use: the default offset, or half the round trip while it is automatic.</summary>
-    internal int CalibrationOffsetMs => DefaultOffsetMs != 0 ? DefaultOffsetMs : (int)(_handyClient.AvgRoundTripMs / 2);
+    /// <summary>What a video would use: the default offset, or the automatic one.</summary>
+    internal int CalibrationOffsetMs => DefaultOffsetMs != 0 ? DefaultOffsetMs : PlayerViewModel.AutoOffset(_handyClient.Protocol, _handyClient.AvgRoundTripMs);
 
     internal void OnCalibrationTick(object? sender, EventArgs e)
     {
