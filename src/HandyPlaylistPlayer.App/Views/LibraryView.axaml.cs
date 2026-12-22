@@ -58,9 +58,15 @@ public partial class LibraryView : UserControl
 
     private void ShowCard(LibraryViewModel vm, Control card, int index)
     {
+        var item = vm.Items[index];
+        if (_cards.TryGetValue(card, out var before))
+        {
+            if (ReferenceEquals(before, item)) return;
+            _shownBy?.HideCard(before);
+        }
         _shownBy = vm;
-        _cards[card] = vm.Items[index];
-        vm.ShowCard(vm.Items[index]);
+        _cards[card] = item;
+        vm.ShowCard(item);
     }
 
     /// <summary>Leaving the page does not clear the cards, so their pictures are freed here.</summary>

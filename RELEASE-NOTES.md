@@ -11,6 +11,7 @@ settings and playlists. It has no new dependencies.
 - Searching and sorting are faster. After the list changes, the selected video stays
   selected and in view.
 - The number of selected videos only counts the videos you see.
+- A quick visit to another page no longer leaves empty pictures or an older list.
 
 ## Player and patterns
 

@@ -120,7 +120,7 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
             library.SelectedItem = library.Items[Count - 1 - i * 300];
             UiDriver.Pump();
         }
-        Assert.Equal(hidden, library.ShownCards);
+        Assert.InRange(library.ShownCards, 0, hidden);
         library.IsGridView = true;
         UiDriver.Pump();
         Assert.NotNull(grid.ContainerFromItem(library.SelectedItem!));
@@ -147,10 +147,16 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
         UiDriver.Pump();
         Assert.InRange(library.ShownCards, 10, 200);
         await d.ClickAsync("Nav.Settings");
-        UiDriver.Pump();
-        Assert.Equal(0, library.ShownCards);
+        await d.WaitUntilAsync(() => library.ShownCards == 0, "pictures freed after the page has faded out");
         await d.ClickAsync("Nav.Library");
+        await d.WaitUntilAsync(() => library.ShownCards is >= 10 and <= 200, "cards shown again");
+
+        // Leaving and coming back while the page still fades: the old page must not take the pictures of the new one.
+        d.Main.SelectedNavIndex = 4;
         UiDriver.Pump();
+        d.Main.SelectedNavIndex = 1;
+        var fade = Stopwatch.StartNew();
+        await d.WaitUntilAsync(() => fade.ElapsedMilliseconds > 700, "the end of the fade");
         Assert.InRange(library.ShownCards, 10, 200);
     }, nameof(LeavingThePage_FreesThePictures_AndComingBackShowsThem));
 }

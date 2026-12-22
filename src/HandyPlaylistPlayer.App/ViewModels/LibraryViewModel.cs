@@ -42,7 +42,8 @@ public partial class LibraryViewModel : ObservableObject
     private readonly IPlaybackCoordinator _coordinator;
     private readonly IThumbnailService _thumbnailService;
     private readonly ILogger<LibraryViewModel> _logger;
-    private readonly Dictionary<LibraryItemViewModel, CancellationTokenSource> _cards = []; // cards on screen in the grid
+    /// <summary>Cards on screen in the grid. While the page fades, the old and the new page can both show a card.</summary>
+    private readonly Dictionary<LibraryItemViewModel, (CancellationTokenSource Load, int Views)> _cards = [];
     private CancellationTokenSource? _bgThumbnailCts;   // background .jpg file generation
 
     [ObservableProperty] private string _statusText = "Library";
@@ -1024,7 +1025,7 @@ public partial class LibraryViewModel : ObservableObject
     {
         foreach (var item in _cards.Keys.ToList())
         {
-            if (value) ShowCard(item);
+            if (value) StartLoading(item, _cards[item].Views);
             else ReleasePicture(item);
         }
     }
@@ -1034,16 +1035,29 @@ public partial class LibraryViewModel : ObservableObject
     /// <summary>A card came on screen: load its picture.</summary>
     public void ShowCard(LibraryItemViewModel item)
     {
-        if (_cards.Remove(item, out var old)) old.Cancel();
+        if (_cards.TryGetValue(item, out var shown)) _cards[item] = shown with { Views = shown.Views + 1 };
+        else StartLoading(item, views: 1);
+    }
+
+    private void StartLoading(LibraryItemViewModel item, int views)
+    {
+        if (_cards.TryGetValue(item, out var old)) old.Load.Cancel();
         var cts = new CancellationTokenSource();
-        _cards[item] = cts;
+        _cards[item] = (cts, views);
         if (IsGridView && item.Thumbnail == null && !item.MediaItem.IsScript) _ = LoadPictureAsync(item, cts.Token);
     }
 
     /// <summary>A card left the screen: free its picture.</summary>
     public void HideCard(LibraryItemViewModel item)
     {
-        if (_cards.Remove(item, out var cts)) cts.Cancel();
+        if (!_cards.TryGetValue(item, out var card)) return;
+        if (card.Views > 1)
+        {
+            _cards[item] = card with { Views = card.Views - 1 };
+            return;
+        }
+        _cards.Remove(item);
+        card.Load.Cancel();
         // A new search or a deleted video builds all cards again: keep the pictures of those that come back at once.
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
@@ -1053,7 +1067,7 @@ public partial class LibraryViewModel : ObservableObject
 
     private void ReleasePicture(LibraryItemViewModel item)
     {
-        if (_cards.TryGetValue(item, out var cts)) cts.Cancel();
+        if (_cards.TryGetValue(item, out var card)) card.Load.Cancel();
         var picture = item.Thumbnail;
         item.Thumbnail = null;
         picture?.Dispose();
