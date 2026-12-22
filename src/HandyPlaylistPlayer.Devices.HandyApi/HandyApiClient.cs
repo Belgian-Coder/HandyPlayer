@@ -112,7 +112,7 @@ public class HandyApiClient : IDeviceBackend
     public void SetConnectionKey(string key)
     {
         _connectionKey = key;
-        CancelReconnect(); // it would keep retrying on the client disposed below
+        PauseReconnect(); // it would keep retrying on the client disposed below
         _httpClient?.Dispose();
         var handler = _handlerFactory?.Invoke() ?? new SocketsHttpHandler
         {
@@ -138,10 +138,19 @@ public class HandyApiClient : IDeviceBackend
         if (_httpClient == null || string.IsNullOrEmpty(_connectionKey))
             throw new InvalidOperationException("Connection key not set");
 
-        CancelReconnect();
+        PauseReconnect();
         if (_nextProtocol != _protocol)
         {
-            if (_hsspPlaying) await StopPlaybackAsync(ct); // still in the old mode
+            if (_hsspPlaying || _deviceMayMove)
+            {
+                // Still in the old mode: after the change no stop would be sent for a script that goes on.
+                await StopPlaybackAsync(ct);
+                if (_deviceMayMove)
+                {
+                    FailConnect();
+                    return false;
+                }
+            }
             _protocol = _nextProtocol;
         }
         SetConnectionState(DeviceConnectionState.Connecting);
@@ -153,7 +162,7 @@ public class HandyApiClient : IDeviceBackend
 
             if (result?.Connected != true)
             {
-                SetConnectionState(DeviceConnectionState.Error);
+                FailConnect();
                 return false;
             }
 
@@ -173,7 +182,7 @@ public class HandyApiClient : IDeviceBackend
                 if (_protocol == HandyProtocol.HSSP)
                 {
                     _logger.LogError("Connect aborted: server time sync failed in HSSP mode");
-                    SetConnectionState(DeviceConnectionState.Error);
+                    FailConnect();
                     return false;
                 }
                 _logger.LogWarning("Connected in HDSP mode without server time sync");
@@ -194,6 +203,7 @@ public class HandyApiClient : IDeviceBackend
                 ResetHdspTrace();
 
             _consecutiveFailures = 0;
+            _reconnectPaused = false;
             SetConnectionState(DeviceConnectionState.Connected);
             _logger.LogInformation("Connected to Handy device ({Protocol} mode)", _protocol);
             return true;
@@ -201,9 +211,18 @@ public class HandyApiClient : IDeviceBackend
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to connect to Handy");
-            SetConnectionState(DeviceConnectionState.Error);
+            FailConnect();
             return false;
         }
+    }
+
+    /// <summary>
+    /// The connect failed. A reconnect that it interrupted goes on, and so does one for a stop that did not arrive.
+    /// </summary>
+    private void FailConnect()
+    {
+        SetConnectionState(DeviceConnectionState.Error);
+        if (_reconnectPaused || (_deviceMayMove && _lastStopFailed)) TryAutoReconnect(alsoAfterError: true);
     }
 
     public async Task DisconnectAsync()
@@ -225,12 +244,15 @@ public class HandyApiClient : IDeviceBackend
                 BeginStop();
         }
         catch (Exception ex) { _logger.LogDebug(ex, "Error stopping playback during disconnect"); }
-        CancelReconnect(); // a stop that failed just now may have started one
-
         DeviceInfo = null;
         DeviceStatus = null;
         DeviceSlide = null;
-        SetConnectionState(DeviceConnectionState.Disconnected);
+        lock (_connectionLock)
+        {
+            CancelReconnect(); // a stop that failed just now may have started one
+            ConnectionState = DeviceConnectionState.Disconnected;
+        }
+        ConnectionStateChanged?.Invoke(this, DeviceConnectionState.Disconnected);
     }
 
     public async Task SetupScriptAsync(FunscriptDocument script, CancellationToken ct = default)
@@ -285,6 +307,7 @@ public class HandyApiClient : IDeviceBackend
         catch (Exception ex)
         {
             _logger.LogError(ex, "HSSP script setup FAILED");
+            if (ex is HandyApiException { IsDeviceOffline: true }) TryAutoReconnect();
             throw;
         }
         finally
@@ -506,6 +529,7 @@ public class HandyApiClient : IDeviceBackend
         var client = _httpClient;
         if (client == null || _protocol == HandyProtocol.HDSP)
             return; // HDSP: tick engine simply stops sending positions
+        if (ConnectionState == DeviceConnectionState.Disconnected && !_deviceMayMove) return;
 
         await SendHsspStopAsync(client, () => IsCurrent(epoch), ct);
         _logger.LogInformation("HSSP playback stopped");
@@ -816,7 +840,7 @@ public class HandyApiClient : IDeviceBackend
         CancelMotion();
 
         var client = _httpClient;
-        if (client == null) return;
+        if (client == null || (ConnectionState == DeviceConnectionState.Disconnected && !_deviceMayMove)) return;
 
         async Task Attempt(string name, Func<Task> action)
         {
@@ -961,13 +985,16 @@ public class HandyApiClient : IDeviceBackend
                         var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
                         await Task.WhenAll(SetModeAsync(client, mode, ct), ResetSlideRangeAsync(ct));
                         if (_protocol == HandyProtocol.HDSP) ResetHdspTrace();
-                        if (Stopped()) return;
-
-                        _consecutiveFailures = 0;
-                        // Out of service before the event: its handlers may need a new reconnect.
-                        Interlocked.CompareExchange(ref _reconnectCts, null, cts);
+                        lock (_connectionLock) // a disconnect either stops this loop or comes after it
+                        {
+                            if (Stopped()) return;
+                            // Out of service before the event: its handlers may need a new reconnect.
+                            Interlocked.CompareExchange(ref _reconnectCts, null, cts);
+                            _consecutiveFailures = 0;
+                            ConnectionState = DeviceConnectionState.Connected;
+                        }
                         _logger.LogInformation("Auto-reconnect successful on attempt {Attempt}", attempt);
-                        SetConnectionState(DeviceConnectionState.Connected);
+                        ConnectionStateChanged?.Invoke(this, DeviceConnectionState.Connected);
                         return;
                     }
                 }
@@ -996,7 +1023,22 @@ public class HandyApiClient : IDeviceBackend
         }
     }
 
-    private void CancelReconnect() => Interlocked.Exchange(ref _reconnectCts, null)?.Cancel();
+    private void CancelReconnect()
+    {
+        _reconnectPaused = false;
+        Interlocked.Exchange(ref _reconnectCts, null)?.Cancel();
+    }
+
+    /// <summary>For a new connect: when that fails, the reconnect goes on.</summary>
+    private void PauseReconnect()
+    {
+        if (Interlocked.Exchange(ref _reconnectCts, null) is not { } running) return;
+        running.Cancel();
+        _reconnectPaused = true;
+    }
+
+    private readonly Lock _connectionLock = new();
+    private volatile bool _reconnectPaused;
 
     public void Dispose()
     {

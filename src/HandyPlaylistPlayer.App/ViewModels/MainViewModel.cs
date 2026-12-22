@@ -183,10 +183,10 @@ public partial class MainViewModel : ObservableObject
                     _playerViewModel.LoadNextItemPaused = root.TryGetProperty("WasPlaying", out var playing) && !playing.GetBoolean();
                     _queue.JumpTo(Math.Min(currentIndex, _queue.Items.Count - 1));
                 }
-            }
 
-            // Clear saved state so it doesn't re-restore if the user closes without playing
-            await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.QueueState, ""));
+                // Restored once: closing with an empty queue must not bring it back again.
+                await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.QueueState, ""));
+            }
         }
         catch (Exception ex)
         {

@@ -423,15 +423,98 @@ public class PlaybackCoordinatorTests
         await LoadScriptAsync();
         RaiseConnection(DeviceConnectionState.Connecting);
         _backend.ClearReceivedCalls();
-        _coordinator.PlaybackStateChanged += (_, state) =>
-        {
-            if (state == PlaybackState.Playing) RaiseConnection(DeviceConnectionState.Connected);
-        };
+        // The connection is back right after Play found the device not ready.
+        _logger.When(l => l.Log(LogLevel.Warning, Arg.Any<EventId>(), Arg.Any<Arg.AnyType>(), Arg.Any<Exception?>(),
+            Arg.Any<Func<Arg.AnyType, Exception?, string>>())).Do(_ => RaiseConnection(DeviceConnectionState.Connected));
 
         await _coordinator.PlayAsync();
         await Task.Delay(50, TestContext.Current.CancellationToken);
 
         Assert.Contains(_backend.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(IDeviceBackend.StartPlaybackAsync));
+    }
+
+    [Fact]
+    public async Task Load_WhenTheDeviceDoesNotTakeTheScript_NeverPlaysTheOldScript()
+    {
+        await LoadScriptAsync();
+        _coordinator.SyncRetryDelay = TimeSpan.FromMilliseconds(1);
+        var next = new FunscriptDocument { Actions = [new FunscriptAction(0, 100), new FunscriptAction(9_000, 0)] };
+        _parser.ParseFileAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(next);
+        var refused = Task.FromException(new HttpRequestException("busy"));
+        var order = new List<string>();
+        _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>()).Returns(refused, refused, Task.CompletedTask);
+        _backend.When(b => b.SetupScriptAsync(next, Arg.Any<CancellationToken>())).Do(_ => order.Add("setup"));
+        _backend.When(b => b.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())).Do(_ => order.Add("start"));
+        await _coordinator.LoadAsync("next.mp4", "next.funscript");
+
+        await _coordinator.PlayAsync();
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["setup", "setup", "setup", "start"], order);
+    }
+
+    [Fact]
+    public async Task Seek_WhileDisconnecting_DoesNotStartTheDeviceAgain()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        var stopping = new TaskCompletionSource();
+        _backend.DisconnectAsync().Returns(stopping.Task);
+
+        var disconnect = _coordinator.DisconnectDeviceAsync();
+        await _coordinator.SeekAsync(5000);
+        stopping.SetResult();
+        await disconnect;
+
+        await _backend.DidNotReceive().SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Disconnect_ThatComesDuringASeek_StopsTheDevice()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+        var seeking = new TaskCompletionSource();
+        _backend.SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(seeking.Task);
+
+        var seek = _coordinator.SeekAsync(5000);
+        await _coordinator.DisconnectDeviceAsync();
+        _backend.ConnectionState.Returns(DeviceConnectionState.Disconnected);
+        seeking.SetResult(); // the play of the seek reaches the device last
+        await seek;
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task EmergencyStop_AfterADisconnect_StillReachesTheBackend()
+    {
+        await LoadScriptAsync();
+        RaiseConnection(DeviceConnectionState.Disconnected);
+
+        await _coordinator.EmergencyStopAsync();
+
+        await _backend.Received(1).EmergencyStopAsync();
+    }
+
+    [Fact]
+    public async Task NewPlay_WhileTheEndOfTheVideoIsHandled_StartsTheDeviceAfterAReconnect()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        var stop = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(stop.Task, Task.CompletedTask);
+        _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty); // hangs in the stop
+        RaiseConnection(DeviceConnectionState.Connecting);
+        await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+
+        RaiseConnection(DeviceConnectionState.Connected);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        stop.SetResult();
     }
 
     [Fact]

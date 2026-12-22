@@ -64,6 +64,11 @@ internal sealed class AlreadyRunningException() : Exception("Another HandyPlayer
 /// <summary>Keeps two copies of the app from writing to the same database. Released when the process ends.</summary>
 internal static class SingleInstance
 {
+    // Windows: sharing or lock violation. Linux and macOS: EWOULDBLOCK.
+    private static bool IsLocked(IOException ex) =>
+        OperatingSystem.IsWindows() ? (ex.HResult & 0xFFFF) is 32 or 33
+        : ex.HResult == (OperatingSystem.IsMacOS() ? 35 : 11);
+
     /// <summary>Waits a moment first: the previous window can still be busy closing.</summary>
     public static FileStream Acquire(string dataDir, TimeSpan patience)
     {
@@ -76,7 +81,7 @@ internal static class SingleInstance
             {
                 return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
-            catch (IOException ex) when (ex.GetType() == typeof(IOException) && File.Exists(path))
+            catch (IOException ex) when (IsLocked(ex))
             {
                 if (DateTime.UtcNow >= deadline) throw new AlreadyRunningException();
                 Thread.Sleep(200);

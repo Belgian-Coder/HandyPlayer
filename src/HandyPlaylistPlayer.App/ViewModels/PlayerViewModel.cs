@@ -72,6 +72,8 @@ public partial class PlayerViewModel : ObservableObject
     [ObservableProperty] private string _currentVideoPath = string.Empty;
     [ObservableProperty] private string _currentScriptPath = string.Empty;
     [ObservableProperty] private bool _isDeviceConnected;
+    /// <summary>Also while the app reconnects by itself, so the user can end that.</summary>
+    [ObservableProperty] private bool _canDisconnect;
     [ObservableProperty] private bool _isConnecting;
     [ObservableProperty] private string _connectionHealthText = "";
     [ObservableProperty] private string _connectionQualityColor = "Gray";
@@ -386,6 +388,8 @@ public partial class PlayerViewModel : ObservableObject
             {
                 IsDeviceConnected = state == DeviceConnectionState.Connected;
                 IsConnecting = state == DeviceConnectionState.Connecting;
+                CanDisconnect = IsDeviceConnected
+                    || (state != DeviceConnectionState.Disconnected && !ConnectDeviceCommand.IsRunning);
                 var protocolName = _handyClient.Protocol == HandyProtocol.HDSP ? "HDSP" : "HSSP";
                 DeviceStatus = state switch
                 {
@@ -990,6 +994,10 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
+    /// <summary>False while a pattern runs: that has its own clock and script.</summary>
+    public bool IsVideoPlaying => _coordinator.State is PlaybackState.Playing or PlaybackState.Buffering
+        && CurrentVideoPath.Length > 0 && ReferenceEquals(_coordinator.CurrentScript, CurrentScript);
+
     /// <summary>The next queue item is loaded but waits for Play. Used when the last session was not playing.</summary>
     public bool LoadNextItemPaused { get; set; }
 
@@ -1051,7 +1059,6 @@ public partial class PlayerViewModel : ObservableObject
         await _dispatcher.SendAsync(new LoadMediaCommand(
             CurrentVideoPath, string.IsNullOrEmpty(CurrentScriptPath) ? null : CurrentScriptPath));
         if (load != _loadVersion) return;
-        _currentMediaFileId = item.Video.Id;
 
         // Update heatmap with loaded script (direct assignment — already on UI thread)
         CurrentScript = _coordinator.CurrentScript;
@@ -1085,7 +1092,13 @@ public partial class PlayerViewModel : ObservableObject
         // LoadAsync always ends paused at the first frame.
         // Seek to resume position if setting is on and position is available (while still paused), then start playing.
         if (_saveLastPosition && hasResumePos)
+        {
             await _dispatcher.SendAsync(new SeekCommand(resumePos!.Value));
+            if (load != _loadVersion) return;
+            SeekPosition = resumePos.Value;
+        }
+        // Only now: closing the app before the resume position is reached must not save 0 over it.
+        _currentMediaFileId = item.Video.Id;
 
         // Another track was chosen, or stop or emergency stop was pressed, while this one was loading.
         if (paused || load != _loadVersion || _coordinator.StopCount != stops) return;

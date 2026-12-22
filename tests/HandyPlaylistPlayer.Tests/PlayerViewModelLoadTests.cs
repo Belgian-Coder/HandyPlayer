@@ -101,7 +101,9 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         var saving = Task.CompletedTask;
         avalonia.RunOnUiThread(() =>
         {
-            _player.SeekPosition = 123_000;
+            _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 123_000L);
+            Dispatcher.UIThread.RunJobs();
+            _media.ClearReceivedCalls();
             saving = _player.SaveProgressAsync();
         });
         await saving;
@@ -111,6 +113,37 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 0L); // stopping goes back to 0
 
         await _media.DidNotReceive().SaveLastPositionAsync(Arg.Any<int>(), Arg.Any<long?>());
+    }
+
+    [Fact]
+    public async Task SaveProgress_BeforeTheResumePositionIsReached_KeepsTheSavedPosition()
+    {
+        CreateViewModel();
+        var saved = new TaskCompletionSource<MediaItem?>();
+        _media.GetByIdAsync(1).Returns(saved.Task);
+        Select(Item(1, position: 200_000));
+        await Pump();
+        var saving = Task.CompletedTask;
+
+        avalonia.RunOnUiThread(() => saving = _player.SaveProgressAsync());
+        await saving;
+
+        await _media.DidNotReceive().SaveLastPositionAsync(Arg.Any<int>(), Arg.Any<long?>());
+        saved.SetResult(null);
+    }
+
+    [Fact]
+    public async Task IsVideoPlaying_IsFalse_WhileAPatternRuns()
+    {
+        CreateViewModel();
+        Select(Item(1));
+        await Pump();
+        _coordinator.State.Returns(PlaybackState.Playing);
+        Assert.True(_player.IsVideoPlaying);
+
+        _coordinator.CurrentScript.Returns(new FunscriptDocument { Actions = [new FunscriptAction(0, 0)] });
+
+        Assert.False(_player.IsVideoPlaying);
     }
 
     [Fact]

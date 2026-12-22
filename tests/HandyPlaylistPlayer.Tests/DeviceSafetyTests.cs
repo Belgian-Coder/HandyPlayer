@@ -167,6 +167,7 @@ public class DeviceSafetyTests
             ? throw new TaskCanceledException("HTTP timeout")
             : Task.FromResult(Ok));
         var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
 
         await client.EmergencyStopAsync();
 
@@ -304,6 +305,69 @@ public class DeviceSafetyTests
     }
 
     [Fact]
+    public async Task EmergencyStop_AfterADisconnectWhoseStopFailed_StillStopsTheDevice()
+    {
+        var offline = false;
+        var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+        await client.DisconnectAsync();
+        Assert.Equal(DeviceConnectionState.Disconnected, client.ConnectionState);
+        Volatile.Write(ref offline, false);
+        api.Commands.Clear();
+
+        await client.EmergencyStopAsync();
+        Assert.Contains("stop", api.Commands);
+
+        api.Commands.Clear();
+        await client.EmergencyStopAsync(); // the device stands still now and may be in use by another app
+        Assert.Empty(api.Commands);
+    }
+
+    [Fact]
+    public async Task Connect_ThatFailsDuringAReconnect_LetsTheReconnectGoOn()
+    {
+        var offline = false;
+        var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+        await client.StopPlaybackAsync(Ct); // does not arrive: starts the reconnect
+        Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
+
+        client.SetConnectionKey("test-key");
+        Assert.False(await client.ConnectAsync(Ct));
+        Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
+
+        Volatile.Write(ref offline, false);
+        await WaitFor(() => client.ConnectionState == DeviceConnectionState.Connected, "the reconnect");
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task ProtocolChange_WithAScriptThatStillRuns_NeedsTheStopToArrive()
+    {
+        var offline = false;
+        var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+        client.SetProtocol(HandyProtocol.HDSP);
+
+        Assert.False(await client.ConnectAsync(Ct));
+        Assert.Equal(HandyProtocol.HSSP, client.Protocol); // so a stop is still sent
+
+        Volatile.Write(ref offline, false);
+        Assert.True(await client.ConnectAsync(Ct));
+        Assert.Equal(HandyProtocol.HDSP, client.Protocol);
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
     public async Task Disconnect_AfterTheConnectionWasLost_StillStopsAMovingDevice()
     {
         var modeFails = false;
@@ -340,6 +404,8 @@ public class DeviceSafetyTests
     {
         var api = new FakeApi();
         var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        api.Commands.Clear();
 
         await client.EmergencyStopAsync();
 
@@ -383,6 +449,7 @@ public class DeviceSafetyTests
     {
         var api = new FakeApi(command => Task.FromResult(command == "stop" ? NotConnected : Ok));
         var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
 
         await client.StopPlaybackAsync(Ct);
         await client.SendPositionAsync(0, 500, Ct);

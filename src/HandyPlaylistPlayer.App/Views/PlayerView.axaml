@@ -44,7 +44,7 @@
                             IsVisible="{Binding !IsDeviceConnected}"
                             ToolTip.Tip="Connect to device" />
                     <Button Command="{Binding DisconnectDeviceCommand}" Content="Disconnect"
-                            IsVisible="{Binding IsDeviceConnected}"
+                            IsVisible="{Binding CanDisconnect}"
                             ToolTip.Tip="Disconnect from device" />
                     <Border Classes="pulse-connecting" IsVisible="{Binding IsConnecting}">
                         <ProgressBar Width="60" Height="4"

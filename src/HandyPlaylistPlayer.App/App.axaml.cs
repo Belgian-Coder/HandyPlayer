@@ -154,7 +154,7 @@ public partial class App : Application
     {
         var coordinator = provider.GetRequiredService<IPlaybackCoordinator>();
         var player = provider.GetRequiredService<PlayerViewModel>();
-        var wasPlaying = coordinator.State == PlaybackState.Playing;
+        var wasPlaying = player.IsVideoPlaying;
         AppShutdown.Run(coordinator,
             () => provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false),
             [player.SaveProgressAsync, () => SaveQueueAsync(provider, wasPlaying)],
@@ -196,6 +196,7 @@ public partial class App : Application
                 rollingInterval: RollingInterval.Day,
                 retainedFileCountLimit: 7)
             .CreateLogger();
+        Log.Logger = logger; // for starting and closing, where no service is available
 
         services.AddLogging(builder =>
         {
