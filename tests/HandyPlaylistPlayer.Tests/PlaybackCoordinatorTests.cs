@@ -216,6 +216,20 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public async Task StopAsync_StopsTheDevice_WhileTheVideoStillSeeksToTheStart()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+        _player.SeekAsync(0).Returns(new TaskCompletionSource().Task);
+
+        await _coordinator.StopAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        await _backend.Received().StopPlaybackAsync(Arg.Any<CancellationToken>());
+        Assert.Equal(PlaybackState.Stopped, _coordinator.State);
+    }
+
+    [Fact]
     public async Task EmergencyStop_MediaPlayerThrows_StillStopsDevice()
     {
         _coordinator.SetMediaPlayer(_player);
