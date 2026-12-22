@@ -139,8 +139,13 @@ public sealed class StorageTests : IAsyncLifetime
     public async Task AutoPairingRescan_KeepsSavedOffset_OnSameVideoScriptPair()
     {
         var (rootId, media) = await SeedRootAsync();
-        var video = await media.UpsertAsync(Video(rootId, "/lib/a.mp4"));
-        var script = await media.UpsertAsync(Script(rootId, "/lib/a.funscript"));
+        // Stored names have no extension, as the scan writes them.
+        var videoItem = Video(rootId, "/lib/a.mp4");
+        videoItem.Filename = "a";
+        var scriptItem = Script(rootId, "/lib/a.funscript");
+        scriptItem.Filename = "a";
+        var video = await media.UpsertAsync(videoItem);
+        var script = await media.UpsertAsync(scriptItem);
         var pairings = new PairingRepository(_config);
         await pairings.UpsertAsync(video, script, isManual: false);
         await pairings.UpdateOffsetAsync(video, script, -150);
@@ -386,6 +391,7 @@ public sealed class StorageTests : IAsyncLifetime
             FileSize = 10,
             ModifiedAt = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)
         });
+        await new LibraryRootRepository(_config).AddAsync(Path.GetTempPath()); // the file moves here
         await media.UpdateFileHashAsync(id, "oldhash");
         await using (var conn = new SqliteConnection(_config.ConnectionString))
         {

@@ -13,7 +13,9 @@ public class GetMissingFilesHandlerTests
 
     public GetMissingFilesHandlerTests()
     {
-        _handler = new GetMissingFilesHandler(_mediaRepo);
+        var rootRepo = Substitute.For<ILibraryRootRepository>();
+        rootRepo.GetAllAsync().Returns([]);
+        _handler = new GetMissingFilesHandler(_mediaRepo, rootRepo);
     }
 
     [Fact]

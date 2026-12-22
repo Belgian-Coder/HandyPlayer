@@ -17,6 +17,7 @@ public class LibraryWatcher : IDisposable
     private readonly TimeSpan _debounceDelay;
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly Lock _lock = new();
+    private readonly SemaphoreSlim _startLock = new(1, 1);
     private CancellationTokenSource? _debounceCts;
     private bool _disposed;
 
@@ -34,7 +35,16 @@ public class LibraryWatcher : IDisposable
         _debounceDelay = debounceDelay ?? TimeSpan.FromSeconds(2);
     }
 
+    /// <summary>Watches the current library folders; call again after one is added or removed.</summary>
     public async Task StartAsync()
+    {
+        // One start at a time, so two of them cannot both add watchers.
+        await _startLock.WaitAsync();
+        try { await RestartWatchersAsync(); }
+        finally { _startLock.Release(); }
+    }
+
+    private async Task RestartWatchersAsync()
     {
         lock (_lock)
         {
@@ -72,16 +82,22 @@ public class LibraryWatcher : IDisposable
                 watcher.Renamed += OnFileRenamed;
                 watcher.Error += OnWatcherError;
 
-                lock (_lock)
+                if (!Keep(watcher)) return;
+
+                // Folders have their own watcher: their events carry no extension to tell them apart by.
+                var folderWatcher = new FileSystemWatcher(root.Path)
                 {
-                    if (_disposed)
-                    {
-                        watcher.EnableRaisingEvents = false;
-                        watcher.Dispose();
-                        return;
-                    }
-                    _watchers.Add(watcher);
-                }
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.DirectoryName,
+                    EnableRaisingEvents = true
+                };
+
+                folderWatcher.Created += OnFolderChanged; // also a folder moved in
+                folderWatcher.Deleted += OnFolderChanged;
+                folderWatcher.Renamed += OnFolderChanged;
+                folderWatcher.Error += OnWatcherError;
+
+                if (!Keep(folderWatcher)) return;
                 _logger.LogInformation("Watching library root: {Path}", root.Path);
             }
             catch (Exception ex)
@@ -90,6 +106,23 @@ public class LibraryWatcher : IDisposable
             }
         }
     }
+
+    private bool Keep(FileSystemWatcher watcher)
+    {
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                watcher.EnableRaisingEvents = false;
+                watcher.Dispose();
+                return false;
+            }
+            _watchers.Add(watcher);
+            return true;
+        }
+    }
+
+    private void OnFolderChanged(object sender, FileSystemEventArgs e) => DebouncedRescan();
 
     private void OnFileChanged(object sender, FileSystemEventArgs e)
     {

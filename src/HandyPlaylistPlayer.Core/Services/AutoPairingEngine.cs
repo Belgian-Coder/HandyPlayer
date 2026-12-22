@@ -133,7 +133,8 @@ public class AutoPairingEngine(
 
             foreach (var s in _scripts)
             {
-                var normalized = _normalizer.Normalize(s.Filename);
+                var normalized = _normalizer.Normalize(s.Filename + s.Extension);
+                if (normalized.Length == 0) continue; // a name of only tags matches nothing
                 any.TryAdd(normalized, s);
 
                 var dir = Path.GetDirectoryName(s.FullPath);
@@ -169,7 +170,7 @@ public class AutoPairingEngine(
             return (exactMatch, 1.0);
 
         // Rule 2: Same folder, normalized basename
-        var normalizedVideo = normalizer.Normalize(video.Filename);
+        var normalizedVideo = normalizer.Normalize(video.Filename + video.Extension);
         var sameFolderNorm = scripts.FindNormalizedSameFolder(videoDir, normalizedVideo);
         if (sameFolderNorm != null)
             return (sameFolderNorm, 0.9);

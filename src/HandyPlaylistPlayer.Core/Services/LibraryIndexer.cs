@@ -26,7 +26,7 @@ public class LibraryIndexer(
             return;
         }
 
-        await ScanSingleRootAsync(root, progress, ct);
+        await ScanSingleRootAsync(root, roots, progress, ct);
     }
 
     public async Task ScanAllAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
@@ -39,7 +39,7 @@ public class LibraryIndexer(
             foreach (var root in enabledRoots)
             {
                 ct.ThrowIfCancellationRequested();
-                await ScanSingleRootAsync(root, progress, ct);
+                await ScanSingleRootAsync(root, roots, progress, ct);
             }
             return;
         }
@@ -49,10 +49,11 @@ public class LibraryIndexer(
         logger.LogInformation("Parallel scanning {Count} library roots", enabledRoots.Count);
         await Parallel.ForEachAsync(enabledRoots,
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
-            async (root, token) => await ScanSingleRootAsync(root, progress, token));
+            async (root, token) => await ScanSingleRootAsync(root, roots, progress, token));
     }
 
-    private async Task ScanSingleRootAsync(LibraryRoot root, IProgress<ScanProgress>? progress, CancellationToken ct)
+    private async Task ScanSingleRootAsync(
+        LibraryRoot root, List<LibraryRoot> roots, IProgress<ScanProgress>? progress, CancellationToken ct)
     {
         logger.LogInformation("Scanning library root: {Path}", root.Path);
         var discoveredPaths = new HashSet<string>();
@@ -70,9 +71,14 @@ public class LibraryIndexer(
 
             List<(string Path, string Extension)> mediaFiles;
             List<string> unreadableDirs;
+            List<string> nestedRootDirs;
+            // Subfolders that are library folders of their own are left to their own scan.
+            var otherRoots = roots.Where(r => r.IsEnabled && r.Id != root.Id)
+                .Select(r => FolderKey(r.Path))
+                .ToHashSet(PathComparer);
             try
             {
-                (mediaFiles, unreadableDirs) = EnumerateMediaFiles(root.Path, ct);
+                (mediaFiles, unreadableDirs, nestedRootDirs) = EnumerateMediaFiles(root.Path, otherRoots, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) // a newer scan took over
             {
@@ -82,6 +88,8 @@ public class LibraryIndexer(
             }
 
             int totalFiles = mediaFiles.Count;
+
+            await RenameCaseChangesAsync(root.Id, mediaFiles.Select(f => f.Path).ToList());
 
             var errorFiles = new List<string>();
             const int batchSize = 50;
@@ -144,6 +152,16 @@ public class LibraryIndexer(
                 }
             }
 
+            // Files this folder still owns inside another library folder stay until that folder's scan takes them over.
+            if (nestedRootDirs.Count > 0)
+            {
+                foreach (var existing in await mediaRepo.GetByLibraryRootAsync(root.Id))
+                {
+                    if (IsUnderAnyDirectory(existing.FullPath, nestedRootDirs) && fileSystem.File.Exists(existing.FullPath))
+                        discoveredPaths.Add(existing.FullPath);
+                }
+            }
+
             await mediaRepo.DeleteByRootAsync(root.Id, discoveredPaths);
 
             await rootRepo.UpdateStatusAsync(root.Id, "online", DateTime.UtcNow);
@@ -162,8 +180,38 @@ public class LibraryIndexer(
         }
     }
 
-    private (List<(string Path, string Extension)> Files, List<string> UnreadableDirs) EnumerateMediaFiles(
-        string rootPath, CancellationToken ct)
+    /// <summary>
+    /// A file whose name only changed in upper or lower case keeps its row, and with it its pairing and history.
+    /// </summary>
+    private async Task RenameCaseChangesAsync(int rootId, List<string> foundPaths)
+    {
+        var rows = await mediaRepo.GetAllAsync();
+        var known = rows.Select(r => r.FullPath).ToHashSet(StringComparer.Ordinal);
+        var found = foundPaths.ToHashSet(StringComparer.Ordinal);
+        var foundAnyCase = foundPaths.ToLookup(p => p, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var row in rows)
+        {
+            // On Linux two library folders can differ only in case, so only this folder's own rows count there.
+            if (row.LibraryRootId != rootId && OperatingSystem.IsLinux()) continue;
+            if (found.Contains(row.FullPath)) continue;
+
+            var newPath = foundAnyCase[row.FullPath].FirstOrDefault(p => !known.Contains(p));
+            if (newPath == null) continue;
+
+            await mediaRepo.RenamePathAsync(row.Id, newPath);
+            known.Add(newPath);
+        }
+    }
+
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+
+    private string FolderKey(string path) => fileSystem.Path.GetFullPath(path)
+        .TrimEnd(fileSystem.Path.DirectorySeparatorChar, fileSystem.Path.AltDirectorySeparatorChar);
+
+    private (List<(string Path, string Extension)> Files, List<string> UnreadableDirs, List<string> NestedRootDirs)
+        EnumerateMediaFiles(string rootPath, HashSet<string> otherRoots, CancellationToken ct)
     {
         var options = new EnumerationOptions
         {
@@ -173,13 +221,18 @@ public class LibraryIndexer(
         };
         var files = new List<(string Path, string Extension)>();
         var unreadableDirs = new List<string>();
-        var stack = new Stack<string>();
-        stack.Push(rootPath);
+        var nestedRootDirs = new List<string>();
+        // Real = where the folder is once links are followed. Each real folder is read once, so link cycles end.
+        var visited = new HashSet<string>(PathComparer);
+        var folders = new Stack<(string Dir, string Real)>();
+        var links = new Queue<(string Dir, string Real)>(); // read last, so files keep their real path
+        folders.Push((rootPath, fileSystem.Directory.ResolveLinkTarget(rootPath, true)?.FullName ?? rootPath));
 
-        while (stack.Count > 0)
+        while (folders.Count > 0 || links.Count > 0)
         {
             ct.ThrowIfCancellationRequested();
-            var dir = stack.Pop();
+            var (dir, real) = folders.Count > 0 ? folders.Pop() : links.Dequeue();
+            if (!visited.Add(FolderKey(real))) continue;
             try
             {
                 foreach (var f in fileSystem.Directory.EnumerateFiles(dir, "*", options))
@@ -190,7 +243,21 @@ public class LibraryIndexer(
                 }
 
                 foreach (var sub in fileSystem.Directory.EnumerateDirectories(dir, "*", options))
-                    stack.Push(sub);
+                {
+                    var subReal = fileSystem.Path.Combine(real, fileSystem.Path.GetFileName(sub));
+                    // Null for normal folders, also for cloud folders and other reparse points that are no link.
+                    var target = fileSystem.Directory.ResolveLinkTarget(subReal, true)?.FullName;
+
+                    if (otherRoots.Contains(FolderKey(sub)))
+                    {
+                        nestedRootDirs.Add(sub);
+                        visited.Add(FolderKey(target ?? subReal));
+                    }
+                    else if (target == null)
+                        folders.Push((sub, subReal));
+                    else
+                        links.Enqueue((sub, target));
+                }
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {
@@ -201,7 +268,7 @@ public class LibraryIndexer(
             }
         }
 
-        return (files, unreadableDirs);
+        return (files, unreadableDirs, nestedRootDirs);
     }
 
     private bool IsUnderAnyDirectory(string filePath, List<string> dirs)

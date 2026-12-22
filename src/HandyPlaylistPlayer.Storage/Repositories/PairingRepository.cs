@@ -92,8 +92,13 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
+        await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync();
         await using var cmd = conn.CreateCommand();
+        cmd.Transaction = transaction;
+        // A video has one manual pairing: a new one replaces the others.
         cmd.CommandText = """
+            DELETE FROM pairings
+            WHERE @manual = 1 AND is_manual = 1 AND video_file_id = @vid AND script_file_id <> @sid;
             INSERT INTO pairings (video_file_id, script_file_id, is_manual, confidence)
             VALUES (@vid, @sid, @manual, @conf)
             ON CONFLICT(video_file_id, script_file_id) DO UPDATE SET
@@ -105,6 +110,7 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         cmd.Parameters.AddWithValue("@manual", isManual ? 1 : 0);
         cmd.Parameters.AddWithValue("@conf", confidence);
         await cmd.ExecuteNonQueryAsync();
+        await transaction.CommitAsync();
     }
 
     public async Task UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs)

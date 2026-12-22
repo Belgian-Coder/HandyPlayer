@@ -212,7 +212,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                 deleteCmd.CommandText = """
                     DELETE FROM media_files
                     WHERE library_root_id = @rootId
-                    AND full_path COLLATE NOCASE NOT IN (SELECT path FROM _keep_paths)
+                    AND full_path NOT IN (SELECT path FROM _keep_paths)
                     """;
                 deleteCmd.Parameters.AddWithValue("@rootId", rootId);
                 await deleteCmd.ExecuteNonQueryAsync();
@@ -279,31 +279,9 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
 
-        // Find the owning library root for newFullPath (longest matching directory prefix)
-        int? newRootId = null;
-        await using (var rootCmd = conn.CreateCommand())
-        {
-            rootCmd.CommandText = "SELECT id, path FROM library_roots";
-            await using var reader = await rootCmd.ExecuteReaderAsync();
-            var normalizedTarget = Path.GetFullPath(newFullPath);
-            var bestLen = -1;
-            while (await reader.ReadAsync())
-            {
-                var rootId = reader.GetInt32(0);
-                var rootPath = reader.GetString(1);
-                if (string.IsNullOrWhiteSpace(rootPath)) continue;
-
-                var normalizedRoot = Path.GetFullPath(rootPath)
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                var prefix = normalizedRoot + Path.DirectorySeparatorChar;
-                if (normalizedTarget.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                    && normalizedRoot.Length > bestLen)
-                {
-                    bestLen = normalizedRoot.Length;
-                    newRootId = rootId;
-                }
-            }
-        }
+        var newRootId = LibraryRootRepository.FindOwner(await LibraryRootRepository.ReadPathsAsync(conn), newFullPath)
+            // Outside every library folder the next scan would delete the row and all its data.
+            ?? throw new InvalidOperationException("Add its folder to the library first.");
 
         long? fileSize = null;
         DateTime? modifiedAt = null;
@@ -325,7 +303,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             SET full_path = @path,
                 filename = @name,
                 extension = @ext,
-                library_root_id = COALESCE(@rootId, library_root_id),
+                library_root_id = @rootId,
                 file_hash = NULL,
                 duration_ms = NULL,
                 file_size = @fileSize,
@@ -335,10 +313,21 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         cmd.Parameters.AddWithValue("@path", newFullPath);
         cmd.Parameters.AddWithValue("@name", Path.GetFileNameWithoutExtension(newFullPath));
         cmd.Parameters.AddWithValue("@ext",  Path.GetExtension(newFullPath).ToLowerInvariant());
-        cmd.Parameters.AddWithValue("@rootId", newRootId.HasValue ? newRootId.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@rootId", newRootId);
         cmd.Parameters.AddWithValue("@fileSize", fileSize.HasValue ? fileSize.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@modifiedAt", modifiedAt.HasValue ? modifiedAt.Value.ToString("o") : DBNull.Value);
         cmd.Parameters.AddWithValue("@id",   id);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task RenamePathAsync(int id, string newFullPath)
+    {
+        await using var conn = new SqliteConnection(config.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE OR IGNORE media_files SET full_path = @path WHERE id = @id";
+        cmd.Parameters.AddWithValue("@id", id);
+        cmd.Parameters.AddWithValue("@path", newFullPath);
         await cmd.ExecuteNonQueryAsync();
     }
 

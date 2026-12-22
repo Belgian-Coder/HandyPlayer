@@ -5,6 +5,7 @@ using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryItems;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
+using HandyPlaylistPlayer.Core.Features.Library.GetMissingFiles;
 using HandyPlaylistPlayer.Core.Features.Library.RelocateMediaFile;
 using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.ToggleWatched;
@@ -198,6 +199,27 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.Single(vm.MissingFiles);
             Assert.Equal(1, vm.MissingCount);
             Assert.Equal("That file is already in the library.", vm.StatusText);
+        });
+    }
+
+    [Fact]
+    public void ShowMissingFiles_RunsTheCheckOffTheWindowThread()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, _, _) = CreateLibraryVm([]);
+            var windowThread = Environment.CurrentManagedThreadId;
+            var queryThread = 0;
+            dispatcher.QueryAsync(Arg.Any<GetMissingFilesQuery>()).Returns(_ =>
+            {
+                queryThread = Environment.CurrentManagedThreadId;
+                return Task.FromResult(new List<MediaItem>());
+            });
+
+            WaitFor(vm.ShowMissingFilesPanelCommand.ExecuteAsync(null));
+
+            Assert.NotEqual(0, queryThread);
+            Assert.NotEqual(windowThread, queryThread);
         });
     }
 
