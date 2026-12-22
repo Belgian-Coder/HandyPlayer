@@ -53,7 +53,7 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
             avalonia.RunOnUiThread(() => load = vm.LoadPresetsAsync());
             for (var i = 0; i < 200 && !load.IsCompleted; i++)
             {
-                avalonia.RunOnUiThread(Avalonia.Threading.Dispatcher.UIThread.RunJobs);
+                avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs());
                 await Task.Delay(10, TestContext.Current.CancellationToken);
             }
             Assert.True(load.IsCompletedSuccessfully);
