@@ -201,7 +201,7 @@ public class LibraryIndexer(
             var newPath = foundAnyCase[row.FullPath].FirstOrDefault(p => !known.Contains(p));
             if (newPath == null) continue;
             // On Linux "clip.mp4" and "Clip.mp4" are two files: only the same size makes it a renamed one.
-            if (OperatingSystem.IsLinux() && row.FileSize != SizeOf(newPath)) continue;
+            if (OperatingSystem.IsLinux() && (SizeOf(newPath) is not { } size || row.FileSize != size)) continue;
 
             await mediaRepo.RenamePathAsync(row.Id, newPath, rootId);
             known.Add(newPath);
@@ -329,8 +329,16 @@ public class LibraryIndexer(
     }
 
     /// <summary>False for a folder of the system, such as "System Volume Information", which nobody can read.</summary>
-    private bool IsForUsers(string dir) =>
-        (fileSystem.DirectoryInfo.New(dir).Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0;
+    private bool IsForUsers(string dir)
+    {
+        try
+        {
+            var attributes = fileSystem.DirectoryInfo.New(dir).Attributes;
+            return (int)attributes == -1 // gone meanwhile, for example with its network share
+                || (attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
+    }
 
     /// <summary>False when it is a link that cannot be followed, for example one that the network share does not allow.</summary>
     private bool LinkTarget(string dir, out string? target)

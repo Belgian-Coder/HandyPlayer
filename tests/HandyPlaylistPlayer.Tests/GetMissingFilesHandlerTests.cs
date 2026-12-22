@@ -30,6 +30,26 @@ public class GetMissingFilesHandlerTests
         Assert.Equal(1, result[0].Id);
     }
 
+    /// <summary>On Linux and macOS the folder of a drive that is not mounted can stay behind, empty.</summary>
+    [Fact]
+    public async Task HandleAsync_LeavesOutTheVideosOfAnEmptyFolder()
+    {
+        var folder = Directory.CreateTempSubdirectory("handy-empty-");
+        try
+        {
+            var roots = Substitute.For<ILibraryRootRepository>();
+            roots.GetAllAsync().Returns([new LibraryRoot { Id = 1, Path = folder.FullName }]);
+            _mediaRepo.GetAllAsync().Returns([new MediaItem { Id = 1, LibraryRootId = 1, FullPath = Path.Combine(folder.FullName, "a.mp4") }]);
+            var handler = new GetMissingFilesHandler(_mediaRepo, roots);
+
+            Assert.Empty(await handler.HandleAsync(new GetMissingFilesQuery()));
+
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "b.mp4"), "", TestContext.Current.CancellationToken);
+            Assert.Single(await handler.HandleAsync(new GetMissingFilesQuery()));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task HandleAsync_IncludesMissingVideoFiles()
     {
