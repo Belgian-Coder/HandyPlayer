@@ -633,10 +633,24 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private bool DevicePlaysTheScript => DeviceShouldPlay && State is (PlaybackState.Playing or PlaybackState.Buffering)
         && !IsStreamingMode && IsDeviceReady && DeviceHasScript;
 
-    private void StopDeviceUntilTheVideoGoesOn()
+    /// <summary>
+    /// Every start waits for this stop, so it is made known before it is sent. The video can go on at any moment on another
+    /// thread: a start that did not know of the stop would come first, and the device would stand still beside the video.
+    /// </summary>
+    /// <param name="playThatWaits">The play that starts the device again when the video goes on after waiting for data.</param>
+    private void StopDeviceUntilTheVideoGoesOn(int? playThatWaits = null)
     {
-        var stop = CatchAsync(() => _deviceBackend!.StopPlaybackAsync());
-        lock (_deviceStopLock) _deviceStop = _deviceStop.IsCompleted ? stop : Task.WhenAll(_deviceStop, stop);
+        if (playThatWaits != null) Interlocked.Exchange(ref _startAfterWait, -1);
+        var done = new TaskCompletionSource();
+        lock (_deviceStopLock) _deviceStop = _deviceStop.IsCompleted ? done.Task : Task.WhenAll(_deviceStop, done.Task);
+        if (playThatWaits is { } play) Interlocked.Exchange(ref _startAfterWait, play);
+        _ = SendAsync();
+
+        async Task SendAsync()
+        {
+            await CatchAsync(() => _deviceBackend!.StopPlaybackAsync());
+            done.SetResult();
+        }
     }
 
     private Task DeviceStopped()
@@ -756,8 +770,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         else if (IsVideoWaiting)
         {
             intent = Volatile.Read(ref _intent); // a newer play can wait for the video too: leave the start to that one
-            Interlocked.Exchange(ref _startAfterWait, intent);
-            StopDeviceUntilTheVideoGoesOn(); // the next start waits for it
+            StopDeviceUntilTheVideoGoesOn(intent); // the next start waits for it
             await DeviceStopped();
             // The video can have gone on just before this stop. Then nothing else starts the device again.
             if (!_videoWaits && Interlocked.CompareExchange(ref _startAfterWait, -1, intent) == intent)
@@ -945,8 +958,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             // In HSSP the device plays by itself: it would go on without the video.
             if (_isSeeking || !DevicePlaysTheScript) return;
-            Interlocked.Exchange(ref _startAfterWait, intent);
-            StopDeviceUntilTheVideoGoesOn();
+            StopDeviceUntilTheVideoGoesOn(intent);
         }
         else if (e.State == PlaybackState.Playing && Interlocked.CompareExchange(ref _startAfterWait, -1, intent) == intent)
             _ = StartAfterWaitAsync(intent);

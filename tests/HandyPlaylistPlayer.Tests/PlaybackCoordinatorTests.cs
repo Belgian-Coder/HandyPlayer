@@ -568,6 +568,36 @@ public class PlaybackCoordinatorTests
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>The device was started again before the stop, and then stood still beside a video that played.</summary>
+    [Fact]
+    public async Task AVideoThatGoesOn_JustWhenTheDeviceIsStoppedForIt_EndsWithAStart()
+    {
+        await PlayWithScriptAsync();
+        await _coordinator.PauseAsync();
+        var slow = new TaskCompletionSource();
+        var calls = new List<string>();
+        _backend.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            calls.Add("start");
+            return calls.Count == 1 ? slow.Task : Task.CompletedTask;
+        });
+        var play = _coordinator.PlayAsync();
+        var goesOn = true;
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (!slow.Task.IsCompleted) return Task.CompletedTask; // the first stop, when the video begins to wait
+            if (goesOn) { goesOn = false; RaiseVideo(PlaybackState.Playing); }
+            calls.Add("stop");
+            return Task.CompletedTask;
+        });
+        RaiseVideo(PlaybackState.Buffering);
+
+        slow.SetResult();
+        await play;
+
+        Assert.Equal(["start", "stop", "start"], calls);
+    }
+
     [Fact]
     public async Task AVideoThatWaitsForData_AfterASeek_StartsTheDeviceWhenItGoesOn()
     {
