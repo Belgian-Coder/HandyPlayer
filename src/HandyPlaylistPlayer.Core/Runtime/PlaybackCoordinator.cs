@@ -41,6 +41,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public long DurationMs => _isPatternMode ? (_patternClock?.DurationMs ?? 0) : (_mediaPlayer?.DurationMs ?? 0);
     public DeviceConnectionState DeviceState => _deviceBackend?.ConnectionState ?? DeviceConnectionState.Disconnected;
     public bool IsStreamingMode => _deviceBackend?.IsStreamingMode ?? false;
+    public int MoveToBottomMs => IsStreamingMode ? TransformSettings.MoveToBottomMs : 500; // HSSP has no speed limit
     public FunscriptDocument? CurrentScript => _currentScript;
     public int StopCount => Volatile.Read(ref _stopCount);
 
@@ -412,7 +413,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
                 if (IsLatest(intent))
                 {
-                    await _deviceBackend!.SendPositionAsync(0, TransformSettings.MoveToBottomMs);
+                    await _deviceBackend!.SendPositionAsync(0, MoveToBottomMs);
                     if (IsLatest(intent)) _positionUnknown = false;
                 }
             }
@@ -818,7 +819,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                     await _deviceBackend!.StopPlaybackAsync();
                 // Send device to bottom position
                 if (IsLatest(intent))
-                    await _deviceBackend!.SendPositionAsync(0, TransformSettings.MoveToBottomMs);
+                    await _deviceBackend!.SendPositionAsync(0, MoveToBottomMs);
             }
             catch (Exception ex)
             {

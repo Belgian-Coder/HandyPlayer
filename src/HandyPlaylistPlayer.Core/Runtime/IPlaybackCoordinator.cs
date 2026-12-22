@@ -29,6 +29,9 @@ public interface IPlaybackCoordinator
     /// </summary>
     int StopCount { get; }
 
+    /// <summary>Duration for a move of the device to 0, within the speed limit.</summary>
+    int MoveToBottomMs { get; }
+
     event EventHandler<PlaybackState> PlaybackStateChanged;
     event EventHandler<long> PositionChanged;
     event EventHandler<DeviceConnectionState> DeviceStateChanged;
