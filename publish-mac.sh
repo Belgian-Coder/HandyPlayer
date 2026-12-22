@@ -100,7 +100,7 @@ if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libmpv.2.dylib" ]; then
             install_name_tool -id "@executable_path/$name" "$dest" || { echo "ERROR: naming $name failed"; exit 1; }
 
             # Find Homebrew dependencies and queue them
-            otool -L "$dest" | tail -n +2 | awk '{print $1}' > "$MACOS_DIR/_deps_tmp" 2>/dev/null
+            otool -L "$dest" | tail -n +2 | sed 's/^[[:space:]]*//; s/ (compatibility version.*//' > "$MACOS_DIR/_deps_tmp" 2>/dev/null
             while IFS= read -r dep; do
                 case "$dep" in
                     "$BREW_PREFIX"/*|/opt/homebrew/*|/usr/local/Cellar/*|/usr/local/opt/*|/usr/local/lib/*)
