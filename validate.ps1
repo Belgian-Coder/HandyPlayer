@@ -80,10 +80,11 @@ function Invoke-Step([string]$Name, [string[]]$Arguments) {
     $started = Get-Date
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $watch = if ($Name -eq 'test') { Start-ThreadJob -ScriptBlock $stopAfter -ArgumentList $PID, ($TestTimeoutMinutes * 60) }
+    $global:LASTEXITCODE = $null
     & dotnet @Arguments
     $code = $LASTEXITCODE
     if ($watch) {
-        if (Receive-Job $watch) { if (-not $code) { $code = 124 }; Write-Host "The tests did not end within $TestTimeoutMinutes minutes and were stopped." -ForegroundColor Red }
+        if (Receive-Job $watch) { [void](Wait-Job $watch -Timeout 10); if (-not $code) { $code = 124 }; Write-Host "The tests did not end within $TestTimeoutMinutes minutes and were stopped." -ForegroundColor Red }
         Remove-Job $watch -Force
     }
     if ($null -eq $code) { $code = 1 }

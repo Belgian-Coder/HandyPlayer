@@ -205,14 +205,17 @@ public class LibraryWatcher : IDisposable
 
     private void StopWatchers()
     {
+        List<FileSystemWatcher> old;
         lock (_lock)
         {
-            foreach (var w in _watchers)
-            {
-                w.EnableRaisingEvents = false;
-                w.Dispose();
-            }
+            old = [.. _watchers];
             _watchers.Clear();
+        }
+        // Outside the lock: a network folder that is gone can hold this up, and closing must not wait for it.
+        foreach (var w in old)
+        {
+            w.EnableRaisingEvents = false;
+            w.Dispose();
         }
     }
 
