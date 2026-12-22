@@ -129,13 +129,16 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
             {
                 var count = Math.Min(batchSize, mediaFileIds.Count - batch);
                 await using var cmd = conn.CreateCommand();
+                // One video that left the library meanwhile must not undo all the others.
                 var sb = new System.Text.StringBuilder(
-                    "INSERT OR IGNORE INTO playlist_items (playlist_id, media_file_id, position) VALUES ");
+                    "INSERT OR IGNORE INTO playlist_items (playlist_id, media_file_id, position) " +
+                    "SELECT @pid, column1, column2 FROM (VALUES ");
                 for (int i = 0; i < count; i++)
                 {
                     if (i > 0) sb.Append(',');
-                    sb.Append(CultureInfo.InvariantCulture, $"(@pid,@m{i},@p{i})");
+                    sb.Append(CultureInfo.InvariantCulture, $"(@m{i},@p{i})");
                 }
+                sb.Append(") WHERE column1 IN (SELECT id FROM media_files)");
                 cmd.CommandText = sb.ToString();
                 cmd.Parameters.AddWithValue("@pid", playlistId);
                 for (int i = 0; i < count; i++)
@@ -156,14 +159,14 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         }
     }
 
-    public async Task RemoveItemAsync(int playlistId, int mediaFileId)
+    public async Task RemoveItemsAsync(int playlistId, IReadOnlyCollection<int> mediaFileIds)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "DELETE FROM playlist_items WHERE playlist_id = @pid AND media_file_id = @mid";
+        cmd.CommandText = "DELETE FROM playlist_items WHERE playlist_id = @pid AND media_file_id IN (SELECT value FROM json_each(@ids))";
         cmd.Parameters.AddWithValue("@pid", playlistId);
-        cmd.Parameters.AddWithValue("@mid", mediaFileId);
+        cmd.Parameters.AddWithValue("@ids", $"[{string.Join(',', mediaFileIds)}]");
         await cmd.ExecuteNonQueryAsync();
     }
 
@@ -184,14 +187,16 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var tx = await conn.BeginTransactionAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = (SqliteTransaction)tx;
+        cmd.CommandText = "UPDATE playlist_items SET position = @pos WHERE playlist_id = @pid AND media_file_id = @mid";
+        cmd.Parameters.AddWithValue("@pid", playlistId);
+        var id = cmd.Parameters.Add("@mid", SqliteType.Integer);
+        var position = cmd.Parameters.Add("@pos", SqliteType.Integer);
         for (int i = 0; i < mediaFileIdsInOrder.Count; i++)
         {
-            await using var cmd = conn.CreateCommand();
-            cmd.Transaction = (Microsoft.Data.Sqlite.SqliteTransaction)tx;
-            cmd.CommandText = "UPDATE playlist_items SET position = @pos WHERE playlist_id = @pid AND media_file_id = @mid";
-            cmd.Parameters.AddWithValue("@pid", playlistId);
-            cmd.Parameters.AddWithValue("@mid", mediaFileIdsInOrder[i]);
-            cmd.Parameters.AddWithValue("@pos", i);
+            id.Value = mediaFileIdsInOrder[i];
+            position.Value = i;
             await cmd.ExecuteNonQueryAsync();
         }
         await tx.CommitAsync();

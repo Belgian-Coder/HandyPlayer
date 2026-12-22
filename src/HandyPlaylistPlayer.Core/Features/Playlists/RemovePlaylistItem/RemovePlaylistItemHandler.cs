@@ -7,7 +7,7 @@ public class RemovePlaylistItemHandler(IPlaylistRepository repo) : ICommandHandl
 {
     public async Task<Unit> HandleAsync(RemovePlaylistItemCommand command, CancellationToken ct = default)
     {
-        await repo.RemoveItemAsync(command.PlaylistId, command.MediaFileId);
+        await repo.RemoveItemsAsync(command.PlaylistId, command.MediaFileIds);
         return Unit.Value;
     }
 }

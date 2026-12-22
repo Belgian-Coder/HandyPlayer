@@ -54,7 +54,7 @@ public class FindDuplicatesHandler(
                     }
                     list.Add(item);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     logger.LogDebug(ex, "Could not hash {Path}", item.FullPath);
                 }

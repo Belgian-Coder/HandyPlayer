@@ -297,6 +297,56 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Relocate_ToAFileThatAScanFound_KeepsTheDataInOneRow()
+    {
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        var old = await Add(rootId, Path.Combine(_dir, "lib", "a.mp4"));
+        var script = await Add(rootId, FilePath("lib", "a.funscript"));
+        await _pairings.UpsertAsync(old, script, isManual: true);
+        var moved = FilePath("lib", "sub", "a.mp4");
+        var found = await Add(rootId, moved);
+
+        await _media.RelocateAsync(old, moved);
+
+        Assert.Null(await _media.GetByIdAsync(old));
+        Assert.Equal(script, (await _pairings.GetForVideoAsync(found))!.ScriptFileId);
+    }
+
+    [Fact]
+    public async Task Relocate_AVideoToAScript_IsRefused()
+    {
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        var id = await Add(rootId, Path.Combine(_dir, "lib", "a.mp4"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _media.RelocateAsync(id, FilePath("lib", "b.funscript")));
+    }
+
+    [Fact]
+    public async Task APathInAnotherSpelling_FindsItsFile()
+    {
+        if (OperatingSystem.IsLinux()) return; // there it is another file
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        var path = FilePath("lib", "Clip.funscript");
+        var id = await Add(rootId, path);
+
+        Assert.Equal(id, (await _media.GetByPathAsync(path.ToUpperInvariant()))?.Id);
+    }
+
+    [Fact]
+    public async Task AddingTheSameFolderTwice_KeepsOneLibraryFolder()
+    {
+        var lib = Directory.CreateDirectory(Path.Combine(_dir, "lib")).FullName;
+        using var watcher = Watcher(Substitute.For<IDispatcher>());
+        var handler = new AddLibraryRootHandler(_roots, watcher);
+
+        var first = await handler.HandleAsync(new AddLibraryRootCommand(lib));
+        var second = await handler.HandleAsync(new AddLibraryRootCommand(lib + Path.DirectorySeparatorChar));
+
+        Assert.Equal(first, second);
+        Assert.Single(await _roots.GetAllAsync());
+    }
+
+    [Fact]
     public async Task NestedLibraryFolder_IsLeftToItsOwnScan_AndRemovingItKeepsTheFiles()
     {
         var path = FilePath("lib", "fav", "a.mp4");

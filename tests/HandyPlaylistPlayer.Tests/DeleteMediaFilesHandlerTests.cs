@@ -255,13 +255,18 @@ public class DeleteMediaFilesHandlerTests
         await _mediaRepo.Received(1).DeleteByIdAsync(2);
     }
 
-    [Fact]
-    public async Task AFileOnADriveThatIsNotConnected_KeepsItsData()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the empty folder where a drive was mounted
+    public async Task AFileOnADriveThatIsNotConnected_KeepsItsData(bool emptyFolder)
     {
-        _rootRepo.GetAllAsync().Returns([new LibraryRoot { Id = 7, Path = Path.Combine(Path.GetTempPath(), "not-connected-" + Guid.NewGuid()) }]);
+        var root = Path.Combine(Path.GetTempPath(), "not-connected-" + Guid.NewGuid());
+        if (emptyFolder) Directory.CreateDirectory(root);
+        _rootRepo.GetAllAsync().Returns([new LibraryRoot { Id = 7, Path = root }]);
         var video = new MediaItem { Id = 1, LibraryRootId = 7, FullPath = Path.Combine(Path.GetTempPath(), "gone.mp4"), Filename = "gone", Extension = ".mp4" };
 
         var gone = await _handler.HandleAsync(new DeleteMediaFilesCommand([video]), TestContext.Current.CancellationToken);
+        if (emptyFolder) Directory.Delete(root);
 
         Assert.Empty(gone);
         await _mediaRepo.DidNotReceiveWithAnyArgs().DeleteByIdAsync(default);

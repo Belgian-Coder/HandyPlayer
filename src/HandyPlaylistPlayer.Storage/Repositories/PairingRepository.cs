@@ -135,6 +135,16 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync();
         try
         {
+            // An offset that was saved since the scan read the pairs is newer than the one in the list.
+            var offsets = new Dictionary<(int, int), int>();
+            await using (var offsetCmd = conn.CreateCommand())
+            {
+                offsetCmd.Transaction = transaction;
+                offsetCmd.CommandText = "SELECT video_file_id, script_file_id, offset_ms FROM pairings WHERE is_manual = 0";
+                await using var reader = await offsetCmd.ExecuteReaderAsync();
+                while (await reader.ReadAsync()) offsets[(reader.GetInt32(0), reader.GetInt32(1))] = reader.GetInt32(2);
+            }
+
             await using (var deleteCmd = conn.CreateCommand())
             {
                 deleteCmd.Transaction = transaction;
@@ -148,7 +158,10 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
                 insertCmd.Transaction = transaction;
                 insertCmd.CommandText = """
                     INSERT INTO pairings (video_file_id, script_file_id, is_manual, confidence, offset_ms)
-                    VALUES (@vid, @sid, 0, @conf, @offset)
+                    SELECT @vid, @sid, 0, @conf, @offset
+                    WHERE EXISTS (SELECT 1 FROM media_files WHERE id = @vid)
+                      AND EXISTS (SELECT 1 FROM media_files WHERE id = @sid)
+                      AND NOT EXISTS (SELECT 1 FROM pairings WHERE video_file_id = @vid AND is_manual = 1)
                     ON CONFLICT(video_file_id, script_file_id) DO UPDATE SET
                         confidence = excluded.confidence,
                         offset_ms = excluded.offset_ms
@@ -165,7 +178,7 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
                     pVid.Value = pairing.VideoFileId;
                     pSid.Value = pairing.ScriptFileId;
                     pConf.Value = pairing.Confidence;
-                    pOffset.Value = pairing.OffsetMs;
+                    pOffset.Value = offsets.GetValueOrDefault((pairing.VideoFileId, pairing.ScriptFileId), pairing.OffsetMs);
                     await insertCmd.ExecuteNonQueryAsync();
                 }
             }

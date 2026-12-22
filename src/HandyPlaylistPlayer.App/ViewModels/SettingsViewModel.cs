@@ -1541,6 +1541,7 @@ public partial class SettingsViewModel : ObservableObject
             });
             if (files.Count == 0) return;
 
+            _importBegan = false;
             await using var stream = await files[0].OpenReadAsync();
             using var reader = new StreamReader(stream);
             await ImportJsonAsync(await reader.ReadToEndAsync());
@@ -1563,18 +1564,22 @@ public partial class SettingsViewModel : ObservableObject
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             _logger.LogError(ex, "Import failed");
-            StatusText = "Import failed: this file is damaged or not an export of HandyPlayer. Nothing was changed.";
+            StatusText = _importBegan ? $"Import stopped halfway: {ex.Message} Import the file again to add the rest."
+                : "Import failed: this file is damaged or not an export of HandyPlayer. Nothing was changed.";
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Import failed");
-            StatusText = $"Import failed: {ex.Message}";
+            StatusText = _importBegan ? $"Import stopped halfway: {ex.Message} Import the file again to add the rest." : $"Import failed: {ex.Message}";
         }
     }
+
+    private bool _importBegan; // from then on something can be saved
 
     /// <summary>Reads the whole file before anything is saved, so a damaged file changes nothing.</summary>
     internal async Task ImportJsonAsync(string json)
     {
+        _importBegan = false;
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         var steps = new List<Func<Task>>();
@@ -1762,6 +1767,7 @@ public partial class SettingsViewModel : ObservableObject
         }
 
         if (steps.Count == 0 && !root.TryGetProperty("Version", out _)) throw new JsonException("Not an export of HandyPlayer");
+        _importBegan = true;
         foreach (var step in steps) await step();
     }
 

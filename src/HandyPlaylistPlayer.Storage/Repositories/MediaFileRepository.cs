@@ -1,5 +1,6 @@
 using System.Globalization;
 using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Services;
 using Microsoft.Data.Sqlite;
 
 namespace HandyPlaylistPlayer.Storage.Repositories;
@@ -63,6 +64,11 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         var results = await QueryAsync(
             "SELECT * FROM media_files WHERE full_path = @path",
             ("@path", fullPath));
+        if (results.Count > 0 || OperatingSystem.IsLinux()) return results.FirstOrDefault();
+        // The library folder can be stored in another spelling than the one that a file window gives.
+        results = await QueryAsync(
+            $"SELECT * FROM media_files WHERE {(OperatingSystem.IsWindows() ? "REPLACE(full_path, '/', '\\')" : "full_path")} = @path COLLATE NOCASE",
+            ("@path", Path.GetFullPath(fullPath)));
         return results.FirstOrDefault();
     }
 
@@ -296,6 +302,19 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         var newRootId = LibraryRootRepository.FindOwner(await LibraryRootRepository.ReadPathsAsync(conn), newFullPath)
             // Outside every library folder the next scan would delete the row and all its data.
             ?? throw new InvalidOperationException("Add its folder to the library first.");
+
+        if (await GetByIdAsync(id) is { } row)
+        {
+            if (row.IsScript != LibraryIndexer.IsScriptFile(Path.GetExtension(newFullPath).ToLowerInvariant()))
+                throw new InvalidOperationException(row.IsScript ? "Choose a script." : "Choose a video.");
+            // A scan already found the moved file and made a new row of it: that one gets the data of this one.
+            if (await GetByPathAsync(newFullPath) is { } scanned && scanned.Id != id && scanned.IsScript == row.IsScript
+                && LibraryIndexer.PathComparer.Equals(scanned.Filename + scanned.Extension, row.Filename + row.Extension))
+            {
+                await MergeIntoAsync(id, scanned.Id);
+                return;
+            }
+        }
 
         long? fileSize = null;
         DateTime? modifiedAt = null;

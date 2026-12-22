@@ -243,6 +243,21 @@ public sealed class StorageTests : IAsyncLifetime
         Assert.Equal([(a, shared), (b, chosen)], scripts.Select(s => (s.Key, s.Value.Id)).OrderBy(s => s.Key));
     }
 
+    /// <summary>The foreign key of one video undid the whole batch.</summary>
+    [Fact]
+    public async Task Playlist_AddItems_LeavesOutAVideoThatIsGone()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var a = await media.UpsertAsync(Video(rootId, "/lib/a.mp4"));
+        var b = await media.UpsertAsync(Video(rootId, "/lib/b.mp4"));
+        var playlists = new PlaylistRepository(_config);
+        var playlist = await playlists.CreateAsync("p");
+
+        Assert.Equal(2, await playlists.AddItemsBatchAsync(playlist, [a, 9999, b]));
+
+        Assert.Equal([a, b], (await playlists.GetItemsAsync(playlist)).Select(i => i.Id));
+    }
+
     [Fact]
     public async Task Playlist_ReorderItems_PersistsNewOrder()
     {
@@ -402,6 +417,48 @@ public sealed class StorageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PlaylistItems_AreRemovedTogether()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var ids = new List<int>();
+        for (var i = 0; i < 4; i++) ids.Add(await media.UpsertAsync(Video(rootId, $"/lib/v{i}.mp4")));
+        var playlists = new PlaylistRepository(_config);
+        var playlist = await playlists.CreateAsync("A", "static", null);
+        await playlists.AddItemsBatchAsync(playlist, ids);
+
+        await playlists.RemoveItemsAsync(playlist, [ids[0], ids[2]]);
+
+        Assert.Equal([ids[1], ids[3]], (await playlists.GetItemsAsync(playlist)).Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task Pairing_WhatChangedDuringTheScan_Wins()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var v1 = await media.UpsertAsync(Video(rootId, "/lib/v1.mp4"));
+        var v2 = await media.UpsertAsync(Video(rootId, "/lib/v2.mp4"));
+        var v3 = await media.UpsertAsync(Video(rootId, "/lib/v3.mp4"));
+        var s1 = await media.UpsertAsync(Script(rootId, "/lib/s1.funscript"));
+        var s2 = await media.UpsertAsync(Script(rootId, "/lib/s2.funscript"));
+        var pairings = new PairingRepository(_config);
+        await pairings.UpsertAsync(v1, s1, isManual: false);
+
+        // The scan has read the library. Then the user saves an offset, pairs a video by hand and deletes one.
+        await pairings.UpdateOffsetAsync(v1, s1, 120);
+        await pairings.UpsertAsync(v2, s2, isManual: true);
+        await media.DeleteByIdAsync(v3);
+        await pairings.ReplaceAutoPairingsAsync([
+            new Pairing { VideoFileId = v1, ScriptFileId = s1, Confidence = 0.9 },
+            new Pairing { VideoFileId = v2, ScriptFileId = s1, Confidence = 0.9 },
+            new Pairing { VideoFileId = v3, ScriptFileId = s1, Confidence = 0.9 }
+        ]);
+
+        Assert.Equal(120, (await pairings.GetForVideoAsync(v1))!.OffsetMs);
+        Assert.Equal(s2, (await pairings.GetForVideoAsync(v2))!.ScriptFileId);
+        Assert.Equal([v1], await pairings.GetVideoIdsForScriptAsync(s1));
+    }
+
+    [Fact]
     public async Task Pairing_ReplaceAutoPairingsAsync_RollsBackOnError_KeepingExistingPairings()
     {
         var (rootId, media) = await SeedRootAsync();
@@ -411,8 +468,16 @@ public sealed class StorageTests : IAsyncLifetime
         await pairings.UpsertAsync(v1, s1, isManual: false, confidence: 1.0);
         await pairings.UpdateOffsetAsync(v1, s1, -180);
 
+        await using (var conn = new SqliteConnection(_config.ConnectionString))
+        {
+            await conn.OpenAsync(TestContext.Current.CancellationToken);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "CREATE TRIGGER disk_full BEFORE INSERT ON pairings BEGIN SELECT RAISE(ABORT, 'disk full'); END";
+            await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
         await Assert.ThrowsAsync<SqliteException>(() => pairings.ReplaceAutoPairingsAsync([
-            new Pairing { VideoFileId = 99999, ScriptFileId = s1, IsManual = false, Confidence = 1.0, OffsetMs = 0 }
+            new Pairing { VideoFileId = v1, ScriptFileId = s1, IsManual = false, Confidence = 1.0, OffsetMs = 0 }
         ]));
 
         var existing = (await pairings.GetForVideoAsync(v1))!;

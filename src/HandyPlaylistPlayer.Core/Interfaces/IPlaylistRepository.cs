@@ -10,7 +10,7 @@ public interface IPlaylistRepository
     Task DeleteAsync(int id);
     Task AddItemAsync(int playlistId, int mediaFileId, int position);
     Task<int> AddItemsBatchAsync(int playlistId, IReadOnlyList<int> mediaFileIds);
-    Task RemoveItemAsync(int playlistId, int mediaFileId);
+    Task RemoveItemsAsync(int playlistId, IReadOnlyCollection<int> mediaFileIds);
     Task UpdateItemPositionAsync(int playlistId, int mediaFileId, int newPosition);
     Task ReorderItemsAsync(int playlistId, IReadOnlyList<int> mediaFileIdsInOrder);
     Task<List<MediaItem>> GetItemsAsync(int playlistId);

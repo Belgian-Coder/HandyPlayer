@@ -1,6 +1,7 @@
 using HandyPlaylistPlayer.Core.Dispatching;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Services;
 
 namespace HandyPlaylistPlayer.Core.Features.Library.GetMissingFiles;
 
@@ -11,7 +12,7 @@ public class GetMissingFilesHandler(IMediaFileRepository mediaRepo, ILibraryRoot
         var all = await mediaRepo.GetAllAsync();
         // Files of an unreachable folder (unplugged drive, offline share) are not missing. Check each folder once.
         var unreachable = (await rootRepo.GetAllAsync())
-            .Where(r => !HasFiles(r.Path))
+            .Where(r => !LibraryIndexer.HoldsFiles(r.Path))
             .Select(r => r.Id)
             .ToHashSet();
 
@@ -23,12 +24,5 @@ public class GetMissingFilesHandler(IMediaFileRepository mediaRepo, ILibraryRoot
                 missing.Add(file);
         }
         return missing;
-    }
-
-    /// <summary>The folder where a drive was mounted stays behind, empty.</summary>
-    private static bool HasFiles(string folder)
-    {
-        try { return Directory.EnumerateFileSystemEntries(folder).Any(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 }

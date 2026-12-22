@@ -162,7 +162,10 @@ public partial class App : Application
         AppShutdown.Run(coordinator,
             () =>
             {
-                provider.GetRequiredService<MainViewModel>().CancelStartupScan(); // it can hold the database while the saves wait
+                // A scan can hold the database while the saves wait.
+                provider.GetRequiredService<MainViewModel>().CancelStartupScan();
+                provider.GetRequiredService<LibraryViewModel>().CancelScan();
+                provider.GetRequiredService<LibraryWatcher>().Dispose();
                 provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false);
             },
             [player.SaveProgressAsync, () => SaveQueueAsync(provider, wasPlaying)],

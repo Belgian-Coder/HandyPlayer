@@ -221,6 +221,7 @@ public class LibraryIndexer(
 
         var foundAnyCase = found.ToLookup(p => p, PathComparer);
         Dictionary<string, int>? ids = null;
+        var folders = new Dictionary<string, bool>(); // a moved folder of thousands of videos is one question to a network share
         foreach (var row in others)
         {
             ct.ThrowIfCancellationRequested(); // every row can be a question to a network share
@@ -238,8 +239,15 @@ public class LibraryIndexer(
                 if (ids.TryGetValue(samePath, out var id)) await mediaRepo.MergeIntoAsync(row.Id, id);
                 else found.Add(row.FullPath); // the file could not be read this time, so this row is all there is
             }
-            else if (fileSystem.File.Exists(row.FullPath))
+            else if (FolderExists(row.FullPath) && fileSystem.File.Exists(row.FullPath))
                 found.Add(row.FullPath); // in another library folder: the scan of that folder takes it over
+        }
+
+        bool FolderExists(string file)
+        {
+            var folder = fileSystem.Path.GetDirectoryName(file) ?? "";
+            if (!folders.TryGetValue(folder, out var exists)) folders[folder] = exists = fileSystem.Directory.Exists(folder);
+            return exists;
         }
     }
 
@@ -248,6 +256,21 @@ public class LibraryIndexer(
 
     public static StringComparer PathComparer =>
         OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+
+    /// <summary>The full path without a separator at the end, except for a whole drive.</summary>
+    public static string FolderPath(string path)
+    {
+        // An export of another system can name a folder that is no full path here: it stays as it is.
+        if (!Path.IsPathFullyQualified(path)) return path;
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    }
+
+    /// <summary>False when it is gone or empty: the folder of a drive that is not mounted can stay behind, empty.</summary>
+    public static bool HoldsFiles(string folder)
+    {
+        try { return Directory.EnumerateFileSystemEntries(folder).Any(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private string FolderKey(string path) => fileSystem.Path.GetFullPath(path)
         .TrimEnd(fileSystem.Path.DirectorySeparatorChar, fileSystem.Path.AltDirectorySeparatorChar);

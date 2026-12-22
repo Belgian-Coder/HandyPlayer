@@ -8,7 +8,11 @@ public class AddLibraryRootHandler(ILibraryRootRepository repo, LibraryWatcher w
 {
     public async Task<int> HandleAsync(AddLibraryRootCommand command, CancellationToken ct = default)
     {
-        var id = await repo.AddAsync(command.Path);
+        var path = LibraryIndexer.FolderPath(command.Path);
+        // The same folder in another spelling would give every video twice.
+        if ((await repo.GetAllAsync()).Find(r => LibraryIndexer.PathComparer.Equals(LibraryIndexer.FolderPath(r.Path), path)) is { } same)
+            return same.Id;
+        var id = await repo.AddAsync(path);
         await Task.Run(watcher.StartAsync, CancellationToken.None);
         return id;
     }
