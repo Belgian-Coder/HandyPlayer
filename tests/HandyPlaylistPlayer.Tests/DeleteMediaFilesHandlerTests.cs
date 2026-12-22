@@ -272,4 +272,20 @@ public class DeleteMediaFilesHandlerTests
         await _mediaRepo.DidNotReceiveWithAnyArgs().DeleteByIdAsync(default);
         await _pairingRepo.DidNotReceiveWithAnyArgs().DeleteForVideoAsync(default);
     }
+
+    /// <summary>"Open Video" gives no ids, so the script seemed to belong to nothing else and was deleted.</summary>
+    [Fact]
+    public async Task AVideoThatWasOpenedDirectly_KeepsAScriptThatAnotherVideoUses()
+    {
+        var video = new MediaItem { FullPath = "/nonexistent/video.mp4" };
+        var script = new MediaItem { FullPath = "/nonexistent/both.funscript", IsScript = true };
+        _mediaRepo.GetByPathAsync(video.FullPath).Returns(new MediaItem { Id = 1, FullPath = video.FullPath });
+        _mediaRepo.GetByPathAsync(script.FullPath).Returns(new MediaItem { Id = 2, FullPath = script.FullPath, IsScript = true });
+        _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([1, 9]);
+
+        await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
+
+        await _mediaRepo.Received(1).DeleteByIdAsync(1);
+        await _mediaRepo.DidNotReceive().DeleteByIdAsync(2);
+    }
 }

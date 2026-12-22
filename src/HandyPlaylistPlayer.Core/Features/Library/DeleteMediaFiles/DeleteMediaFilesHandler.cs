@@ -13,8 +13,12 @@ public class DeleteMediaFilesHandler(
 {
     public async Task<IReadOnlySet<int>> HandleAsync(DeleteMediaFilesCommand command, CancellationToken ct = default)
     {
-        var videos = command.Items.Where(i => !i.IsScript).DistinctBy(i => i.Id).ToList();
-        var scripts = command.Items.Where(i => i.IsScript).DistinctBy(i => i.Id).ToList();
+        // A video opened with "Open Video" has no id, but it and its script can be in the library, with other pairs.
+        var items = new List<Models.MediaItem>();
+        foreach (var item in command.Items)
+            items.Add(item.Id > 0 ? item : await mediaRepo.GetByPathAsync(item.FullPath) ?? item);
+        var videos = items.Where(i => !i.IsScript).DistinctBy(i => i.Id).ToList();
+        var scripts = items.Where(i => i.IsScript).DistinctBy(i => i.Id).ToList();
 
         // On a drive that is not connected a file only seems to be gone: it and its data stay.
         var offline = await Task.Run(async () => (await rootRepo.GetAllAsync() ?? [])
