@@ -169,7 +169,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
         finally { window.SetFullscreen(d.Main, false); }
         UiDriver.Pump();
-        Assert.False(d.Find("Fullscreen.EmergencyStop").IsEffectivelyVisible);
+        Assert.Throws<InvalidOperationException>(() => d.Find("Fullscreen.EmergencyStop")); // it is hidden again
     });
 
     /// <summary>With nothing moving, Escape in the search box closed the paused video.</summary>

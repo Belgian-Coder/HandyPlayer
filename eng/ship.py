@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "Belgian-Coder/HandyPlayer"
 START = time.monotonic()
+SCRIPT_TESTS = ("Harness", "Pipe", "Native", "Publish", "Release", "ReleaseEnvironment", "Draft", "Tools", "PackageVerification")
 
 
 def run(*argv, cwd=ROOT, timeout=7500):
@@ -62,6 +63,8 @@ def main():
     if not tagged or not is_in(commit, "origin/main"):
         if not is_in("origin/main", commit) and not is_in(commit, "origin/main"):
             sys.exit("FAILED: origin/main has commits that are not in this checkout; rebase first")
+        for name in SCRIPT_TESTS:  # about two minutes; the validation does not run them
+            run("pwsh", "-NoProfile", "-File", f"tests/{name}.Tests.ps1")
         run(sys.executable, "-B", "eng/build.py", "validate", timeout=4 * 3600)  # it can wait two hours for a machine
         if ask("git", "rev-parse", "HEAD") != commit:
             sys.exit("FAILED: this checkout has another commit now than the one that was validated")
