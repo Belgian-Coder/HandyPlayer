@@ -104,7 +104,6 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await device.Received(1).SendPositionAsync(0, 2000, Arg.Any<CancellationToken>());
     }
 
-<<<<<<< HEAD
     [Fact]
     public async Task APattern_RunsAtItsOwnSpeed_AndTheVideoAtItsOwnAgain()
     {
@@ -168,7 +167,7 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
 
         await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
     }
-=======
+
     [Theory]
     [InlineData(null, 500)]
     [InlineData(400.0, 500)]
@@ -176,5 +175,4 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
     [InlineData(1.0, 10_000)]
     public void MoveToTheBottom_KeepsTheSpeedLimit(double? limit, int expected) =>
         Assert.Equal(expected, new TransformSettings { SpeedLimit = limit }.MoveToBottomMs);
->>>>>>> feature/r8
 }
