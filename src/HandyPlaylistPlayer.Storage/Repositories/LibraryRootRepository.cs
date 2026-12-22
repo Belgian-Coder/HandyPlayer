@@ -16,6 +16,8 @@ public class LibraryRootRepository(DatabaseConfig config) : HandyPlaylistPlayer.
         var roots = new List<LibraryRoot>();
         while (await reader.ReadAsync())
         {
+            var status = reader.GetString(5);
+            var isUnfinished = status.StartsWith(LibraryRoot.Unfinished, StringComparison.Ordinal);
             roots.Add(new LibraryRoot
             {
                 Id = reader.GetInt32(0),
@@ -23,7 +25,8 @@ public class LibraryRootRepository(DatabaseConfig config) : HandyPlaylistPlayer.
                 Label = reader.IsDBNull(2) ? null : reader.GetString(2),
                 IsEnabled = reader.GetInt32(3) != 0,
                 LastScan = reader.IsDBNull(4) ? null : DateTime.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
-                Status = reader.GetString(5)
+                Status = isUnfinished ? status[LibraryRoot.Unfinished.Length..] : status,
+                IsUnfinished = isUnfinished
             });
         }
         return roots;

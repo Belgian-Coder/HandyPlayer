@@ -11,7 +11,6 @@ public static class FolderStatusConverter
         "unknown" => "not scanned yet",
         "offline" => "not connected",
         "empty" => "empty, its videos stay in the library",
-        "scanning" => "not completely scanned yet",
         "partial" => "a part could not be read",
         "error" => "could not be read",
         _ => status ?? "",

@@ -96,6 +96,7 @@ public sealed class LibraryMovesTests : IAsyncLifetime
     [InlineData("one/a.mp4", "two/a.mp4", "one folder")]   // the user scans only the old folder
     [InlineData("one/a.mp4", "two/a.mp4", "slow")]         // to another drive: for a while the file is in both places
     [InlineData("one/a.mp4", "one/b.mp4", "broken off")]   // the app closed during the scan that saw the new name
+    [InlineData("one/a.mp4", "one/b.mp4", "broken off, away")] // and then the drive was not connected for a while
     [InlineData("one/a.mp4", "one/sub/a.mp4", "time")]     // by a program that gives it a new time
     public async Task AMovedVideo_KeepsItsData(string from, string to, string how = "")
     {
@@ -117,18 +118,26 @@ public sealed class LibraryMovesTests : IAsyncLifetime
             File.Delete(At(from));
         }
         else File.Move(At(from), At(to));
-        if (how == "broken off")
+        if (how.StartsWith("broken off", StringComparison.Ordinal))
         {
             using var closing = new CancellationTokenSource();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Indexer.ScanAllAsync(new AtOnce(closing.Cancel), closing.Token));
             Assert.NotNull(await Row(to)); // its new name is in the library already
             Assert.NotNull(await Row(from));
         }
+        if (how.EndsWith("away", StringComparison.Ordinal))
+        {
+            Directory.Move(At("one"), At("away"));
+            await Indexer.ScanAllAsync();
+            Assert.Equal("offline", (await _roots.GetAllAsync()).Single(r => r.Id == rootId).Status);
+            Directory.Move(At("away"), At("one"));
+        }
         if (how == "time") File.SetLastWriteTimeUtc(At(to), _made.AddDays(3));
         await (how == "one folder" ? Indexer.ScanRootAsync(rootId) : Indexer.ScanAllAsync());
         await Pair();
 
         await AssertData(to, "one/chosen.funscript");
+        if (how != "one folder") Assert.All(await _roots.GetAllAsync(), r => Assert.Equal(("online", false), (r.Status, r.IsUnfinished)));
         Assert.Null(await Row(from));
         Assert.Null((await Row("one/other.mp4"))!.LastPositionMs);
     }

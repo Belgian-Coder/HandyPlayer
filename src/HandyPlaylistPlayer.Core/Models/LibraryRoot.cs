@@ -8,4 +8,9 @@ public class LibraryRoot
     public bool IsEnabled { get; set; } = true;
     public DateTime? LastScan { get; set; }
     public string Status { get; set; } = "unknown";
+    /// <summary>A scan added the new files of this folder, but did not end: the rows of the files that are gone are still there.</summary>
+    public bool IsUnfinished { get; set; }
+
+    /// <summary>Stands before the status in the database, and stays there until a scan ends.</summary>
+    public const string Unfinished = "unfinished ";
 }

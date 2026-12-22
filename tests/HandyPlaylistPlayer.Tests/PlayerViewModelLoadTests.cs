@@ -162,6 +162,25 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             && c.ScriptPath == (isInLibrary ? "/s/chosen.funscript" : null)), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A drive that wakes up takes seconds: the video played, and the device moved, after the stop.</summary>
+    [Fact]
+    public async Task OpenVideo_StoppedWhileItLooksForTheFile_DoesNotPlay()
+    {
+        var path = Path.GetFullPath("x/1.mp4");
+        var slow = new TaskCompletionSource<MediaItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _media.GetByPathAsync(path).Returns(slow.Task);
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        var open = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => open = _player.OpenVideoFileAsync(path));
+        await Pump();
+        _coordinator.StopCount.Returns(1);
+        slow.SetResult(null);
+        for (var i = 0; i < 100 && !open.IsCompleted; i++) await Pump();
+        Assert.True(open.IsCompletedSuccessfully);
+        Assert.Null(queue.CurrentItem);
+    }
+
     /// <summary>After an emergency stop the length is unknown: a step forward made the place 0, and Play began again.</summary>
     [Fact]
     public async Task SeekForward_AfterAnEmergencyStop_KeepsThePlace()

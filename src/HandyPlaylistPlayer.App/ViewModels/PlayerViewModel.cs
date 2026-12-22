@@ -935,6 +935,7 @@ public partial class PlayerViewModel : ObservableObject
 
     internal async Task OpenVideoFileAsync(string videoPath)
     {
+        var stops = _coordinator.StopCount;
         // Try to auto-find a paired .funscript
         var baseName = Path.Combine(Path.GetDirectoryName(videoPath) ?? "", Path.GetFileNameWithoutExtension(videoPath));
         var scriptPath = await Task.Run(() => new[] { baseName + ".funscript", videoPath + ".funscript" }.FirstOrDefault(File.Exists));
@@ -956,6 +957,7 @@ public partial class PlayerViewModel : ObservableObject
                 IsScript  = true,
             },
         };
+        if (_coordinator.StopCount != stops) return; // stopped while a slow drive looked for the file
         OverrideControls.ApplyPlaylistPreset(null);
         _queue.Clear();
         _queue.Enqueue([item]);
