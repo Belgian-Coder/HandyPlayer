@@ -71,14 +71,14 @@ public class LibraryIndexer(
 
             List<(string Path, string Extension)> mediaFiles;
             List<string> unreadableDirs;
-            List<string> nestedRootDirs;
+            List<(string Dir, string ReadAs)> repeatedDirs;
             // Subfolders that are library folders of their own are left to their own scan.
             var otherRoots = roots.Where(r => r.IsEnabled && r.Id != root.Id)
                 .Select(r => FolderKey(r.Path))
                 .ToHashSet(PathComparer);
             try
             {
-                (mediaFiles, unreadableDirs, nestedRootDirs) = EnumerateMediaFiles(root.Path, otherRoots, ct);
+                (mediaFiles, unreadableDirs, repeatedDirs) = EnumerateMediaFiles(root.Path, otherRoots, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) // a newer scan took over
             {
@@ -152,15 +152,7 @@ public class LibraryIndexer(
                 }
             }
 
-            // Files this folder still owns inside another library folder stay until that folder's scan takes them over.
-            if (nestedRootDirs.Count > 0)
-            {
-                foreach (var existing in await mediaRepo.GetByLibraryRootAsync(root.Id))
-                {
-                    if (IsUnderAnyDirectory(existing.FullPath, nestedRootDirs) && fileSystem.File.Exists(existing.FullPath))
-                        discoveredPaths.Add(existing.FullPath);
-                }
-            }
+            await KeepDataOfOtherRowsAsync(root.Id, discoveredPaths, repeatedDirs);
 
             await mediaRepo.DeleteByRootAsync(root.Id, discoveredPaths);
 
@@ -204,13 +196,44 @@ public class LibraryIndexer(
         }
     }
 
+    /// <summary>
+    /// Rows of files that this scan did not find under their path, but that are still there: the same file with other
+    /// capitals or through a link. Their data goes to the row of the file; without such a row they stay.
+    /// </summary>
+    private async Task KeepDataOfOtherRowsAsync(int rootId, HashSet<string> found, List<(string Dir, string ReadAs)> repeatedDirs)
+    {
+        var others = (await mediaRepo.GetByLibraryRootAsync(rootId)).Where(r => !found.Contains(r.FullPath)).ToList();
+        if (others.Count == 0) return;
+
+        var foundAnyCase = found.ToLookup(p => p, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int>? ids = null;
+        foreach (var row in others)
+        {
+            var path = row.FullPath;
+            for (var i = 0; i < 20 && !foundAnyCase.Contains(path); i++) // a link can lie below another one
+            {
+                var link = repeatedDirs.FirstOrDefault(d => IsUnderAnyDirectory(path, [d.Dir]));
+                if (link.Dir == null) break;
+                path = link.ReadAs + path[link.Dir.Length..];
+            }
+
+            if (foundAnyCase[path].FirstOrDefault() is { } samePath)
+            {
+                ids ??= (await mediaRepo.GetAllAsync()).ToDictionary(m => m.FullPath, m => m.Id);
+                if (ids.TryGetValue(samePath, out var id)) await mediaRepo.MergeIntoAsync(row.Id, id);
+            }
+            else if (fileSystem.File.Exists(row.FullPath))
+                found.Add(row.FullPath); // in another library folder: the scan of that folder takes it over
+        }
+    }
+
     private static StringComparer PathComparer =>
         OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
     private string FolderKey(string path) => fileSystem.Path.GetFullPath(path)
         .TrimEnd(fileSystem.Path.DirectorySeparatorChar, fileSystem.Path.AltDirectorySeparatorChar);
 
-    private (List<(string Path, string Extension)> Files, List<string> UnreadableDirs, List<string> NestedRootDirs)
+    private (List<(string Path, string Extension)> Files, List<string> UnreadableDirs, List<(string Dir, string ReadAs)> RepeatedDirs)
         EnumerateMediaFiles(string rootPath, HashSet<string> otherRoots, CancellationToken ct)
     {
         var options = new EnumerationOptions
@@ -221,9 +244,9 @@ public class LibraryIndexer(
         };
         var files = new List<(string Path, string Extension)>();
         var unreadableDirs = new List<string>();
-        var nestedRootDirs = new List<string>();
+        var repeatedDirs = new List<(string Dir, string ReadAs)>();
         // Real = where the folder is once links are followed. Each real folder is read once, so link cycles end.
-        var visited = new HashSet<string>(PathComparer);
+        var visited = new Dictionary<string, string>(PathComparer);
         var folders = new Stack<(string Dir, string Real)>();
         var links = new Queue<(string Dir, string Real)>(); // read last, so files keep their real path
         folders.Push((rootPath, fileSystem.Directory.ResolveLinkTarget(rootPath, true)?.FullName ?? rootPath));
@@ -232,7 +255,11 @@ public class LibraryIndexer(
         {
             ct.ThrowIfCancellationRequested();
             var (dir, real) = folders.Count > 0 ? folders.Pop() : links.Dequeue();
-            if (!visited.Add(FolderKey(real))) continue;
+            if (!visited.TryAdd(FolderKey(real), dir))
+            {
+                repeatedDirs.Add((dir, visited[FolderKey(real)]));
+                continue;
+            }
             try
             {
                 foreach (var f in fileSystem.Directory.EnumerateFiles(dir, "*", options))
@@ -249,10 +276,7 @@ public class LibraryIndexer(
                     var target = fileSystem.Directory.ResolveLinkTarget(subReal, true)?.FullName;
 
                     if (otherRoots.Contains(FolderKey(sub)))
-                    {
-                        nestedRootDirs.Add(sub);
-                        visited.Add(FolderKey(target ?? subReal));
-                    }
+                        visited.TryAdd(FolderKey(target ?? subReal), sub);
                     else if (target == null)
                         folders.Push((sub, subReal));
                     else
@@ -268,7 +292,7 @@ public class LibraryIndexer(
             }
         }
 
-        return (files, unreadableDirs, nestedRootDirs);
+        return (files, unreadableDirs, repeatedDirs);
     }
 
     private bool IsUnderAnyDirectory(string filePath, List<string> dirs)

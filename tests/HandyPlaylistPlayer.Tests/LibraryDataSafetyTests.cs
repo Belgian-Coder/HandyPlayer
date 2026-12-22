@@ -117,6 +117,32 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
             (await _media.GetAllAsync()).Select(f => f.FullPath).Order());
     }
 
+    /// <summary>Earlier versions stored a file once for every link to it. The scan keeps one row, with all data.</summary>
+    [Fact]
+    public async Task Scan_MovesTheDataOfASecondRow_ToTheRowOfTheFile()
+    {
+        var file = FilePath("lib", "a", "one.mp4");
+        var script = FilePath("lib", "a", "other.funscript");
+        var lib = Path.Combine(_dir, "lib");
+        Link(Path.Combine(lib, "again"), Path.Combine(lib, "a"));
+        var rootId = await _roots.AddAsync(lib);
+        var scriptId = await Add(rootId, script);
+        var second = await Add(rootId, Path.Combine(lib, "again", "one.mp4"));
+        await _media.MarkWatchedAsync(second, DateTime.UtcNow);
+        await _media.SaveLastPositionAsync(second, 90_000);
+        await _pairings.UpsertAsync(second, scriptId, isManual: true);
+        await _pairings.UpdateOffsetAsync(second, scriptId, 40);
+
+        await Scan(rootId);
+
+        var row = Assert.Single(await _media.GetAllAsync(), f => !f.IsScript);
+        Assert.Equal(file, row.FullPath);
+        Assert.NotNull(row.WatchedAt);
+        Assert.Equal(90_000, row.LastPositionMs);
+        var pairing = await _pairings.GetForVideoAsync(row.Id);
+        Assert.Equal((scriptId, 40), (pairing!.ScriptFileId, pairing.OffsetMs));
+    }
+
     private void Link(string link, string target)
     {
         if (OperatingSystem.IsWindows())

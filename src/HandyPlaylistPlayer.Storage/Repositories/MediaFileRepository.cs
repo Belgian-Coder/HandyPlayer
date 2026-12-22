@@ -343,6 +343,35 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await cmd.ExecuteNonQueryAsync();
     }
 
+    public async Task MergeIntoAsync(int id, int targetId)
+    {
+        if (id == targetId) return;
+        await using var conn = new SqliteConnection(config.ConnectionString);
+        await conn.OpenAsync();
+        await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = """
+            UPDATE media_files SET
+                watched_at = COALESCE(watched_at, (SELECT watched_at FROM media_files WHERE id = @id)),
+                last_position_ms = COALESCE(last_position_ms, (SELECT last_position_ms FROM media_files WHERE id = @id))
+            WHERE id = @target;
+            UPDATE OR IGNORE playlist_items SET media_file_id = @target WHERE media_file_id = @id;
+            UPDATE playback_history SET media_file_id = @target WHERE media_file_id = @id;
+            UPDATE pairings SET offset_ms = (SELECT p.offset_ms FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id)
+            WHERE video_file_id = @target AND offset_ms = 0
+              AND EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id);
+            UPDATE OR IGNORE pairings SET video_file_id = @target
+            WHERE video_file_id = @id AND NOT EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @target AND p.is_manual = 1);
+            UPDATE OR IGNORE pairings SET script_file_id = @target WHERE script_file_id = @id;
+            DELETE FROM media_files WHERE id = @id;
+            """;
+        cmd.Parameters.AddWithValue("@id", id);
+        cmd.Parameters.AddWithValue("@target", targetId);
+        await cmd.ExecuteNonQueryAsync();
+        await transaction.CommitAsync();
+    }
+
     private async Task<List<MediaItem>> QueryAsync(string sql, params (string Name, object Value)[] parameters)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
