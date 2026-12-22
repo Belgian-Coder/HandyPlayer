@@ -1203,14 +1203,17 @@ public partial class LibraryItemViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PairingStatus))]
+    [NotifyPropertyChangedFor(nameof(PairingHint))]
     private bool _isPaired;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PairingStatus))]
+    [NotifyPropertyChangedFor(nameof(PairingHint))]
     private double _pairingConfidence;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PairingStatus))]
+    [NotifyPropertyChangedFor(nameof(PairingHint))]
     private bool _isManualPairing;
 
     [ObservableProperty]
@@ -1225,19 +1228,18 @@ public partial class LibraryItemViewModel : ObservableObject
     public string Extension => MediaItem.Extension;
     public string DateAddedDisplay => MediaItem.CreatedAt.ToString("yyyy-MM-dd");
 
+    /// <summary>What <see cref="PairingStatus"/> means, for a tooltip.</summary>
+    public string PairingHint => !IsPaired ? "No script found for this video. To choose one: right-click, Pair with Script."
+        : IsManualPairing ? "You chose this script yourself"
+        : PairingConfidence >= 1 ? "The script has the same name as the video"
+        : $"The names of the script and the video match for {PairingConfidence * 100:F0}%. To choose another: right-click, Pair with Script.";
+
     public string PairingStatus
     {
         get
         {
             if (!IsPaired) return "No script";
-            if (IsManualPairing) return "Manual";
-            return PairingConfidence switch
-            {
-                >= 1.0 => "100%",
-                >= 0.9 => "90%",
-                >= 0.7 => "70%",
-                _ => $"{PairingConfidence:P0}"
-            };
+            return IsManualPairing || PairingConfidence >= 0.9 ? "Script" : "Script?"; // the names only look like each other
         }
     }
 

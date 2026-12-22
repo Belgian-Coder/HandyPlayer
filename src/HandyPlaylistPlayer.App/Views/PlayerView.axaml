@@ -50,7 +50,7 @@
                         <ProgressBar Width="60" Height="4"
                                      IsIndeterminate="True" VerticalAlignment="Center" />
                     </Border>
-                    <TextBlock Text="{Binding DeviceStatus}" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}" />
+                    <TextBlock Text="{Binding DeviceStatus}" VerticalAlignment="Center" />
                     <Ellipse Width="8" Height="8" Margin="4,0"
                              Fill="{Binding ConnectionQualityColor, Converter={x:Static converters:ColorToBrushConverter.Instance}}"
                              IsVisible="{Binding IsDeviceConnected}"

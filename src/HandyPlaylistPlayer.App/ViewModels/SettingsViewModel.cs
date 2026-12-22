@@ -72,7 +72,7 @@ public partial class SettingsViewModel : ObservableObject
     // Sync calibration
     [ObservableProperty] private bool _isCalibrationRunning;
     [ObservableProperty] private double _calibrationIndicatorTop = 90; // 0=top, 180=bottom
-    [ObservableProperty] private string _calibrationStatusText = "Connect device, then click Start Calibration.";
+    [ObservableProperty] private string _calibrationStatusText = "Connect the device first. Then: device late? Click +. Device early? Click -.";
     private DispatcherTimer? _calibrationTimer;
     private Stopwatch? _calibrationStopwatch;
     private bool _calibrationGoingUp;

@@ -268,14 +268,14 @@
             <TabItem Header="Calibration" IsVisible="{Binding IsHandyBackend}">
                 <ScrollViewer>
                     <StackPanel Spacing="16" MaxWidth="600" Margin="0,12,0,0">
-                        <TextBlock Text="Adjust offset until the visual indicator matches the device movement."
-                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                        <TextBlock Text="The bar and the device should go up and down at the same moment. Start, look at both, and change the offset until they do."
+                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.8" TextWrapping="Wrap" />
 
                         <Grid ColumnDefinitions="60,*" Height="200">
                             <Border Grid.Column="0" Background="{DynamicResource CalibrationBgBrush}" CornerRadius="{StaticResource RadiusMd}" ClipToBounds="True">
                                 <Canvas>
                                     <Border Width="40" Height="20" CornerRadius="{StaticResource RadiusMd}"
-                                            Background="DodgerBlue" Canvas.Left="10">
+                                            Background="{DynamicResource AccentBrush}" Canvas.Left="10">
                                         <Canvas.Top>
                                             <Binding Path="CalibrationIndicatorTop" />
                                         </Canvas.Top>
@@ -294,13 +294,13 @@
                                 </StackPanel>
 
                                 <StackPanel Orientation="Horizontal" Spacing="4">
-                                    <Button Content="-50" FontSize="{StaticResource FontSizeCaption}" Padding="6,2"
+                                    <Button Content="-50 ms" FontSize="{StaticResource FontSizeBody}" Padding="8,4"
                                             Command="{Binding NudgeCalibrationOffsetCommand}" CommandParameter="-50" />
-                                    <Button Content="-10" FontSize="{StaticResource FontSizeCaption}" Padding="6,2"
+                                    <Button Content="-10 ms" FontSize="{StaticResource FontSizeBody}" Padding="8,4"
                                             Command="{Binding NudgeCalibrationOffsetCommand}" CommandParameter="-10" />
-                                    <Button Content="+10" FontSize="{StaticResource FontSizeCaption}" Padding="6,2"
+                                    <Button Content="+10 ms" FontSize="{StaticResource FontSizeBody}" Padding="8,4"
                                             Command="{Binding NudgeCalibrationOffsetCommand}" CommandParameter="10" />
-                                    <Button Content="+50" FontSize="{StaticResource FontSizeCaption}" Padding="6,2"
+                                    <Button Content="+50 ms" FontSize="{StaticResource FontSizeBody}" Padding="8,4"
                                             Command="{Binding NudgeCalibrationOffsetCommand}" CommandParameter="50" />
                                     <TextBlock VerticalAlignment="Center" Margin="4,0,4,0" Text="{Binding CalibrationOffsetText}" />
                                     <Button Content="Automatic" FontSize="{StaticResource FontSizeCaption}" Padding="6,2"
@@ -308,8 +308,8 @@
                                             ToolTip.Tip="Let the app choose the offset from the network delay" />
                                 </StackPanel>
 
-                                <TextBlock Text="{Binding CalibrationStatusText}"
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.6" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding CalibrationStatusText}" AutomationProperties.LiveSetting="Polite"
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.8" TextWrapping="Wrap" />
                             </StackPanel>
                         </Grid>
                     </StackPanel>
