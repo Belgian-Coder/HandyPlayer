@@ -32,7 +32,7 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="m:Playlist">
                         <Grid ColumnDefinitions="*,Auto,Auto">
-                            <TextBlock Grid.Column="0" Text="{Binding Name}"
+                            <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"
                                        VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1" Text="{Binding ItemCount, StringFormat='({0})'}"
                                        FontSize="10" Opacity="0.6"
@@ -50,11 +50,11 @@
         <DockPanel Grid.Column="1">
             <!-- Playlist name + rename -->
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
-                <TextBlock Text="{Binding SelectedPlaylist.Name}" FontSize="{StaticResource FontSizeTitle}" FontWeight="SemiBold"
+                <TextBlock Text="{Binding SelectedPlaylist.Name}" MaxWidth="300" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedPlaylist.Name}" FontSize="{StaticResource FontSizeTitle}" FontWeight="SemiBold"
                            VerticalAlignment="Center"
                            IsVisible="{Binding !IsRenaming}" />
                 <Button Content="Rename" FontSize="{StaticResource FontSizeSmall}" Padding="6,2" MinWidth="0" MinHeight="0"
-                        Command="{Binding StartRenameCommand}"
+                        Command="{Binding StartRenameCommand}" IsEnabled="{Binding SelectedPlaylist, Converter={x:Static ObjectConverters.IsNotNull}}"
                         IsVisible="{Binding !IsRenaming}" />
                 <TextBox Text="{Binding RenameText}" Width="200"
                          IsVisible="{Binding IsRenaming}" />
@@ -68,8 +68,8 @@
 
             <!-- Action buttons -->
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
-                <Button Content="Play All" Command="{Binding PlayAllCommand}" />
-                <Button Content="Shuffle Play" Command="{Binding ShufflePlayCommand}" />
+                <Button Content="Play All" Command="{Binding PlayAllCommand}" IsEnabled="{Binding SelectedPlaylistItems.Count}" />
+                <Button Content="Shuffle Play" Command="{Binding ShufflePlayCommand}" IsEnabled="{Binding SelectedPlaylistItems.Count}" />
                 <Button Content="Export M3U" Command="{Binding ExportM3UCommand}"
                         FontSize="{StaticResource FontSizeSmall}" Padding="8,4"
                         ToolTip.Tip="Export playlist as .m3u file"
@@ -79,6 +79,7 @@
                         ToolTip.Tip="Import an .m3u file as a new playlist" />
                 <Button Content="Delete Playlist"
                         Command="{Binding DeletePlaylistCommand}"
+                        IsEnabled="{Binding SelectedPlaylist, Converter={x:Static ObjectConverters.IsNotNull}}"
                         CommandParameter="{Binding SelectedPlaylist}" />
             </StackPanel>
 

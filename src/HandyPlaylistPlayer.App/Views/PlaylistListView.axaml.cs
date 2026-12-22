@@ -70,6 +70,9 @@ public partial class PlaylistListView : UserControl
             return files.Count > 0 ? files[0].Path.LocalPath : null;
         };
 
+        vm.ConfirmAction ??= async message =>
+            this.FindAncestorOfType<Window>() is { } window && await new ConfirmDialog(message).ShowDialog<bool?>(window) == true;
+
         vm.PromptAction ??= async (prompt, defaultValue) =>
         {
             var window = this.FindAncestorOfType<Window>();

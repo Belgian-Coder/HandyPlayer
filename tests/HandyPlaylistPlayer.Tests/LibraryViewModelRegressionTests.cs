@@ -105,6 +105,54 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     [Fact]
+    public void DeletePlaylist_AsksFirst()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var playlist = new Playlist { Id = 1, Name = "A" };
+            var (vm, dispatcher, _) = CreatePlaylistVm([playlist]);
+            var answer = false;
+            string? question = null;
+            vm.ConfirmAction = text => { question = text; return Task.FromResult(answer); };
+
+            WaitFor(vm.DeletePlaylistCommand.ExecuteAsync(playlist));
+            Assert.Contains("'A'", question, StringComparison.Ordinal);
+            Assert.DoesNotContain(dispatcher.ReceivedCalls(), c => c.GetArguments().Any(a => a is DeletePlaylistCommand));
+
+            answer = true;
+            WaitFor(vm.DeletePlaylistCommand.ExecuteAsync(playlist));
+            Assert.Contains(dispatcher.ReceivedCalls(), c => c.GetArguments().Any(a => a is DeletePlaylistCommand));
+        });
+    }
+
+    [Fact]
+    public void ScanResult_NamesTheFoldersThatWereNotRead()
+    {
+        LibraryRoot Root(string path, string status) => new() { Path = path, Status = status };
+        Assert.Equal("Scan complete", LibraryViewModel.ScanResult([Root("X:/a", "online")]));
+        var text = LibraryViewModel.ScanResult([Root("X:/a", "online"), Root("X:/b", "offline"), Root("X:/c", "error")]);
+        Assert.Contains("X:/b, X:/c", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("X:/a", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NextUnwatched_IsOff_WhenOnlyTheCurrentVideoIsUnwatched()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            queue.Enqueue([Queued(1), Queued(2)]);
+            queue.JumpTo(0);
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(panel.JumpToNextUnwatchedCommand.CanExecute(null));
+
+            panel.MarkWatched(2);
+            Assert.False(panel.JumpToNextUnwatchedCommand.CanExecute(null));
+        });
+    }
+
+    [Fact]
     public void Queue_ReplacedByALargeList_IsRebuiltOnce()
     {
         _avalonia.RunOnUiThread(() =>

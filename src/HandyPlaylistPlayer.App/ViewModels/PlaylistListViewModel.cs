@@ -48,6 +48,7 @@ public partial class PlaylistListViewModel : ObservableObject
     public Func<string, Task<string?>>? SaveFileAction { get; set; }
     public Func<Task<string?>>? OpenFileAction { get; set; }
     public Func<string, string, Task<string?>>? PromptAction { get; set; }
+    public Func<string, Task<bool>>? ConfirmAction { get; set; }
 
     /// <summary>Folder and smart playlists make their list themselves, so it cannot be edited.</summary>
     public bool IsStaticPlaylist => SelectedPlaylist?.Type == PlaylistTypes.Static;
@@ -127,6 +128,7 @@ public partial class PlaylistListViewModel : ObservableObject
     private async Task DeletePlaylist(Playlist playlist)
     {
         if (playlist == null) return;
+        if (ConfirmAction != null && !await ConfirmAction($"Delete the playlist '{playlist.Name}'?\n\nThe videos stay in the library and on disk.")) return;
         try
         {
             await _dispatcher.SendAsync(new DeletePlaylistCommand(playlist.Id));
@@ -220,6 +222,7 @@ public partial class PlaylistListViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to rename playlist");
+            StatusText = $"Rename failed: {ex.Message}";
         }
     }
 
@@ -235,6 +238,7 @@ public partial class PlaylistListViewModel : ObservableObject
             await _dispatcher.SendAsync(new RemovePlaylistItemCommand(SelectedPlaylist.Id, item.Id));
             SelectedPlaylistItems.Remove(item);
             ApplyFilter();
+            await LoadAsync(); // the number beside the name
         }
         catch (Exception ex)
         {
@@ -260,6 +264,7 @@ public partial class PlaylistListViewModel : ObservableObject
             }
         }
         ApplyFilter();
+        await LoadAsync();
     }
 
     public async void MoveItem(int oldIndex, int newIndex) => await MoveItemAsync(oldIndex, newIndex);
