@@ -60,25 +60,48 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
         var vm = new LibraryViewModel(
             dispatcher, pairingRepo, playlistRepo, mediaRepo, parser, thumbs, queue, queuePanel,
-            NullLogger<LibraryViewModel>.Instance);
+            Substitute.For<IPlaybackCoordinator>(), NullLogger<LibraryViewModel>.Instance);
         WaitFor(vm.RefreshAsync());
         return (vm, dispatcher, pairingRepo, queue);
     }
 
     private static (PlaylistListViewModel Vm, IDispatcher Dispatcher, IPlaylistRepository PlaylistRepo)
-        CreatePlaylistVm(List<Playlist>? playlists = null)
+        CreatePlaylistVm(List<Playlist>? playlists = null, IPlaybackCoordinator? coordinator = null, QueueService? queue = null)
     {
         var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>());
         dispatcher.QueryAsync(Arg.Any<GetAllPlaylistsQuery>()).Returns(playlists ?? []);
         var playlistRepo = Substitute.For<IPlaylistRepository>();
         playlistRepo.GetItemCountsAsync().Returns(new Dictionary<int, int>());
-        var coordinator = Substitute.For<IPlaybackCoordinator>();
+        coordinator ??= Substitute.For<IPlaybackCoordinator>();
         var overrides = new OverrideControlsViewModel(
             coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance);
         var vm = new PlaylistListViewModel(
-            dispatcher, playlistRepo, new QueueService(), overrides, NullLogger<PlaylistListViewModel>.Instance);
+            dispatcher, playlistRepo, queue ?? new QueueService(), overrides, coordinator, NullLogger<PlaylistListViewModel>.Instance);
         Dispatcher.UIThread.RunJobs();
         return (vm, dispatcher, playlistRepo);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlayAll_IsCancelledByAStopDuringTheScriptLookup(bool stop)
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var coordinator = Substitute.For<IPlaybackCoordinator>();
+            var queue = new QueueService();
+            var (vm, dispatcher, _) = CreatePlaylistVm(null, coordinator, queue);
+            vm.SelectedPlaylistItems.Add(new MediaItem { Id = 1, Filename = "a" });
+            var lookup = new TaskCompletionSource<IReadOnlyDictionary<int, MediaItem>>();
+            dispatcher.QueryAsync(Arg.Any<FindScriptsForVideosQuery>()).Returns(lookup.Task);
+
+            var playing = vm.PlayAllCommand.ExecuteAsync(null);
+            if (stop) coordinator.StopCount.Returns(1);
+            lookup.SetResult(new Dictionary<int, MediaItem>());
+            WaitFor(playing);
+
+            Assert.Equal(stop ? 0 : 1, queue.Items.Count);
+        });
     }
 
     [Fact]
@@ -303,13 +326,17 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     [Fact]
-    public void Queue_WithManyVideosAtOnce_CountsTheTotalOnce_AndLoadsNoPictures()
+    public void Queue_WithManyVideosAtOnce_CountsTheTotalOnce_AndLoadsPicturesOnlyWhenAsked()
     {
+        var pictures = Directory.CreateTempSubdirectory("hp-queue-").FullName;
+        // 1x1 PNG
+        File.WriteAllBytes(Path.Combine(pictures, "1.jpg"), Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
         _avalonia.RunOnUiThread(() =>
         {
             var queue = new QueueService();
             var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
-            panel.SetThumbnailDir(Path.GetTempPath());
+            panel.SetThumbnailDir(pictures);
             var headers = 0;
             panel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(panel.HeaderText)) headers++; };
             Dispatcher.UIThread.RunJobs();
@@ -322,7 +349,12 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.InRange(headers, 1, 2);
             Assert.StartsWith("Queue (2000)", panel.HeaderText);
             Assert.All(panel.Items, i => Assert.Null(i.Thumbnail));
+            panel.ShowPicture(panel.Items[0]);
+            Assert.NotNull(panel.Items[0].Thumbnail);
+            QueuePanelViewModel.HidePicture(panel.Items[0]);
+            Assert.Null(panel.Items[0].Thumbnail);
         });
+        Directory.Delete(pictures, recursive: true);
     }
 
     [Fact]

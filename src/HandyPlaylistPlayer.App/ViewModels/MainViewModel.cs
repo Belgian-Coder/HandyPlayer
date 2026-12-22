@@ -103,7 +103,7 @@ public partial class MainViewModel : ObservableObject
         {
             try
             {
-                await _libraryViewModel.RefreshAsync();
+                await _libraryViewModel.RefreshAsync(checkFiles: true);
                 await _playlistListViewModel.ReloadAsync();
             }
             catch (Exception ex) { _logger.LogDebug(ex, "Library watcher refresh failed"); }
@@ -125,7 +125,7 @@ public partial class MainViewModel : ObservableObject
             _logger.LogInformation("Background library scan completed");
 
             // Refresh library and playlist views with updated data
-            await _libraryViewModel.RefreshAsync();
+            await _libraryViewModel.RefreshAsync(checkFiles: true);
             await _playlistListViewModel.ReloadAsync();
 
             // Start file watchers after initial scan
@@ -160,7 +160,9 @@ public partial class MainViewModel : ObservableObject
             var mediaItems = await Task.Run(() => _mediaFileRepo.GetByIdsAsync(videoIds));
             var mediaMap = mediaItems.ToDictionary(m => m.Id);
 
-            var scripts = await Task.Run(() => _dispatcher.QueryAsync(new FindScriptsForVideosQuery(videoIds)));
+            IReadOnlyDictionary<int, MediaItem> scripts = new Dictionary<int, MediaItem>();
+            try { scripts = await Task.Run(() => _dispatcher.QueryAsync(new FindScriptsForVideosQuery(videoIds))); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Script lookup failed; the queue comes back without scripts"); }
             var queueItems = new List<QueueItem>();
             foreach (var id in videoIds)
             {

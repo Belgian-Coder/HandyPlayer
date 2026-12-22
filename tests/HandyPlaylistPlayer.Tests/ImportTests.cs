@@ -59,6 +59,22 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
     }
 
     [Fact]
+    public async Task SameName_WithOtherContent_IsKept()
+    {
+        var vm = Create();
+
+        await vm.ImportJsonAsync("""
+            {"Version":3,
+             "Playlists":[{"Name":"Clips","Type":"folder","FolderPath":"/a"},{"Name":"Clips","Type":"folder","FolderPath":"/b"}],
+             "Presets":[{"Name":"Soft","RangeMax":50},{"Name":"Soft","RangeMax":60},{"Name":"Soft","RangeMax":60}]}
+            """);
+
+        await _playlists.Received(1).CreateAsync("Clips", "folder", "/a");
+        await _playlists.Received(1).CreateAsync("Clips", "folder", "/b");
+        await _presets.Received(2).CreateAsync(Arg.Any<Preset>());
+    }
+
+    [Fact]
     public async Task GoodFile_AddsOnlyWhatIsNew()
     {
         var vm = Create();

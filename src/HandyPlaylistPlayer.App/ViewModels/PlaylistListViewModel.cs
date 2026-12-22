@@ -27,6 +27,7 @@ public partial class PlaylistListViewModel : ObservableObject
     private readonly IPlaylistRepository _playlistRepo;
     private readonly IQueueService _queue;
     private readonly OverrideControlsViewModel _overrideControls;
+    private readonly IPlaybackCoordinator _coordinator;
     private readonly ILogger<PlaylistListViewModel> _logger;
     private int _loadItemsVersion;
 
@@ -51,12 +52,14 @@ public partial class PlaylistListViewModel : ObservableObject
         IPlaylistRepository playlistRepo,
         IQueueService queue,
         OverrideControlsViewModel overrideControls,
+        IPlaybackCoordinator coordinator,
         ILogger<PlaylistListViewModel> logger)
     {
         _dispatcher = dispatcher;
         _playlistRepo = playlistRepo;
         _queue = queue;
         _overrideControls = overrideControls;
+        _coordinator = coordinator;
         _logger = logger;
         _ = LoadAsync();
     }
@@ -284,23 +287,29 @@ public partial class PlaylistListViewModel : ObservableObject
     [RelayCommand]
     private async Task PlayAll()
     {
-        if (SelectedPlaylistItems.Count == 0) return;
-        ApplyPresetForPlaylist();
-        _queue.Clear();
-        _queue.Enqueue(await BuildQueueItemsAsync(SelectedPlaylistItems));
-        _queue.Next();
-        OnPlaybackStarted?.Invoke();
+        await PlaySelectedPlaylistAsync(shuffle: false);
     }
 
     [RelayCommand]
     private async Task ShufflePlay()
     {
+        await PlaySelectedPlaylistAsync(shuffle: true);
+    }
+
+    private async Task PlaySelectedPlaylistAsync(bool shuffle)
+    {
         if (SelectedPlaylistItems.Count == 0) return;
+        var stops = _coordinator.StopCount;
+        var items = await BuildQueueItemsAsync(SelectedPlaylistItems);
+        if (_coordinator.StopCount != stops) return; // stopped meanwhile
         ApplyPresetForPlaylist();
         _queue.Clear();
-        _queue.Enqueue(await BuildQueueItemsAsync(SelectedPlaylistItems));
-        _queue.ShuffleMode = ShuffleMode.ShuffleOnce;
-        _queue.Shuffle();
+        _queue.Enqueue(items);
+        if (shuffle)
+        {
+            _queue.ShuffleMode = ShuffleMode.ShuffleOnce;
+            _queue.Shuffle();
+        }
         _queue.Next();
         OnPlaybackStarted?.Invoke();
     }

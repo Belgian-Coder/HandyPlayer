@@ -118,7 +118,8 @@ public sealed class CardPanel : VirtualizingPanel
 
     protected override Control? ScrollIntoView(int index)
     {
-        if (index < 0 || index >= Items.Count) return null;
+        // The list view shares the selection: while the grid is hidden nothing would free the cards built here.
+        if (index < 0 || index >= Items.Count || !IsEffectivelyVisible) return null;
         var card = Realize(index);
         card.Measure(new Size(ItemWidth, ItemHeight));
         card.Arrange(CardRect(index));
@@ -155,7 +156,7 @@ public sealed class CardPanel : VirtualizingPanel
             NavigationDirection.PageDown => Math.Min(count - 1, current + page),
             _ => current,
         };
-        if (current < 0) next = 0;
+        if (current < 0 && direction != NavigationDirection.Last) next = 0;
         if (wrap) next = (next % count + count) % count;
         return next >= 0 && next < count ? ScrollIntoView(next) : from;
     }

@@ -38,16 +38,15 @@ public static class M3uReader
             }
             catch (ArgumentException) { /* not a path on this computer */ }
 
-            var parts = Slashes(path).Split('/');
+            IReadOnlyList<string> parts = Slashes(path).Split('/');
             var extension = Path.GetExtension(parts[^1]);
             var sameName = byName[Path.GetFileNameWithoutExtension(parts[^1])]
                 .Where(v => extension.Length == 0
                     || string.Equals(extension.TrimStart('.'), v.Extension.TrimStart('.'), StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            // Several folders can hold the same name: prefer the one in a folder of the same name.
-            return sameName.Find(v => parts.Length > 1 && Slashes(v.FullPath).Split('/') is [.., var parent, _]
-                    && string.Equals(parent, parts[^2], StringComparison.OrdinalIgnoreCase))
-                ?? sameName.FirstOrDefault();
+            // Several folders can hold the same name: take the one with the most folders in common, from the end.
+            return sameName.MaxBy(v => parts.Reverse().Skip(1).Zip(Slashes(v.FullPath).Split('/').Reverse().Skip(1))
+                .TakeWhile(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)).Count());
         }
     }
 

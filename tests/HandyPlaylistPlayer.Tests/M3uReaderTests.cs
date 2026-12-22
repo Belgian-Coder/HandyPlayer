@@ -33,6 +33,13 @@ public class M3uReaderTests
     public void FindsAVideo(string line, int id) => Assert.Equal([id], Ids(line));
 
     [Fact]
+    public void SameFileAndFolderName_UsesTheWholePath()
+    {
+        MediaItem[] library = [Video(1, "/new/Show A/S1/01.mp4"), Video(2, "/new/Show B/S1/01.mp4")];
+        Assert.Equal([2, 1], M3uReader.Match([@"E:\old\Show B\S1\01.mp4", @"E:\old\Show A\S1\01.mp4"], Folder, library).Select(m => m.Id));
+    }
+
+    [Fact]
     public void FindsAFileAddress() => Assert.Equal([6], Ids(new Uri(Library[5].FullPath).AbsoluteUri));
 
     [Theory]

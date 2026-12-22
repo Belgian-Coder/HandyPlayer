@@ -69,6 +69,19 @@ public class FunscriptHeatmap : Control
         AffectsRender<FunscriptHeatmap>(ScriptProperty, PositionProperty, MaximumProperty, LoopStartProperty, LoopEndProperty);
     }
 
+    private void FreeBars()
+    {
+        _cachedBars?.Dispose();
+        _cachedBars = null;
+        _cachedScript = null;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        FreeBars();
+    }
+
     public override void Render(DrawingContext context)
     {
         var bounds = Bounds;
@@ -80,6 +93,7 @@ public class FunscriptHeatmap : Control
         var script = Script;
         if (script == null || script.Actions.Count < 2)
         {
+            FreeBars();
             context.FillRectangle(EmptyBrush, new Rect(bounds.Size));
         }
         else

@@ -908,7 +908,8 @@ public partial class PlayerViewModel : ObservableObject
         if (load != _loadVersion) return;
         CurrentScript = _coordinator.CurrentScript;
         IsScriptUnreadable = CurrentScript == null;
-        if (_coordinator.StopCount != stops) return; // stopped meanwhile: stay at the start
+        // Stopped meanwhile: stay at the start. Paused meanwhile: go back to the place, but do not play.
+        if (_coordinator.StopCount != stops && _coordinator.State != PlaybackState.Paused) return;
         if (positionMs > 0) await _dispatcher.SendAsync(new SeekCommand(positionMs));
         if (!playing || load != _loadVersion || _coordinator.StopCount != stops) return;
         await _dispatcher.SendAsync(new PlayPauseCommand(false));

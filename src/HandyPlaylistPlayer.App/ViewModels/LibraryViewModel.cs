@@ -39,6 +39,7 @@ public partial class LibraryViewModel : ObservableObject
     private readonly IFunscriptParser _scriptParser;
     private readonly IQueueService _queue;
     private readonly QueuePanelViewModel _queuePanel;
+    private readonly IPlaybackCoordinator _coordinator;
     private readonly IThumbnailService _thumbnailService;
     private readonly ILogger<LibraryViewModel> _logger;
     private readonly Dictionary<LibraryItemViewModel, CancellationTokenSource> _cards = []; // cards on screen in the grid
@@ -123,6 +124,7 @@ public partial class LibraryViewModel : ObservableObject
         IThumbnailService thumbnailService,
         IQueueService queue,
         QueuePanelViewModel queuePanel,
+        IPlaybackCoordinator coordinator,
         ILogger<LibraryViewModel> logger)
     {
         _dispatcher = dispatcher;
@@ -133,12 +135,13 @@ public partial class LibraryViewModel : ObservableObject
         _thumbnailService = thumbnailService;
         _queue = queue;
         _queuePanel = queuePanel;
+        _coordinator = coordinator;
         _logger = logger;
 
         _ = LoadAsync();
     }
 
-    public async Task RefreshAsync() => await LoadAsync();
+    public async Task RefreshAsync(bool checkFiles = false) => await LoadAsync(checkFiles);
 
     [RelayCommand]
     private async Task Load() => await LoadAsync();
@@ -381,6 +384,7 @@ public partial class LibraryViewModel : ObservableObject
     [RelayCommand]
     private async Task PlayItem(LibraryItemViewModel item)
     {
+        var stops = _coordinator.StopCount;
         // Look up paired script for this video
         MediaItem? script = null;
         if (item.IsPaired)
@@ -389,6 +393,7 @@ public partial class LibraryViewModel : ObservableObject
             catch (Exception ex) { _logger.LogWarning(ex, "Failed to find script for video"); }
         }
 
+        if (_coordinator.StopCount != stops) return; // stopped meanwhile
         var queueItem = new QueueItem { Video = item.MediaItem, Script = script };
         _queue.Clear();
         _queue.Enqueue([queueItem]);
@@ -431,6 +436,7 @@ public partial class LibraryViewModel : ObservableObject
                 thumb?.Dispose();
                 StatusText = $"Library - {Items.Count} items";
                 UpdateEmpty();
+                UpdateSelectionState();
                 _thumbnailService.DeleteThumbnail(item.MediaItem.Id);
             }
             else
@@ -1271,7 +1277,7 @@ public partial class MissingFileViewModel : ObservableObject
 
         _parent.MissingFiles.Remove(this);
         _parent.MissingCount = _parent.MissingFiles.Count;
-        await _parent.RefreshAsync();
+        await _parent.RefreshAsync(checkFiles: true);
         _parent.StatusText = $"Relocated '{DisplayName}'";
     }
 

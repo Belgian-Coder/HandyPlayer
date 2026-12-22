@@ -1,4 +1,5 @@
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
+using HandyPlaylistPlayer.Core.Features.Playlists.AddPlaylistItems;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Storage;
 using HandyPlaylistPlayer.Storage.Repositories;
@@ -173,6 +174,22 @@ public sealed class StorageTests : IAsyncLifetime
 
         Assert.Equal(0, await ScalarAsync("SELECT COUNT(*) FROM pairings"));
         Assert.Equal(0, await playlists.GetItemCountAsync(playlist));
+    }
+
+    [Fact]
+    public async Task SaveQueueAsPlaylist_SkipsAVideoThatLeftTheLibrary()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var a = await media.UpsertAsync(Video(rootId, "/lib/a.mp4"));
+        var gone = await media.UpsertAsync(Video(rootId, "/lib/gone.mp4"));
+        var b = await media.UpsertAsync(Video(rootId, "/lib/b.mp4"));
+        await media.DeleteByIdAsync(gone);
+        var playlists = new PlaylistRepository(_config);
+        var playlist = await playlists.CreateAsync("p");
+
+        await new AddPlaylistItemsHandler(playlists, media).HandleAsync(new(playlist, [b, gone, a]), TestContext.Current.CancellationToken);
+
+        Assert.Equal([b, a], (await playlists.GetItemsAsync(playlist)).Select(i => i.Id));
     }
 
     [Fact]

@@ -48,16 +48,22 @@ public partial class QueuePanelView : UserControl
         }
     }
 
+    private QueueItemViewModel? _pictureItem;
+
     private void OnPictureOpening(object? sender, CancelRoutedEventArgs e)
     {
         if (DataContext is not QueuePanelViewModel vm || (sender as Control)?.DataContext is not QueueItemViewModel item) return;
+        if (_pictureItem != null) QueuePanelViewModel.HidePicture(_pictureItem);
+        _pictureItem = item;
         vm.ShowPicture(item);
         e.Cancel = item.Thumbnail == null; // no empty box
     }
 
     private void OnPictureClosing(object? sender, RoutedEventArgs e)
     {
-        if ((sender as Control)?.DataContext is QueueItemViewModel item) QueuePanelViewModel.HidePicture(item);
+        // Not the item of the row: scrolling can have given the row to another video.
+        if (_pictureItem != null) QueuePanelViewModel.HidePicture(_pictureItem);
+        _pictureItem = null;
     }
 
     private void OnDoubleTapped(object? sender, TappedEventArgs e)

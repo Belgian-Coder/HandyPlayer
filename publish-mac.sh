@@ -197,7 +197,7 @@ if [ -n "$ICON_PNG" ]; then
     sips -z 512 512   "$ICON_PNG" --out "$ICONSET_DIR/icon_512x512.png"    > /dev/null 2>&1
     sips -z 1024 1024 "$ICON_PNG" --out "$ICONSET_DIR/icon_512x512@2x.png" > /dev/null 2>&1
 
-    iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/app-icon.icns"
+    iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/app-icon.icns" || { echo "ERROR: creating the icon failed"; exit 1; }
     rm -rf "$(dirname "$ICONSET_DIR")"
     echo "  Generated: app-icon.icns"
 else

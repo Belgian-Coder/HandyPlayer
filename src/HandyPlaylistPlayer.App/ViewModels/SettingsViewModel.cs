@@ -1612,14 +1612,14 @@ public partial class SettingsViewModel : ObservableObject
         // ── Playlists ────────────────────────────────────────────────────
         if (root.TryGetProperty("Playlists", out var playlists))
         {
-            var existing = (await _playlistRepo.GetAllAsync()).Select(x => (x.Name, x.Type)).ToHashSet();
+            var existing = (await _playlistRepo.GetAllAsync()).Select(x => (x.Name, x.Type, x.FolderPath, x.FilterJson)).ToHashSet();
             foreach (var p in playlists.EnumerateArray())
             {
                 var name = p.GetProperty("Name").GetString() ?? "Imported";
                 var type = p.TryGetProperty("Type", out var t) ? t.GetString() ?? PlaylistTypes.Static : PlaylistTypes.Static;
                 var folder = p.TryGetProperty("FolderPath", out var f) && f.ValueKind != JsonValueKind.Null ? f.GetString() : null;
                 var filter = p.TryGetProperty("FilterJson", out var fj) && fj.ValueKind != JsonValueKind.Null ? fj.GetString() : null;
-                if (!existing.Add((name, type))) continue; // importing twice must not double the playlists
+                if (!existing.Add((name, type, folder, filter))) continue; // importing twice must not double the playlists
                 steps.Add(async () =>
                 {
                     var createdId = await _playlistRepo.CreateAsync(name, type, folder);
@@ -1631,7 +1631,7 @@ public partial class SettingsViewModel : ObservableObject
         // ── Presets ──────────────────────────────────────────────────────
         if (root.TryGetProperty("Presets", out var presets))
         {
-            var existing = (await _presetRepo.GetAllAsync()).Select(x => x.Name).ToHashSet();
+            var existing = (await _presetRepo.GetAllAsync()).Select(PresetKey).ToHashSet();
             foreach (var p in presets.EnumerateArray())
             {
                 var preset = new Preset
@@ -1648,13 +1648,16 @@ public partial class SettingsViewModel : ObservableObject
                     CurveGamma = p.TryGetProperty("CurveGamma", out var cg) ? cg.GetDouble() : 1.0,
                     TickRateMs = p.TryGetProperty("TickRateMs", out var tr) ? tr.GetInt32() : 50
                 };
-                if (existing.Add(preset.Name)) steps.Add(() => _presetRepo.CreateAsync(preset));
+                if (existing.Add(PresetKey(preset))) steps.Add(() => _presetRepo.CreateAsync(preset));
             }
         }
 
         if (steps.Count == 0 && !root.TryGetProperty("Version", out _)) throw new JsonException("Not an export of HandyPlayer");
         foreach (var step in steps) await step();
     }
+
+    private static object PresetKey(Preset p) => (p.Name, p.RangeMin, p.RangeMax, p.OffsetMs, p.SpeedLimit, p.Intensity,
+        (p.Invert, p.IsExpert, p.SmoothingFactor, p.CurveGamma, p.TickRateMs));
 
     public static string AppVersionText { get; } =
         $"HandyPlayer {typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3)}";

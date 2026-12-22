@@ -67,6 +67,20 @@ public sealed class LargeLibraryTests(UiFixture ui)
             var focused = Assert.IsType<ListBoxItem>(TopLevel.GetTopLevel(grid)!.FocusManager!.GetFocusedElement());
             Assert.Equal(selected, ((LibraryItemViewModel)focused.DataContext!).MediaItem.Id);
 
+            // Browsing the list builds no cards in the hidden grid, and the grid opens at the selected video.
+            library.IsGridView = false;
+            UiDriver.Pump();
+            var hidden = library.ShownCards;
+            for (var i = 0; i < 5; i++)
+            {
+                library.SelectedItem = library.Items[Count - 1 - i * 300];
+                UiDriver.Pump();
+            }
+            Assert.Equal(hidden, library.ShownCards);
+            library.IsGridView = true;
+            UiDriver.Pump();
+            Assert.NotNull(grid.ContainerFromItem(library.SelectedItem!));
+
             // The selection bar only counts videos that are shown.
             library.Items[0].IsSelected = library.Items[1].IsSelected = true;
             library.OnItemSelectionChanged();

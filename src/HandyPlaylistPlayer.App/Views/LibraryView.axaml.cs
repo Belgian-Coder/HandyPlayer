@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
 
@@ -19,6 +20,8 @@ public partial class LibraryView : UserControl
         LibraryList.DoubleTapped += OnListDoubleTapped;
         LibraryGrid.DoubleTapped += OnListDoubleTapped;
         DataContextChanged += OnDataContextChanged;
+        ShowSelectionWhenShown(LibraryList);
+        ShowSelectionWhenShown(LibraryGrid);
 
         // Only the cards on screen keep their picture in memory.
         LibraryGrid.ContainerPrepared += (_, e) =>
@@ -40,6 +43,16 @@ public partial class LibraryView : UserControl
         if (LibraryGrid.ContextMenu is { } gridContextMenu)
             gridContextMenu.Opening += OnGridContextMenuOpening;
     }
+
+    /// <summary>Switching between list and grid keeps the selected video in view.</summary>
+    private static void ShowSelectionWhenShown(ListBox list) => list.PropertyChanged += (_, e) =>
+    {
+        if (e.Property != IsVisibleProperty || !list.IsVisible) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (list.IsVisible && list.SelectedIndex >= 0) list.ScrollIntoView(list.SelectedIndex);
+        }, DispatcherPriority.Background); // after the first layout
+    };
 
     private LibraryViewModel? _shownBy;
 
