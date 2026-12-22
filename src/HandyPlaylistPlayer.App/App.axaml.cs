@@ -182,19 +182,20 @@ public partial class App : Application
                 _ = Task.Run(provider.GetRequiredService<LibraryWatcher>().Dispose); // can wait for a network folder that is gone
                 provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false);
             },
-            [player.SaveProgressAsync, () => SaveQueueAsync(provider, wasPlaying)],
+            [player.SaveProgressAsync, () => SaveQueueAsync(provider, wasPlaying, provider.GetRequiredService<MainViewModel>().QueueRestoreDone)],
             () => provider.DisposeAsync().AsTask(),
             () => player.IsDeviceStopMissing);
         Log.CloseAndFlush();
         _instanceLock?.Dispose();
     }
 
-    private static Task SaveQueueAsync(IServiceProvider provider, bool wasPlaying)
+    internal static Task SaveQueueAsync(IServiceProvider provider, bool wasPlaying, bool restoreDone)
     {
         var queue = provider.GetRequiredService<IQueueService>();
-        if (queue.Items.Count == 0) return Task.CompletedTask;
+        var empty = queue.Items.Count == 0;
+        if (empty && !restoreDone) return Task.CompletedTask;
         var state = new { VideoIds = queue.Items.Select(i => i.Video.Id).ToArray(), queue.CurrentIndex, WasPlaying = wasPlaying };
-        var json = System.Text.Json.JsonSerializer.Serialize(state);
+        var json = empty ? "" : System.Text.Json.JsonSerializer.Serialize(state); // else an older queue comes back
         var dispatcher = provider.GetRequiredService<Core.Dispatching.IDispatcher>();
         return Task.Run(() => dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.QueueState, json)));
     }

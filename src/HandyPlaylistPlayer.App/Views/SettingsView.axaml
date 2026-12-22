@@ -199,7 +199,7 @@
                                             Command="{Binding SaveKeyAndConnectCommand}" />
                                 </Grid>
                                 <TextBlock Text="You find the key in the Handy app or at handyfeeling.com." FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding ConnectionKeyHint}" FontWeight="SemiBold" FontSize="{StaticResource FontSizeBody}" TextWrapping="Wrap"
+                                <TextBlock Text="{Binding ConnectionKeyHint}" AutomationProperties.AutomationId="Settings.KeyHint" AutomationProperties.LiveSetting="Polite" FontWeight="SemiBold" FontSize="{StaticResource FontSizeBody}" TextWrapping="Wrap"
                                            IsVisible="{Binding ConnectionKeyHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             </StackPanel>
                         </Border>
@@ -681,9 +681,9 @@
             <TabItem Header="Keys">
                 <ScrollViewer>
                     <StackPanel Spacing="12" MaxWidth="600" Margin="0,12,0,0">
-                        <TextBlock Text="Click a key binding to change it. Press Escape to cancel."
+                        <TextBlock Text="Click a key binding to change it. Press Escape to cancel; for Emergency Stop, Escape becomes the key." TextWrapping="Wrap"
                                    FontSize="{StaticResource FontSizeBody}" Opacity="0.75" />
-                        <TextBlock Text="{Binding KeyCaptureMessage}" TextWrapping="Wrap"
+                        <TextBlock Text="{Binding KeyCaptureMessage}" AutomationProperties.AutomationId="Settings.KeyCapture" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
                                    FontSize="{StaticResource FontSizeBody}"
                                    IsVisible="{Binding KeyCaptureMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 

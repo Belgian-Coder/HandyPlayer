@@ -155,7 +155,8 @@ public class MpvThumbnailGenerator : IThumbnailService
                 if (handle == IntPtr.Zero) handle = CreateHandle();
                 if (handle != IntPtr.Zero)
                 {
-                    var (lengthMs, failed) = await GenerateAsync(handle, videoPath, outputPath, ct);
+                    // An unknown length is also what a replaced file has: its old picture must go.
+                    var (lengthMs, failed) = await GenerateAsync(handle, videoPath, outputPath, replace: lengthNeeded, ct);
                     if (failed) RememberFailure(mediaFileId, videoPath, lengthMs);
                     return lengthMs;
                 }
@@ -191,7 +192,7 @@ public class MpvThumbnailGenerator : IThumbnailService
 
     /// <summary>Failed: this video gives no thumbnail. False when it was only too slow or cancelled.</summary>
     private async Task<(long? LengthMs, bool Failed)> GenerateAsync(IntPtr mpv, string videoPath, string outputPath,
-        CancellationToken ct)
+        bool replace, CancellationToken ct)
     {
         long? lengthMs = null;
         try
@@ -205,7 +206,7 @@ public class MpvThumbnailGenerator : IThumbnailService
 
             var duration = MpvInterop.GetPropertyDouble(mpv, "duration");
             if (duration > 0) lengthMs = (long)(duration * 1000); // some files do not say it, and still have a picture
-            if (File.Exists(outputPath)) return (lengthMs, false);
+            if (!replace && File.Exists(outputPath)) return (lengthMs, false);
 
             // PlaybackRestart signals that the frame at the start position is decoded/ready
             var ready = await WaitForEventAsync(mpv, MpvEventId.PlaybackRestart, 5000, ct);

@@ -13,6 +13,8 @@ public interface IQueueService
 
     void Enqueue(IEnumerable<QueueItem> items);
     void EnqueueNext(QueueItem item);
+    /// <summary>This item of the queue was chosen to play next: videos added with shuffle stay behind it.</summary>
+    void KeepAsNext(QueueItem item);
     void Remove(int index);
     void Remove(IReadOnlySet<QueueItem> items);
     void Reorder(int oldIndex, int newIndex);

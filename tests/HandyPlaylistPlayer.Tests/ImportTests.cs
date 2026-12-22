@@ -1,3 +1,6 @@
+using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
+using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
+using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
 using System.Text.Json;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core;
@@ -133,5 +136,47 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         await _playlists.Received(1).CreateAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>());
         await _presets.Received(1).CreateAsync(Arg.Is<Preset>(p => p.Name == "New" && p.RangeMax == 80));
         await _presets.Received(1).CreateAsync(Arg.Any<Preset>());
+    }
+
+    /// <summary>An import added library folders, and nothing ever looked in them.</summary>
+    [Fact]
+    public void ImportThatAddsFolders_ScansThem_AndSaysSo()
+    {
+        var vm = Create();
+        _dispatcher.SendAsync(Arg.Any<AddLibraryRootCommand>(), Arg.Any<CancellationToken>()).Returns(5);
+        _dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+        vm.ReadImportFileAsync = _ => Task.FromResult<string?>("""{"Version":3,"LibraryRoots":["/videos"]}""");
+        var said = new List<string>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.StatusText)) said.Add(vm.StatusText); };
+
+        Task import = null!;
+        avalonia.RunOnUiThread(() => import = vm.ImportDataCommand.ExecuteAsync(null));
+        for (var i = 0; i < 500 && !import.IsCompleted; i++)
+        {
+            avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs());
+            Thread.Sleep(10);
+        }
+
+        Assert.True(import.IsCompletedSuccessfully);
+        _dispatcher.Received(1).SendAsync(Arg.Any<ScanLibraryCommand>(), Arg.Any<CancellationToken>());
+        Assert.Contains(said, text => text.Contains("Looking for videos", StringComparison.Ordinal));
+        Assert.EndsWith("Scan complete", vm.StatusText);
+    }
+
+    /// <summary>A setting that was never changed was exported as empty, and an import leaves those out.</summary>
+    [Fact]
+    public async Task Export_WritesTheStandardValues()
+    {
+        var vm = Create();
+        _dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+
+        using var doc = JsonDocument.Parse(await vm.BuildExportJsonAsync());
+
+        var root = doc.RootElement;
+        foreach (var section in (string[])["MpvSettings", "PlaybackSettings", "PlayerControls", "DeviceSettings"])
+            Assert.All(root.GetProperty(section).EnumerateObject(), setting => Assert.NotEqual("", setting.Value.GetString()));
+        Assert.Equal("true", root.GetProperty("MpvSettings").GetProperty("Dither").GetString());
+        Assert.Equal("Escape", KeybindingMap.FromJson(root.GetProperty("Keybindings").GetString()!).Escape);
+        Assert.NotEqual("", root.GetProperty("Keybindings").GetString());
     }
 }

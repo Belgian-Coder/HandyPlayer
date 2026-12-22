@@ -8,9 +8,10 @@ public static class M3uReader
     /// <summary>
     /// Returns the videos in the order of the file. A line matches by path (absolute, relative to
     /// <paramref name="folder"/>, or a file:// address), or else by file name, for a file that moved or came from
-    /// another computer.
+    /// another computer. <paramref name="notFound"/> gets the lines that give no video.
     /// </summary>
-    public static List<MediaItem> Match(IEnumerable<string> lines, string folder, IEnumerable<MediaItem> library)
+    public static List<MediaItem> Match(IEnumerable<string> lines, string folder, IEnumerable<MediaItem> library,
+        ISet<string>? notFound = null)
     {
         var videos = library.Where(m => !m.IsScript).ToList();
         var byPath = new Dictionary<string, MediaItem>(StringComparer.OrdinalIgnoreCase);
@@ -33,8 +34,13 @@ public static class M3uReader
                 // Some programs write "#" and "?" as they are, and an address ends there.
                 if (Uri.TryCreate(line.Replace("#", "%23").Replace("?", "%3F"), UriKind.Absolute, out var uri)) line = uri.LocalPath;
             }
-            else if (line.Contains("://", StringComparison.Ordinal)) continue; // on the internet, not a video of the library
-            if (Find(line) is { } video && added.Add(video.Id)) result.Add(video);
+            else if (line.Contains("://", StringComparison.Ordinal)) // on the internet, not a video of the library
+            {
+                notFound?.Add(line);
+                continue;
+            }
+            if (Find(line) is not { } video) notFound?.Add(line);
+            else if (added.Add(video.Id)) result.Add(video);
         }
         return result;
 
@@ -56,8 +62,12 @@ public static class M3uReader
                     || string.Equals(extension.TrimStart('.'), v.Extension.TrimStart('.'), StringComparison.OrdinalIgnoreCase))
                 .ToList();
             // Several folders can hold the same name: take the one with the most folders in common, from the end.
-            return sameName.MaxBy(v => parts.Reverse().Skip(1).Zip(TextMatch.OneSpelling(Slashes(v.FullPath)).Split('/').Reverse().Skip(1))
-                .TakeWhile(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)).Count());
+            var best = sameName.MaxBy(FoldersInCommon);
+            // With several and no folder that matches, any choice would be a guess.
+            return sameName.Count > 1 && FoldersInCommon(best!) == 0 ? null : best;
+
+            int FoldersInCommon(MediaItem v) => parts.Reverse().Skip(1).Zip(TextMatch.OneSpelling(Slashes(v.FullPath)).Split('/').Reverse().Skip(1))
+                .TakeWhile(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)).Count();
         }
     }
 

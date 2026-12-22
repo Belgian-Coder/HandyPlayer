@@ -1,3 +1,5 @@
+using HandyPlaylistPlayer.App.Views;
+using Avalonia.LogicalTree;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -98,4 +100,28 @@ public sealed class AccessibleNamesTests(UiFixture ui)
         Assert.Equal(expected, item.PairingStatus);
         Assert.NotEmpty(item.PairingHint);
     }
+
+    [Fact]
+    public Task ErrorsAndStatusTexts_AreReadOut() => ui.RunAsync(d =>
+    {
+        (Control View, string Id, AutomationLiveSetting Setting)[] texts =
+        [
+            .. In(new PlayerView(), AutomationLiveSetting.Assertive, "Player.Error"),
+            .. In(new SettingsView(), AutomationLiveSetting.Polite, "Settings.Status", "Settings.KeyHint", "Settings.KeyCapture"),
+            .. In(new PlaylistListView(), AutomationLiveSetting.Polite, "Playlists.Status"),
+            .. In(new PatternModeView(), AutomationLiveSetting.Polite, "Pattern.Problem", "Pattern.Status"),
+            .. In(new QueuePanelView(), AutomationLiveSetting.Polite, "Queue.SaveStatus"),
+            .. In(new OverrideControlsView(), AutomationLiveSetting.Polite, "Overrides.PresetStatus", "Overrides.VideoOffsetStatus"),
+        ];
+        Assert.All(texts, text =>
+        {
+            var control = Assert.Single(text.View.GetLogicalDescendants().OfType<TextBlock>(),
+                t => AutomationProperties.GetAutomationId(t) == text.Id);
+            Assert.Equal(text.Setting, AutomationProperties.GetLiveSetting(control));
+        });
+        return Task.CompletedTask;
+
+        static IEnumerable<(Control, string, AutomationLiveSetting)> In(Control view, AutomationLiveSetting setting, params string[] ids) =>
+            ids.Select(id => (view, id, setting));
+    });
 }

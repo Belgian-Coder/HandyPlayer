@@ -676,4 +676,43 @@ public class QueueServiceTests
         Assert.Equal("A", svc.Previous()!.Video.Filename);
         Assert.Equal(new[] { 0, 1, 2 }, svc.Items.Select(i => i.QueueIndex));
     }
+
+    [Fact]
+    public void Sort_KeepsTheOrderOfEqualItems()
+    {
+        var svc = new QueueService();
+        svc.Enqueue(Enumerable.Range(1, 100).Select(i => MakeItem(i, $"{i}")));
+
+        svc.SortByComparison((a, b) => (a.Video.Id % 2).CompareTo(b.Video.Id % 2));
+
+        Assert.Equal(Enumerable.Range(1, 100).OrderBy(i => i % 2), svc.Items.Select(i => i.Video.Id));
+    }
+
+    [Fact]
+    public void Enqueue_WithShuffle_KeepsTheOrderOfTheVideosThatWereThere()
+    {
+        var svc = new QueueService();
+        svc.Enqueue(Enumerable.Range(1, 20).Select(i => MakeItem(i, $"{i}")));
+        svc.ShuffleMode = ShuffleMode.ContinuousShuffle;
+
+        svc.Enqueue(Enumerable.Range(21, 20).Select(i => MakeItem(i, $"{i}")));
+
+        Assert.Equal(Enumerable.Range(1, 40), svc.Items.Select(i => i.Video.Id).Order());
+        Assert.Equal(Enumerable.Range(1, 20), svc.Items.Select(i => i.Video.Id).Where(id => id <= 20));
+        Assert.Equal(Enumerable.Range(0, 40), svc.Items.Select(i => i.QueueIndex));
+    }
+
+    /// <summary>One insert for every video moved billions of items.</summary>
+    [Fact]
+    public void Enqueue_WithShuffle_OfVeryManyVideos_IsQuick()
+    {
+        var svc = new QueueService { ShuffleMode = ShuffleMode.ContinuousShuffle };
+        var items = Enumerable.Range(1, 400_000).Select(i => MakeItem(i, "v")).ToList();
+        var time = System.Diagnostics.Stopwatch.StartNew();
+
+        svc.Enqueue(items);
+
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(5), $"{time.Elapsed}");
+        Assert.Equal(400_000, svc.Items.Count);
+    }
 }
