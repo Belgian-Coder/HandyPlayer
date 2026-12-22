@@ -83,9 +83,11 @@
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Content="Play Pattern" Command="{Binding PlayPatternCommand}" Classes.btn-primary="{Binding Player.IsDeviceConnected}"
                         AutomationProperties.AutomationId="Pattern.Play" HorizontalContentAlignment="Center"
-                        IsVisible="{Binding !IsPlaying}" MinWidth="120" />
+                        IsVisible="{Binding !IsPlaying}" IsEnabled="{Binding Player.IsDeviceConnected}" MinWidth="120" />
                 <Button Content="Stop" Command="{Binding StopPatternCommand}" HorizontalContentAlignment="Center"
                         IsVisible="{Binding IsPlaying}" MinWidth="120" />
+                <TextBlock Text="Connect the device first" VerticalAlignment="Center" AutomationProperties.AutomationId="Pattern.ConnectFirst"
+                           IsVisible="{Binding !Player.IsDeviceConnected}" />
                 <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" Opacity="0.7" />
             </StackPanel>
         </StackPanel>

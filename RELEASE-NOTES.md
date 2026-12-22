@@ -13,8 +13,9 @@ dependencies.
   the accent color.
 - The main button and Emergency Stop keep their color when the mouse is on them. They
   turned gray.
-- The button for audio and subtitles has its own icon, and the picture sliders show their
-  full names.
+- The buttons for the queue, script settings, picture and audio now have a name. The
+  picture sliders show their full names.
+- "Play Pattern" is only available when a device is connected, and says so.
 - The app no longer prepares four video decoders for pictures at every start, only when a
   picture is needed.
 

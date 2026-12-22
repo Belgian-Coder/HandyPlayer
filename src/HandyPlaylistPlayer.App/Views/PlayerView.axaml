@@ -326,31 +326,37 @@
                                     Command="{Binding QueuePanel.TogglePanelCommand}"
                                     IsVisible="{Binding ShowQueueButton}"
                                     ToolTip.Tip="Show or hide the queue">
-                                <PathIcon Data="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"
-                                          Width="14" Height="14" />
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <PathIcon Data="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" Width="14" Height="14" />
+                                    <TextBlock Text="Queue" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
+                                </StackPanel>
                             </Button>
                             <!-- Overrides -->
                             <Button Padding="8,6" Margin="0,0,2,0"
                                     Command="{Binding OverrideControls.TogglePanelCommand}"
                                     IsVisible="{Binding ShowOverridesBtn}"
                                     ToolTip.Tip="Script settings: range, offset, intensity (O)">
-                                <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"
-                                          Width="14" Height="14" />
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14" />
+                                    <TextBlock Text="Script" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
+                                </StackPanel>
                             </Button>
                             <!-- EQ toggle -->
                             <Button Padding="8,6" Margin="0,0,2,0"
                                     Command="{Binding ToggleEqualizerCommand}"
                                     IsVisible="{Binding ShowEqButton}"
                                     ToolTip.Tip="Picture: brightness, contrast, color">
-                                <TextBlock Text="EQ" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                <TextBlock Text="Picture" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
                             </Button>
                             <!-- Tracks toggle -->
                             <Button Padding="8,6" Margin="0,0,4,0"
                                     Command="{Binding ToggleTracksCommand}"
                                     IsVisible="{Binding ShowTracksButton}"
                                     ToolTip.Tip="Audio and subtitles">
-                                <PathIcon Data="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"
-                                          Width="14" Height="14" />
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <PathIcon Data="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z" Width="14" Height="14" />
+                                    <TextBlock Text="Audio" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
+                                </StackPanel>
                             </Button>
                             <!-- Volume icon -->
                             <PathIcon VerticalAlignment="Center" Margin="0,0,4,0"

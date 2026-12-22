@@ -48,7 +48,7 @@
                     <TextBlock Text="←/→: Seek  ↑/↓: Volume" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
                     <TextBlock Text="N/P: Next/Prev  M: Mute" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
                     <TextBlock Text="+/−: Nudge Offset" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
-                    <TextBlock Text="O: Overrides  ?: Help" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                    <TextBlock Text="O: Script  ?: Help" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
                 </StackPanel>
 
                 <ListBox SelectedIndex="{Binding SelectedNavIndex}"

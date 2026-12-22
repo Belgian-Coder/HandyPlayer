@@ -441,9 +441,9 @@
                             <CheckBox IsChecked="{Binding ShowAbLoopButtons}" Content="A-B Loop"           Margin="0,2,12,2" />
                             <CheckBox IsChecked="{Binding ShowSpeedControls}" Content="Speed"              Margin="0,2,12,2" />
                             <CheckBox IsChecked="{Binding ShowQueueButton}"   Content="Queue"              Margin="0,2,12,2" />
-                            <CheckBox IsChecked="{Binding ShowOverridesBtn}"  Content="Overrides"          Margin="0,2,12,2" />
-                            <CheckBox IsChecked="{Binding ShowEqButton}"      Content="EQ"                 Margin="0,2,12,2" />
-                            <CheckBox IsChecked="{Binding ShowTracksButton}"  Content="Tracks"             Margin="0,2,12,2" />
+                            <CheckBox IsChecked="{Binding ShowOverridesBtn}"  Content="Script settings"    Margin="0,2,12,2" />
+                            <CheckBox IsChecked="{Binding ShowEqButton}"      Content="Picture"            Margin="0,2,12,2" />
+                            <CheckBox IsChecked="{Binding ShowTracksButton}"  Content="Audio and subtitles" Margin="0,2,12,2" />
                             <CheckBox IsChecked="{Binding ShowVolumeControl}" Content="Volume"             Margin="0,2,12,2" />
                         </WrapPanel>
 

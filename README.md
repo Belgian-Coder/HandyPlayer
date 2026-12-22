@@ -35,7 +35,7 @@ No plans on maintaining this applicatino in the future, feel free to adapt and r
 - **Playback speed** — 0.25x to 2.0x via mpv. Funscript timestamps and device sync scale proportionally.
 - **Random scene sampler** — "Shuffle Scenes" mode that jumps to random positions within the current video every N seconds
 - **Warm-up ramp** — configurable ramp-up period at start of playback, gradually scaling device intensity from 0% to 100%
-- **Video equalizer** — live brightness, contrast, saturation, gamma, and hue adjustments via collapsible EQ panel
+- **Video equalizer** — live brightness, contrast, saturation, gamma, and hue adjustments via the **Picture** button
 - **Audio/subtitle track selection** — choose audio and subtitle tracks from the Tracks panel; displays track ID, title, language, and codec
 - **Audio EQ** — 5-band equalizer for audio frequency adjustment
 - **Gapless queue transitions** — pre-parses next queue item's script + pre-uploads to Handy hosting (HSSP) before current track ends (configurable prepare window, default 30s)
@@ -161,7 +161,7 @@ Organized into tabbed sections:
 - **Connection** — Backend selection, connection key, protocol mode
 - **Calibration** — Visual sync calibration tool with offset adjustment
 - **Video Engine** — VO backend (GPU stable / GPU-Next modern, restart required), AI upscaling preset (None · CAS Sharpen · FSR 1.0 · NIS · RAVU Lite · FSRCNNX · NLMeans · Anime4K Fast · Anime4K Quality · MetalFX Spatial macOS · Auto Fast · Auto Quality), hardware decode, GPU rendering API, demuxer cache, upscaling filter, audio loudness normalization, ICC color profile, tone mapping, max volume, pitch correction, video sync, dithering. Most settings apply immediately; VO backend and AI upscaling require a full restart. Incompatible presets (e.g. MetalFX on Windows) are automatically disabled in the UI and rejected on load.
-- **Player Controls** — toggle visibility of individual transport bar buttons (nav, fullscreen, A-B loop, speed, queue, overrides, EQ, tracks, volume)
+- **Player Controls** — toggle visibility of individual transport bar buttons (nav, fullscreen, A-B loop, speed, queue, script settings, picture, audio and subtitles, volume)
 - **Appearance** — theme palette (5 dark presets: Dark Navy, AMOLED Black, Dark Gray, Dracula, Slate; applies instantly), accent color selection from presets or any custom hex color (`#RRGGBB`)
 - **Library** — Library root folder management, database cache clearing
 - **Keys** — Customizable keyboard shortcuts with click-to-rebind
@@ -577,7 +577,7 @@ The `demo/` folder includes 3 short test videos with matching funscript files �
 
 ### 5. Adjust Device Settings
 
-1. Click the **Overrides** button in the player controls (or press `O`)
+1. Click the **Script** button in the player controls (or press `O`)
 2. Adjust the movement range sliders to set upper and lower limits
 3. Use the offset nudge buttons to fine-tune latency compensation
 4. Toggle **Invert** or adjust **Speed Limit** as needed

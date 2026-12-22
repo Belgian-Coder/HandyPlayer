@@ -205,7 +205,7 @@
 
         <!-- ═══ Icon Hover Tinting ═══ -->
         <!-- Transport and toolbar buttons: icon tints accent on hover, slight scale -->
-        <Style Selector="Button:pointerover > PathIcon">
+        <Style Selector="Button:pointerover > PathIcon, Button:pointerover > StackPanel > PathIcon">
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="Button:pressed > PathIcon">
