@@ -15,8 +15,8 @@ no new dependencies.
 - After a command that got lost, a calibration or an emergency stop, the first move is slow.
 - A jump past the end of the script also moves the device to where the script ends.
 - Edging no longer goes back up to the script at the start of a long stroke.
-- A pause waits for the last move to arrive before it sends the device down. On a slow network the
-  device could stay up.
+- A pause waits up to a second for the last move to arrive before it sends the device down. On a slow
+  network the device could stay up.
 - When a video ends just as you stop it, the next one no longer starts.
 
 ## The app
