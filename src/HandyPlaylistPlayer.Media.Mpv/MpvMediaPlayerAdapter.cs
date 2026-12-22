@@ -334,7 +334,8 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     {
         _logger.LogDebug("StopAsync");
         Interlocked.Increment(ref _stops);
-        if (!IsIdle) _stoppedAtMs = IsFlagSet("eof-reached") ? 0 : PositionMs;
+        // While Play still brings a stopped video back, it is not at its place yet: ReloadAsync keeps the place.
+        if (!IsIdle && _reload.IsCompleted) _stoppedAtMs = IsFlagSet("eof-reached") ? 0 : PositionMs;
         MpvInterop.Command(_mpv, "stop");
         // mpv sends no event for a file it had not started yet, so a waiting load would sit out its timeout.
         _waits.End();
