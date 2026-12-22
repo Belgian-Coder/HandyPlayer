@@ -27,6 +27,7 @@ device stays still after an emergency stop, and a pattern goes back to your vide
 
 - A video keeps its pair, offset, history, saved place and playlists when you rename it, move it to another
   folder of the library, or remove one of two library folders that hold it.
+  This needs one library scan that runs to its end: do not close the app during the first scan after a rename.
 - A scan no longer removes the videos of a drive that is not connected. This also works when the drive is a
   folder or a link inside the library folder, or when another drive has its letter now.
 - Deleting only deletes what you chose: not a file that has the same name now, and not a script that

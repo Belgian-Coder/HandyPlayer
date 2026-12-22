@@ -30,7 +30,7 @@ public class LibraryIndexer(
             return;
         }
 
-        var known = await KnownPathsAsync(roots);
+        var known = await KnownPathsAsync();
         if (await ReadRootAsync(root, roots, progress, ct) is not { } scanned) return;
         // A file that is gone here can have been moved to another library folder: that one must have it first.
         var others = roots.Where(r => r.IsEnabled && r.Id != root.Id).ToList();
@@ -42,7 +42,7 @@ public class LibraryIndexer(
     public async Task ScanAllAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
     {
         var roots = await rootRepo.GetAllAsync();
-        var known = await KnownPathsAsync(roots);
+        var known = await KnownPathsAsync();
         var scanned = new ConcurrentBag<ScannedRoot>();
 
         // Up to 4 library folders beside each other. SQLite puts the writes in a row.
@@ -50,7 +50,6 @@ public class LibraryIndexer(
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
             async (root, token) => { if (await ReadRootAsync(root, roots, progress, token) is { } read) scanned.Add(read); });
 
-        ct.ThrowIfCancellationRequested();
         // Only when every folder is read: a video can have moved from one library folder to another.
         foreach (var read in scanned.OrderBy(r => r.Root.Id)) await CleanUpRootAsync(read, known, ct);
     }
@@ -59,24 +58,9 @@ public class LibraryIndexer(
     private sealed record ScannedRoot(LibraryRoot Root, DateTime Started, HashSet<string> Found, List<string> UnreadableDirs,
         List<(string Dir, string ReadAs)> RepeatedDirs, HashSet<string> InUse);
 
-    /// <summary>For every status but the one of a scan that ended.</summary>
-    private Task SetStatusAsync(LibraryRoot root, string status) =>
-        rootRepo.UpdateStatusAsync(root.Id, root.IsUnfinished ? LibraryRoot.Unfinished + status : status);
-
-    /// <summary>
-    /// The library at the last scan that ended: a path that is not in it is a new file, or an old one with a new name.
-    /// A scan that broke off, for example because the app closed, has added its new files already, but moved no data to them.
-    /// </summary>
-    private async Task<HashSet<string>> KnownPathsAsync(List<LibraryRoot> roots)
-    {
-        // Only then: the time of the last scan is that of its start, so its own new files look new too.
-        var ends = roots.Where(r => r.IsUnfinished).ToDictionary(r => r.Id, r => r.LastScan is { } scan ? Utc(scan).AddSeconds(-1) : DateTime.MinValue); // rows have whole seconds
-        return (await mediaRepo.GetAllAsync() ?? [])
-            .Where(m => !ends.TryGetValue(m.LibraryRootId, out var end) || Utc(m.CreatedAt) < end)
-            .Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal);
-
-        static DateTime Utc(DateTime time) => time.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time.ToUniversalTime();
-    }
+    /// <summary>The library before the scan: a path that is not in it is a new file, or an old one with a new name.</summary>
+    private async Task<HashSet<string>> KnownPathsAsync() =>
+        (await mediaRepo.GetAllAsync() ?? []).Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Null when the folder could not be read; then nothing of it may be removed.</summary>
     private async Task<ScannedRoot?> ReadRootAsync(
@@ -92,7 +76,7 @@ public class LibraryIndexer(
         {
             if (!fileSystem.Directory.Exists(root.Path))
             {
-                await SetStatusAsync(root, "offline");
+                await rootRepo.UpdateStatusAsync(root.Id, "offline");
                 logger.LogWarning("Library root offline: {Path}", root.Path);
                 return null;
             }
@@ -112,7 +96,7 @@ public class LibraryIndexer(
             catch (Exception ex) when (ex is not OperationCanceledException) // a newer scan took over
             {
                 logger.LogError(ex, "Failed to enumerate files in {Path}", root.Path);
-                await SetStatusAsync(root, "error");
+                await rootRepo.UpdateStatusAsync(root.Id, "error");
                 return null;
             }
 
@@ -125,13 +109,11 @@ public class LibraryIndexer(
                     && await mediaRepo.GetByLibraryRootAsync(root.Id) is { Count: > 0 })
                 || await IsAnotherDriveAsync(root, mediaFiles))
             {
-                await SetStatusAsync(root, "empty");
+                await rootRepo.UpdateStatusAsync(root.Id, "empty");
                 logger.LogWarning("Library root is empty or another drive, its videos stay in the library: {Path}", root.Path);
                 return null;
             }
 
-            root.IsUnfinished = true; // until the clean-up is done
-            await SetStatusAsync(root, root.Status == "unknown" ? "unknown" : "online");
             await RenameCaseChangesAsync(root.Id, mediaFiles.Select(f => f.Path).ToList());
 
             var errorFiles = new List<string>();
@@ -197,7 +179,7 @@ public class LibraryIndexer(
             ExceptionDispatchInfo.Throw(ex);
         }
         logger.LogError(ex, "Scan failed for {Path}", root.Path);
-        await SetStatusAsync(root, "error");
+        await rootRepo.UpdateStatusAsync(root.Id, "error");
     }
 
     private async Task CleanUpRootAsync(ScannedRoot scanned, HashSet<string> known, CancellationToken ct)
