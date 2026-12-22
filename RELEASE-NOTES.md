@@ -1,40 +1,45 @@
-# HandyPlayer 1.1.8
+# HandyPlayer 1.1.9
 
-This patch makes large libraries fast, shows what is playing, and fixes the import of
-settings and playlists. It has no new dependencies.
+This patch makes the script settings do what they say while the video streams to the
+device, and makes the player easier to read and use in a small window. It has no new
+dependencies.
 
-## Library
+## Player window
 
-- The grid opens at once, also with thousands of videos. With 5,000 videos it took almost
-  10 seconds, now about 0.1 second.
-- The pictures of the grid no longer stay in memory after you leave the page.
-- Searching and sorting are faster. After the list changes, the selected video stays
-  selected and in view.
-- The number of selected videos only counts the videos you see.
-- A quick visit to another page no longer leaves empty pictures or an older list.
+- All player buttons can now be reached in a small window with the queue open. The bar
+  uses a second line when it needs one. Before, the script, picture and audio buttons and
+  the volume fell off the edge.
+- Text and icons on the accent color are now readable in every theme.
+- The main button and Emergency Stop keep their color when the mouse is on them. They
+  turned gray.
+- The button for audio and subtitles has its own icon, and the picture sliders show their
+  full names.
+- The app no longer prepares four video decoders for pictures at every start, only when a
+  picture is needed.
 
-## Player and patterns
+## Device motion and script settings
 
-- The player shows the name of the video and of the script, or "No script".
-- Open Script keeps the video where it is, and lets it play on. Before, it went back to
-  the start and paused. Without a video, it now says what to do.
-- The Patterns page shows whether the device is connected and has a Connect button.
-- Emergency Stop, pressed right after Play All, now always wins.
-- The help text of a page button in the menu no longer opens over the next button.
-
-## Playlists and queue
-
-- An imported M3U playlist keeps the order of the file. Relative paths and file://
-  addresses now work, and videos with the same name in different folders are kept apart.
-- Playing or restoring a long playlist starts faster.
-- Save queue as playlist no longer fails when one video has left the library.
-- The queue no longer keeps all its pictures in memory.
-
-## Settings
-
-- Import Data now reads the whole file first. A damaged file changes nothing. Before, it
-  was imported halfway.
-- Importing the same file twice no longer doubles your playlists and presets.
+- The automatic offset now cancels the network delay. It had the wrong sign, so in
+  streaming mode every move came later instead of earlier. If you corrected this by hand,
+  check your offset once: your own offsets work as before.
+- In streaming mode the device now follows the playback speed. At 2x its moves took twice
+  as long as the video.
+- The speed limit and edging now look at the move itself. They used the pause since the
+  move before, so slow moves were cut and fast ones passed.
+- A move of more than 5 seconds keeps the speed of the script. It arrived too early.
+- Scripts marked as inverted now move the right way around, also on the heatmap.
+- A preset now also saves its edging, and choosing a preset no longer leaves the edging of
+  the one before switched on.
+- The offset of a preset stays when the next video starts. An offset saved for the video
+  itself still wins.
+- The heatmap stands below the same time of the video, also when the script is shorter.
+- Export and import keep the playlist of a preset. The list of playlists in Script settings
+  is always up to date.
+- Calibration now reacts to the offset buttons, and Settings explains the direction:
+  higher means that the device moves earlier.
+- With HSSP a new offset reaches the device after half a second. It took up to 10 seconds.
+- The player says why the device does not move: could not connect, connection lost, or the
+  script did not reach the device. The message disappears when it is solved.
 
 ## Limits
 

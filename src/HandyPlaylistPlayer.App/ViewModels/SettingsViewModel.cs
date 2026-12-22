@@ -799,6 +799,7 @@ public partial class SettingsViewModel : ObservableObject
             CustomAccentHex = value.Hex;
             _syncingColors = false;
             AccentColors.ApplyCustomColor(c);
+            CustomHighlightTextHex = AppThemes.GetCurrentColors().highlightText;
             _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.AccentColor, value.Hex));
         }
     }

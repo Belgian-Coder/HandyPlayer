@@ -32,6 +32,8 @@ public static class AccentColors
     // without needing to replace the brush object in the resource dictionary.
     private static SolidColorBrush? _primaryBrush;
     private static SolidColorBrush? _darkBrush;
+    private static SolidColorBrush? _onPrimaryBrush; // text on each of them
+    private static SolidColorBrush? _onDarkBrush;
 
     // FluentTheme's ListBoxItem template reads these three resource keys for
     // the selection highlight background (:selected, :selected:pointerover, :selected:pressed).
@@ -56,6 +58,8 @@ public static class AccentColors
         var res = Application.Current!.Resources;
         res["AccentBrush"]     = _primaryBrush;
         res["AccentDarkBrush"] = _darkBrush;
+        res["OnAccentBrush"]     = _onPrimaryBrush ??= new SolidColorBrush(ReadableOn(_primaryBrush.Color));
+        res["OnAccentDarkBrush"] = _onDarkBrush ??= new SolidColorBrush(ReadableOn(_darkBrush.Color));
         res["SystemControlHighlightListAccentLowBrush"]    = _listAccentLow;
         res["SystemControlHighlightListAccentMediumBrush"] = _listAccentMedium;
         res["SystemControlHighlightListAccentHighBrush"]   = _listAccentHigh;
@@ -65,8 +69,41 @@ public static class AccentColors
         Options.FirstOrDefault(o => string.Equals(o.Name, name, StringComparison.OrdinalIgnoreCase))
         ?? Options[0];
 
+    private static readonly Color DarkText = Color.Parse("#0D0D1A");
+
+    /// <summary>White or nearly black, whichever is easier to read on <paramref name="background"/>.</summary>
+    public static Color ReadableOn(Color background) =>
+        Contrast(DarkText, background) >= Contrast(Colors.White, background) ? DarkText : Colors.White;
+
+    /// <summary>Contrast ratio of WCAG 2: 1 (the same) to 21 (black on white).</summary>
+    public static double Contrast(Color a, Color b)
+    {
+        var (x, y) = (Luminance(a), Luminance(b));
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    private static double Luminance(Color c)
+    {
+        static double Part(byte value)
+        {
+            var part = value / 255.0;
+            return part <= 0.04045 ? part / 12.92 : Math.Pow((part + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Part(c.R) + 0.7152 * Part(c.G) + 0.0722 * Part(c.B);
+    }
+
+    public static Color? TextOnAccent => _onPrimaryBrush?.Color;
+
+    private static void ApplyText(Color primary, Color dark)
+    {
+        _onPrimaryBrush!.Color = ReadableOn(primary);
+        _onDarkBrush!.Color = ReadableOn(dark);
+        AppThemes.AccentChanged(primary);
+    }
+
     public static void Apply(AccentColorOption accent)
     {
+        ApplyText(accent.Primary, accent.Dark);
         _primaryBrush!.Color     = accent.Primary;
         _darkBrush!.Color        = accent.Dark;
         _listAccentLow!.Color    = accent.Primary;
@@ -87,6 +124,7 @@ public static class AccentColors
             (byte)(primary.R * 0.6),
             (byte)(primary.G * 0.6),
             (byte)(primary.B * 0.6));
+        ApplyText(primary, dark);
         _primaryBrush!.Color     = primary;
         _darkBrush!.Color        = dark;
         _listAccentLow!.Color    = primary;

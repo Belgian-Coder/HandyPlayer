@@ -7,8 +7,8 @@ namespace HandyPlaylistPlayer.Media.Mpv;
 
 /// <summary>
 /// Generates video thumbnails using a pool of headless mpv instances.
-/// Handles are pre-initialized once and reused across thumbnails, eliminating
-/// the ~100-150 ms create/init/destroy overhead on every generation.
+/// Handles are created when they are first needed and reused across thumbnails, eliminating
+/// the ~100-150 ms create/init/destroy overhead on every generation, and at startup.
 /// Up to <see cref="Concurrency"/> thumbnails are produced in parallel.
 /// Thumbnails are stored as JPEG (quality 80) for compact file size.
 /// </summary>
@@ -34,14 +34,7 @@ public class MpvThumbnailGenerator : IThumbnailService
         Directory.CreateDirectory(thumbnailDir);
 
         _pool = Channel.CreateBounded<IntPtr>(Concurrency);
-        for (int i = 0; i < Concurrency; i++)
-        {
-            var handle = CreateHandle();
-            if (handle != IntPtr.Zero)
-                _pool.Writer.TryWrite(handle);
-            else
-                _logger.LogWarning("Failed to create mpv thumbnail handle {Index}", i);
-        }
+        for (int i = 0; i < Concurrency; i++) _pool.Writer.TryWrite(IntPtr.Zero); // a place without a handle yet
     }
 
     // ── Handle lifecycle ──────────────────────────────────────────────────────
@@ -104,7 +97,7 @@ public class MpvThumbnailGenerator : IThumbnailService
         var outputPath = Path.Combine(_thumbnailDir, $"{mediaFileId}.jpg");
         if (File.Exists(outputPath)) return outputPath;
 
-        // Borrow a pre-initialized handle; blocks until one is available
+        // Borrow a place in the pool; waits until one is free
         IntPtr handle;
         try { handle = await _pool.Reader.ReadAsync(ct); }
         catch (OperationCanceledException) { return null; }
@@ -113,35 +106,35 @@ public class MpvThumbnailGenerator : IThumbnailService
         {
             if (File.Exists(outputPath)) return outputPath;
 
-            return await Task.Run(() => GenerateAsync(handle, videoPath, outputPath, ct), ct)
-                ? outputPath : null;
+            return await Task.Run(async () =>
+            {
+                if (handle == IntPtr.Zero) handle = CreateHandle();
+                if (handle != IntPtr.Zero) return await GenerateAsync(handle, videoPath, outputPath, ct);
+                _logger.LogWarning("Failed to create an mpv thumbnail handle");
+                return false;
+            }, ct) ? outputPath : null;
         }
         finally
         {
-            if (!_disposed)
+            try
             {
-                try
-                {
-                    ResetHandle(handle);
-                    _pool.Writer.TryWrite(handle);
-                }
-                catch
-                {
-                    // Handle is in an unknown state — destroy and replace with a fresh one
-                    try { MpvInterop.mpv_terminate_destroy(handle); } catch { }
-                    if (!_disposed)
-                    {
-                        var fresh = CreateHandle();
-                        if (fresh != IntPtr.Zero)
-                            _pool.Writer.TryWrite(fresh);
-                    }
-                }
+                if (handle != IntPtr.Zero && !_disposed) ResetHandle(handle);
             }
-            else
+            catch
             {
-                try { MpvInterop.mpv_terminate_destroy(handle); } catch { }
+                // Unknown state: destroy it, the next thumbnail makes a fresh one
+                Destroy(handle);
+                handle = IntPtr.Zero;
             }
+            // Closed meanwhile: Dispose has already emptied the pool
+            if (!_pool.Writer.TryWrite(handle)) Destroy(handle);
         }
+    }
+
+    private static void Destroy(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) return;
+        try { MpvInterop.mpv_terminate_destroy(handle); } catch { }
     }
 
     // ── Thumbnail generation ──────────────────────────────────────────────────
@@ -284,9 +277,6 @@ public class MpvThumbnailGenerator : IThumbnailService
 
         // Destroy all idle handles still in the pool.
         // In-use handles self-destruct via the finally block in GetOrGenerateThumbnailAsync.
-        while (_pool.Reader.TryRead(out var handle))
-        {
-            try { MpvInterop.mpv_terminate_destroy(handle); } catch { }
-        }
+        while (_pool.Reader.TryRead(out var handle)) Destroy(handle);
     }
 }

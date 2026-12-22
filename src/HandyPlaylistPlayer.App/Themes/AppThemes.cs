@@ -26,7 +26,7 @@ public static class AppThemes
     private static readonly SolidColorBrush _selectionBg    = new(Color.Parse("#1A3055"));
     private static readonly SolidColorBrush _selectionHover = new(Color.Parse("#141430"));
     private static readonly SolidColorBrush _textFg         = new(Color.Parse("#E0E0FF"));
-    private static readonly SolidColorBrush _highlightText  = new(Color.Parse("#FFFFFF"));
+    private static readonly SolidColorBrush _highlightText  = new(Color.Parse("#0D0D1A")); // on the default accent
     private static readonly SolidColorBrush _buttonBg       = new(Color.Parse("#252540"));
 
     /// <summary>
@@ -73,23 +73,23 @@ public static class AppThemes
     /// </summary>
     public static void Apply(AppThemeOption theme)
     {
-        var (appBg, surface, cardBg, cardBorder, nowPlaying, rowAlt, selBg, selHover, textFg, highlightText, buttonBg, accentName) = theme switch
+        var (appBg, surface, cardBg, cardBorder, nowPlaying, rowAlt, selBg, selHover, textFg, buttonBg, accentName) = theme switch
         {
             AppThemeOption.AmoledBlack => (
                 "#000000", "#0A0A0A", "#111111", "#222222", "#20FFFFFF", "#0FFFFFFF",
-                "#151530", "#0D0D1A", "#FFFFFF", "#FFFFFF", "#1C1C1C", "Purple"),
+                "#151530", "#0D0D1A", "#FFFFFF", "#1C1C1C", "Purple"),
             AppThemeOption.DarkGray => (
                 "#1A1A1A", "#242424", "#2D2D2D", "#3D3D3D", "#25FFFFFF", "#12FFFFFF",
-                "#2A2A40", "#222230", "#EBEBEB", "#FFFFFF", "#2D2D2D", "Teal"),
+                "#2A2A40", "#222230", "#EBEBEB", "#2D2D2D", "Teal"),
             AppThemeOption.Dracula => (
                 "#282A36", "#21222C", "#313345", "#44475A", "#22BD93FF", "#12BD93FF",
-                "#44475A", "#383B49", "#F8F8F2", "#FFFFFF", "#313345", "Pink"),
+                "#44475A", "#383B49", "#F8F8F2", "#313345", "Pink"),
             AppThemeOption.Slate => (
                 "#1A2033", "#202840", "#253047", "#344060", "#25FFFFFF", "#12FFFFFF",
-                "#243060", "#1F2A48", "#E0E8FF", "#FFFFFF", "#253047", "Blue"),
+                "#243060", "#1F2A48", "#E0E8FF", "#253047", "Blue"),
             _ => ( // DarkNavy (default)
                 "#0D0D1A", "#1A1A2E", "#2A2A3E", "#3A3A50", "#30FFFFFF", "#18FFFFFF",
-                "#1A3055", "#141430", "#E0E0FF", "#FFFFFF", "#252540", "Blue"),
+                "#1A3055", "#141430", "#E0E0FF", "#252540", "Blue"),
         };
 
         _appBg.Color          = Color.Parse(appBg);
@@ -101,10 +101,18 @@ public static class AppThemes
         _selectionBg.Color    = Color.Parse(selBg);
         _selectionHover.Color = Color.Parse(selHover);
         _textFg.Color         = Color.Parse(textFg);
-        _highlightText.Color  = Color.Parse(highlightText);
+        _customHighlightText  = false; // AccentColors.Apply below picks the readable color
         _buttonBg.Color       = Color.Parse(buttonBg);
 
         AccentColors.Apply(AccentColors.GetByName(accentName));
+    }
+
+    private static bool _customHighlightText;
+
+    /// <summary>Text on a selected row follows the accent color, unless the user chose a color for it.</summary>
+    internal static void AccentChanged(Color accent)
+    {
+        if (!_customHighlightText) _highlightText.Color = AccentColors.ReadableOn(accent);
     }
 
     /// <summary>Returns the current hex values of the three user-customisable colors.</summary>
@@ -122,7 +130,11 @@ public static class AppThemes
     {
         if (bg.HasValue)            _appBg.Color         = bg.Value;
         if (textFg.HasValue)        _textFg.Color        = textFg.Value;
-        if (highlightText.HasValue) _highlightText.Color = highlightText.Value;
+        if (highlightText.HasValue)
+        {
+            _highlightText.Color = highlightText.Value;
+            _customHighlightText = highlightText.Value != AccentColors.TextOnAccent; // the settings page also sends what it shows
+        }
         if (buttonBg.HasValue)      _buttonBg.Color      = buttonBg.Value;
     }
 }

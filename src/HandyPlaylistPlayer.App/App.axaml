@@ -104,12 +104,14 @@
         <!-- Primary button: accent-colored fill -->
         <Style Selector="Button.btn-primary">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
         </Style>
-        <Style Selector="Button.btn-primary:pointerover">
+        <!-- In the template, where the theme sets its own colors for mouse over -->
+        <Style Selector="Button.btn-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource AccentDarkBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentDarkBrush}" />
         </Style>
         <Style Selector="Button.btn-primary:pressed">
             <Setter Property="RenderTransform" Value="scale(0.97)" />
@@ -136,8 +138,9 @@
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}" />
         </Style>
-        <Style Selector="Button.btn-danger:pointerover">
+        <Style Selector="Button.btn-danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#FF990000" />
+            <Setter Property="Foreground" Value="White" />
         </Style>
         <Style Selector="Button.btn-danger:pressed">
             <Setter Property="RenderTransform" Value="scale(0.97)" />
@@ -283,6 +286,10 @@
         </Style>
         <Style Selector="ListBoxItem:selected:pointerover">
             <Setter Property="Background" Value="{DynamicResource SelectionBgBrush}" />
+        </Style>
+        <!-- In the template, where the theme sets white, also on a light accent color -->
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource HighlightTextBrush}" />
         </Style>
 
     </Application.Styles>

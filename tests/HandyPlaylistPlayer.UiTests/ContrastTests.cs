@@ -20,6 +20,9 @@ public sealed class ContrastTests(UiFixture ui)
         var nav = d.Find("Nav.Patterns");
         var connect = d.Find("Pattern.Connect");
         var low = new List<string>();
+        var stop = d.Window.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("btn-danger") && b.IsEffectivelyVisible);
+        MoveTo(stop);
+        Check("", "Emergency Stop, mouse over", stop);
         try
         {
             foreach (var accent in AccentColors.Options.Select(o => (Name: o.Name, Primary: o.Primary)).Append((Name: "Dark custom", Primary: Color.Parse("#1A237E"))))
@@ -28,7 +31,7 @@ public sealed class ContrastTests(UiFixture ui)
                 d.Window.MouseMove(new(700, 20));
                 Check(accent.Name, "selected page", nav);
                 Check(accent.Name, "Connect", connect);
-                d.Window.MouseMove(connect.TranslatePoint(new(connect.Bounds.Width / 2, connect.Bounds.Height / 2), d.Window)!.Value);
+                MoveTo(connect);
                 Check(accent.Name, "Connect, mouse over", connect);
                 d.Screenshot(accent.Name);
             }
@@ -41,11 +44,17 @@ public sealed class ContrastTests(UiFixture ui)
         }
         Assert.True(low.Count == 0, string.Join("\n", low));
 
+        void MoveTo(Control control) =>
+            d.Window.MouseMove(control.TranslatePoint(new(control.Bounds.Width / 2, control.Bounds.Height / 2), d.Window)!.Value);
+
         void Check(string accent, string what, Control control)
         {
             UiDriver.Pump();
             var presenter = control.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
-            var back = ((ISolidColorBrush)presenter.Background!).Color;
+            var fill = (ISolidColorBrush)presenter.Background!;
+            var back = fill.Color;
+            // A see-through color would lose the meaning of the button (it turned gray under the mouse).
+            if (fill.Opacity * back.A < 255) low.Add($"{accent}, {what}: the background is see-through");
             // The text itself: a style can set it on the text and not on the control.
             var text = ((ISolidColorBrush)presenter.GetVisualDescendants().OfType<TextBlock>().First().Foreground!).Color;
             var ratio = Ratio(back, text);
