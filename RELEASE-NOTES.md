@@ -47,6 +47,20 @@ dependencies.
   script did not reach the device. The message disappears when it is solved.
 - A script that the server no longer has is uploaded again. The device kept refusing it.
 
+## Video and shortcuts
+
+- Pitch correction, video sync, dithering and automatic subtitles keep your choice after a
+  restart. Turning pitch correction off now works.
+- The video starts once when the app opens. Loading the settings no longer reloads it or
+  asks for a restart.
+- Changing the maximum volume no longer changes how loud the video is.
+- An A-B loop needs two different points, and it no longer jumps while the video is paused.
+- Ctrl, Alt and Windows key combinations no longer trigger player shortcuts. Emergency Stop
+  still works with them.
+- The shortcut list shows every key, and a key that is already in use is refused with the
+  reason.
+- The MetalFX choice is gone. The video engine does not have it, so it never did anything.
+
 ## Library
 
 - The length of every video is now saved. Sorting by duration, the total time of the queue,
