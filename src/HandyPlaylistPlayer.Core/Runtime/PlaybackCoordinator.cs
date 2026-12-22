@@ -166,7 +166,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 if (load == Volatile.Read(ref _loads)) await _mediaPlayer.LoadAsync(videoPath);
             }
             finally { Interlocked.Exchange(ref _opening, 0); }
-            if (load != Volatile.Read(ref _loads)) return; // the user chose something else meanwhile
+            IsLoadCutOff = load != Volatile.Read(ref _loads);
+            if (IsLoadCutOff) return; // the user chose something else meanwhile
 
             if (scriptPath != null)
             {
@@ -209,6 +210,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _loadLock.Release();
         }
     }
+
+    public bool IsLoadCutOff { get; private set; }
 
     private int _loads;   // number of the newest load
     private int _opening; // 1 while the player opens a video

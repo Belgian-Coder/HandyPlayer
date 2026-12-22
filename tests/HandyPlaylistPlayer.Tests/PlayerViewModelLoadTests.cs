@@ -150,10 +150,12 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         TaskCompletionSource<Unit>? opening = duringTheLoad ? HoldLoad(1) : null;
         await PlayFromAQueue();
         _coordinator.IsPatternMode.Returns(true);
+        _coordinator.IsLoadCutOff.Returns(duringTheLoad);
         _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
         opening?.SetResult(Unit.Value);
         await Pump();
         _coordinator.IsPatternMode.Returns(false);
+        _coordinator.IsLoadCutOff.Returns(false);
         _dispatcher.ClearReceivedCalls();
         avalonia.RunOnUiThread(() =>
         {
@@ -192,6 +194,32 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Pump();
         await _dispatcher.Received(1).SendAsync(new PlayPauseCommand(false), Arg.Any<CancellationToken>());
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The time in the pattern was saved as the place in the video.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASeekInAPattern_IsNotThePlaceOfTheVideo(bool stopped)
+    {
+        _media.GetByIdAsync(1).Returns(Item(1, 60_000).Video);
+        var queue = await PlayFromAQueue();
+        _coordinator.IsPatternMode.Returns(true);
+        _coordinator.CurrentPositionMs.Returns(20_000);
+        avalonia.RunOnUiThread(() => _ = _player.HandleSeekForward());
+        await Pump();
+        Assert.True(_player.SeekPosition > 20_000);
+        _coordinator.IsPatternMode.Returns(false);
+        if (stopped) _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
+        await Pump();
+        if (stopped) Assert.Equal(0, _player.SeekPosition);
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(2)]);
+            queue.JumpTo(1);
+        });
+        await Pump();
+        await _media.DidNotReceive().SaveLastPositionAsync(1, Arg.Any<long?>());
     }
 
     /// <summary>The load looked for its saved position in that moment, and then played the pattern.</summary>

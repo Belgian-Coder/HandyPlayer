@@ -332,6 +332,7 @@ public partial class PlayerViewModel : ObservableObject
                 if (!_isSeeking)
                 {
                     SeekPosition = posMs;
+                    _seekedInPattern = false;
                     SeekMaximum = Math.Max(_coordinator.DurationMs, 1);
                     TimeDisplay = FormatTime(posMs, _coordinator.DurationMs);
                 }
@@ -381,6 +382,11 @@ public partial class PlayerViewModel : ObservableObject
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 IsPlaying = IsRunning(state);
+                if (_seekedInPattern && state == PlaybackState.Stopped && !_coordinator.IsPatternMode)
+                {
+                    SeekPosition = 0; // where the video is now
+                    _seekedInPattern = false;
+                }
                 StatusText = state switch
                 {
                     PlaybackState.Playing => "",
@@ -554,6 +560,10 @@ public partial class PlayerViewModel : ObservableObject
 
     private bool _opensAgain;          // on Play: a pattern cut off the opening of the video, or that failed
     private volatile bool _patternRan; // since the video was opened or played
+    private bool _seekedInPattern;     // then the time on the screen is one of the pattern
+
+    /// <summary>0 when it is not known; that is never saved.</summary>
+    private long PlaceInVideoMs => _seekedInPattern ? 0 : (long)SeekPosition;
 
     partial void OnCurrentVideoPathChanged(string value)
     {
@@ -845,7 +855,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         if (!_patternRan) return true;
         _patternRan = false;
-        if (!_saveLastPosition || SeekPosition >= 1000) return true; // the user chose a place since then
+        if (!_saveLastPosition || PlaceInVideoMs >= 1000) return true; // the user chose a place since then
         var load = _loadVersion;
         var stops = _coordinator.StopCount;
         var place = await GetResumePositionAsync(item);
@@ -854,6 +864,7 @@ public partial class PlayerViewModel : ObservableObject
         await _dispatcher.SendAsync(new SeekCommand(ms));
         if (load != _loadVersion || _coordinator.StopCount != stops || _coordinator.IsPatternMode) return false;
         SeekPosition = ms;
+        _seekedInPattern = false;
         return true;
     }
 
@@ -1040,7 +1051,7 @@ public partial class PlayerViewModel : ObservableObject
         var load = _loadVersion;
         var playing = IsVideoPlaying;
         var stops = _coordinator.StopCount;
-        var positionMs = (long)SeekPosition;
+        var positionMs = PlaceInVideoMs;
         IsScriptUnreadable = false;
         CurrentScriptPath = scriptPath;
         // "Save to video" and the offset belong to the pair, and this can be another script.
@@ -1163,6 +1174,7 @@ public partial class PlayerViewModel : ObservableObject
         // Set position explicitly after seek — stale TimeChanged events from
         // ResumeSeekPause's brief resume may have overwritten SeekPosition.
         SeekPosition = value;
+        _seekedInPattern = _coordinator.IsPatternMode;
         // Keep _isSeeking true briefly to absorb remaining queued Posts.
         // Cancel previous delay if a new seek arrives before it completes.
         await EndSeekingAsync(150);
@@ -1248,11 +1260,12 @@ public partial class PlayerViewModel : ObservableObject
         var leftId = _mediaJustEnded ? 0 : _currentMediaFileId;
         // Repeat: a position that was saved just before the end can still be there, and it belongs to the last time.
         var fromTheStart = _mediaJustEnded && item.Video.Id == _currentMediaFileId;
-        var leftPositionMs = (long)SeekPosition;
+        var leftPositionMs = PlaceInVideoMs;
         var leftPlayedMs = TakePlayedMs();
         _mediaJustEnded = false;
         _currentMediaFileId = 0; // set again once the new video is loaded
         SeekPosition = 0;
+        _seekedInPattern = false;
         _stepTarget = null;
 
         // Clear A-B loop, speed, equalizer, and per-video flags when loading a new track
@@ -1298,7 +1311,6 @@ public partial class PlayerViewModel : ObservableObject
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ClearMediaError();
         _opening = (item, paused, stops);
-        _patternRan = false;
         try
         {
             await _dispatcher.SendAsync(new LoadMediaCommand(
@@ -1361,7 +1373,7 @@ public partial class PlayerViewModel : ObservableObject
         bool IsOvertaken()
         {
             if (load != _loadVersion) return true;
-            if (!_patternRan && !_coordinator.IsPatternMode) return false;
+            if (!_coordinator.IsLoadCutOff && !_coordinator.IsPatternMode) return false;
             _opensAgain = true;
             return true;
         }
@@ -1486,7 +1498,7 @@ public partial class PlayerViewModel : ObservableObject
     public Task SaveProgressAsync()
     {
         var id = _mediaJustEnded ? 0 : _currentMediaFileId;
-        var positionMs = (long)SeekPosition;
+        var positionMs = PlaceInVideoMs;
         var playedMs = TakePlayedMs();
         _currentMediaFileId = 0;
         if (id <= 0) return Task.CompletedTask;
@@ -1577,6 +1589,7 @@ public partial class PlayerViewModel : ObservableObject
         _stepTarget = target;
         _stepAt = Environment.TickCount64;
         SeekPosition = target;
+        _seekedInPattern = _coordinator.IsPatternMode;
         TimeDisplay = FormatTime(target, _coordinator.DurationMs);
         try { await _dispatcher.SendAsync(new SeekCommand(target)); }
         finally
