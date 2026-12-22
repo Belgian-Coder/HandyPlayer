@@ -28,8 +28,6 @@ no new dependencies.
 - The explanations in Settings are larger, easier to read and in plain words.
 - Checked boxes, switched-on buttons and the open tab have the accent colour too.
 - Screen readers can name every button, slider and field.
-- A drive that is not connected can leave a folder with only a file of the system, such as
-  ".DS_Store". A scan no longer takes that for an emptied folder: the videos keep all their data.
 - Moving through a pattern no longer changes the saved place of the video.
 - A pattern that you start while a video is still opening no longer jumps to the place of the video.
 - A video that cannot be opened no longer shows the script and the tracks of the one before.

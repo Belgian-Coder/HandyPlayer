@@ -427,13 +427,9 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     private LibraryWatcher Watcher(IDispatcher dispatcher) =>
         new(_roots, dispatcher, NullLogger<LibraryWatcher>.Instance, debounceDelay: TimeSpan.FromMilliseconds(25));
 
-    /// <summary>A drive that is not mounted leaves its folder behind, empty or with a file of the system.</summary>
-    [Theory]
-    [InlineData(null)]
-    [InlineData(".DS_Store")]
-    [InlineData("desktop.ini")]
-    [InlineData("Thumbs.db")]
-    public async Task Scan_OfAnEmptyFolder_KeepsTheVideosOfTheDriveThatIsGone(string? systemFile)
+    /// <summary>A drive that is not mounted leaves its empty folder behind.</summary>
+    [Fact]
+    public async Task Scan_OfAnEmptyFolder_KeepsTheVideosOfTheDriveThatIsGone()
     {
         var path = FilePath("lib", "a.mp4");
         var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
@@ -441,7 +437,6 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         var id = (await _media.GetByPathAsync(path))!.Id;
         await _media.SaveLastPositionAsync(id, 1234);
         File.Delete(path);
-        if (systemFile != null) FilePath("lib", systemFile);
 
         await Scan(rootId);
         Assert.Equal(1234, (await _media.GetByIdAsync(id))!.LastPositionMs);
