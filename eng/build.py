@@ -152,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
         failed = next((c for c in result.get("commands", []) if c.get("exitCode")), {})
         step = " ".join(failed.get("argv", [])[:4]) or "?"
         print(f"{name:24} FAIL  on {host}: step '{step}' exit {failed.get('exitCode')}; log on {host}: {failed.get('log')}")
+        for test in result.get("failedTests", []):
+            print(f"{'':24}       failed test: {test}")
     return 1 if failures else 0
 
 
