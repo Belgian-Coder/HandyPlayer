@@ -44,17 +44,33 @@ $target = switch ($Suite) {
 }
 if (-not $Plan) { . "$PSScriptRoot/harness-env.ps1" }
 
+# The build tools show these names, one per line, when a run on another machine fails.
+function Write-FailedTests([datetime]$Since) {
+    if (-not $env:BUILD_RELEASE_FAILED_TESTS) { return }
+    try {
+        $names = Get-ChildItem $results -Filter *.trx -Recurse -ErrorAction Stop |
+            Where-Object LastWriteTime -ge $Since |
+            ForEach-Object { ([xml](Get-Content -Raw -LiteralPath $_.FullName)).TestRun.Results.UnitTestResult } |
+            Where-Object outcome -eq 'Failed' | ForEach-Object testName | Sort-Object -Unique
+        if ($names) { $names | Set-Content -LiteralPath $env:BUILD_RELEASE_FAILED_TESTS -Encoding utf8 }
+    }
+    catch { Write-Warning "Could not list the failed tests: $_" }
+}
+
 function Invoke-Step([string]$Name, [string[]]$Arguments) {
     Write-Host "==> $Name" -ForegroundColor Cyan
     if ($Plan) {
         Write-Host ('dotnet ' + (($Arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '))
         return
     }
+    $started = Get-Date
     $sw = [Diagnostics.Stopwatch]::StartNew()
     & dotnet @Arguments
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "FAILED: $Name (exit $LASTEXITCODE)" -ForegroundColor Red
-        exit $LASTEXITCODE
+        $code = $LASTEXITCODE
+        if ($Name -eq 'test') { Write-FailedTests $started }
+        Write-Host "FAILED: $Name (exit $code)" -ForegroundColor Red
+        exit $code
     }
     Write-Host ("    {0} ok in {1:n1}s" -f $Name, $sw.Elapsed.TotalSeconds) -ForegroundColor DarkGray
 }
