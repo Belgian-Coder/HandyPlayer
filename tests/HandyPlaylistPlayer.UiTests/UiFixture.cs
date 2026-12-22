@@ -154,7 +154,8 @@ public sealed class UiDriver(UiFixture fixture, MainWindow window, string scenar
     /// </summary>
     public async Task ClickAsync(string automationId)
     {
-        await WaitUntilAsync(() => TryFind(automationId) is { } c && ReceivesClick(c), $"'{automationId}' clickable");
+        await WaitUntilAsync(() => TryFind(automationId) is { } c && ReceivesClick(c), $"'{automationId}' clickable",
+            () => TryFind(automationId) is { } c ? $"the click goes to {WhatIsAt(c)}" : "it is not visible");
         ClickControl(Find(automationId));
     }
 
@@ -167,6 +168,13 @@ public sealed class UiDriver(UiFixture fixture, MainWindow window, string scenar
 
     private Point? Center(Control control) =>
         control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window);
+
+    private string WhatIsAt(Control control)
+    {
+        var hit = Center(control) is { } center ? window.InputHitTest(center) as Visual : null;
+        return hit == null ? "nothing" : string.Join(" < ", hit.GetSelfAndVisualAncestors().Take(8)
+            .Select(v => $"{v.GetType().Name}{(v.Name is { Length: > 0 } name ? $" '{name}'" : "")}"));
+    }
 
     private bool ReceivesClick(Control control) =>
         Center(control) is { } center && window.InputHitTest(center) is Visual hit
@@ -188,7 +196,7 @@ public sealed class UiDriver(UiFixture fixture, MainWindow window, string scenar
     }
 
     /// <summary>Polls (pumping the UI) until <paramref name="condition"/> holds; fails with <paramref name="what"/>.</summary>
-    public async Task WaitUntilAsync(Func<bool> condition, string what, int timeoutMs = 10_000)
+    public async Task WaitUntilAsync(Func<bool> condition, string what, Func<string>? why = null, int timeoutMs = 10_000)
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (true)
@@ -196,7 +204,7 @@ public sealed class UiDriver(UiFixture fixture, MainWindow window, string scenar
             Pump();
             if (condition()) return;
             if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"Timed out after {timeoutMs} ms waiting for: {what}");
+                throw new TimeoutException($"Timed out after {timeoutMs} ms waiting for: {what}{(why == null ? "" : $" ({why()})")}");
             await Task.Delay(20);
         }
     }
