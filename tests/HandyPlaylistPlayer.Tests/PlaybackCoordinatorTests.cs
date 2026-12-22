@@ -761,6 +761,23 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public async Task APatternDuringALoad_CutsItOff()
+    {
+        var opening = new TaskCompletionSource();
+        _player.LoadAsync("slow.mp4").Returns(opening.Task);
+        _player.When(p => p.StopAsync()).Do(_ => opening.TrySetResult());
+        _coordinator.SetMediaPlayer(_player);
+
+        var slow = _coordinator.LoadAsync("slow.mp4", null, TestContext.Current.CancellationToken);
+        await _coordinator.LoadPatternAsync(new FunscriptDocument { Actions = [new(0, 0), new(5000, 100)] }, TestContext.Current.CancellationToken);
+        await slow;
+        Assert.True(_coordinator.IsLoadCutOff);
+
+        await _coordinator.LoadAsync("a.mp4", null, TestContext.Current.CancellationToken);
+        Assert.False(_coordinator.IsLoadCutOff);
+    }
+
+    [Fact]
     public async Task AVideoThatHangsWhileItOpens_DoesNotHoldUpTheNextOne()
     {
         var opening = new TaskCompletionSource();
