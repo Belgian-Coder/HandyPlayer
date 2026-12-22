@@ -25,10 +25,10 @@ public partial class OverrideControlsViewModel : ObservableObject
     [ObservableProperty] private int _rangeMin;
     [ObservableProperty] private int _rangeMax = 100;
     [ObservableProperty] private int _offsetMs;
-    [ObservableProperty] private double _speedLimit;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SpeedLimitText))] private double _speedLimit; // 0 = off
     [ObservableProperty] private double _intensity = 100; // percentage: 100 = normal, 50 = half, 150 = amplified
     [ObservableProperty] private bool _invert;
-    [ObservableProperty] private double _edgeThreshold; // 0 = off, value = positions/sec threshold
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(EdgeThresholdText))] private double _edgeThreshold; // 0 = off, value = positions/sec threshold
     [ObservableProperty] private double _edgeReduction = 50; // percentage: 50 = half speed above threshold
     [ObservableProperty] private bool _isExpertMode;
     [ObservableProperty] private bool _isPanelVisible;
@@ -38,6 +38,10 @@ public partial class OverrideControlsViewModel : ObservableObject
     [ObservableProperty] private Playlist? _selectedPlaylistForPreset;
     [ObservableProperty] private string _videoOffsetStatus = "";
     [ObservableProperty] private string _presetStatus = "";
+
+    public string SpeedLimitText => SpeedText(SpeedLimit);
+    public string EdgeThresholdText => SpeedText(EdgeThreshold);
+    private static string SpeedText(double value) => value < 0.5 ? "Off" : $"{value:F0} u/s";
 
     // Set by PlayerViewModel on each file load
     public int CurrentVideoId { get; set; }

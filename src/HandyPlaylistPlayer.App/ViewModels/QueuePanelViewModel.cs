@@ -97,6 +97,12 @@ public partial class QueuePanelViewModel : ObservableObject
         _queue.CurrentItemChanged += OnCurrentItemChanged;
     }
 
+    /// <summary>Set by the main window.</summary>
+    public Action? OnLibraryWanted { get; set; }
+
+    [RelayCommand]
+    private void OpenLibrary() => OnLibraryWanted?.Invoke();
+
     [RelayCommand]
     private void TogglePanel() => IsVisible = !IsVisible;
 

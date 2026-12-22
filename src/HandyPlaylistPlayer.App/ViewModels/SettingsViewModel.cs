@@ -1134,7 +1134,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         if (_handyClient.Protocol == HandyProtocol.HSSP)
         {
-            CalibrationStatusText = "Calibration is for HDSP. With HSSP the Handy keeps the time itself: leave the offset at 0.";
+            CalibrationStatusText = "Calibration is for Streaming (HDSP). The Handy now plays the script by itself (HSSP) and keeps the time: leave the offset at 0.";
             return;
         }
         if (_coordinator.State is Core.Models.PlaybackState.Playing or Core.Models.PlaybackState.Buffering)

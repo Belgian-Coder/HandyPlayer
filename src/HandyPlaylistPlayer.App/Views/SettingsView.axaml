@@ -202,13 +202,13 @@
 
                         <Border Classes="card" IsVisible="{Binding IsHandyBackend}">
                             <StackPanel Spacing="8">
-                                <TextBlock Text="Handy Protocol" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
+                                <TextBlock Text="Who plays the script" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                                 <ComboBox SelectedIndex="{Binding SelectedProtocolIndex}" Width="320">
-                                    <ComboBoxItem Content="HDSP (Direct Streaming)" />
-                                    <ComboBoxItem Content="HSSP (Server Sync)" />
+                                    <ComboBoxItem Content="Streaming: this app (HDSP)" />
+                                    <ComboBoxItem Content="The Handy by itself (HSSP)" />
                                 </ComboBox>
-                                <TextBlock Text="HDSP streams positions directly — works with any script size. HSSP uploads the script for time-synced playback (may fail for large scripts); range, invert, speed limit, intensity and edging then have no effect."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="Streaming works with every script, and with all script settings. The Handy by itself keeps the time better on a slow connection, but very large scripts can fail, and of the script settings only the offset works."
+                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
 

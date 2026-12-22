@@ -175,6 +175,9 @@ public sealed class WindowKeysTests(UiFixture ui)
         {
             queue.Clear(); // another test can have left a video
             d.Screenshot("queue empty");
+            await d.ClickAsync("Queue.OpenLibrary");
+            Assert.IsType<LibraryViewModel>(d.Main.OverlayPage);
+            await d.ClickAsync("Nav.NowPlaying");
             queue.Enqueue(Enumerable.Range(1, 6).Select(i => new QueueItem
             {
                 Video = new MediaItem { Id = 9000 + i, Filename = $"Holiday part {i}.mp4", FullPath = $"/none/Holiday part {i}.mp4", Extension = ".mp4", DurationMs = 60_000 * i },
@@ -191,6 +194,8 @@ public sealed class WindowKeysTests(UiFixture ui)
             await Task.Delay(400); // the panel slides open
             d.Screenshot("script settings HSSP");
             Assert.True(d.Find("Overrides.OnlyOffset").Bounds.Height > 10);
+            var sliders = d.Find("Overrides.OnlyOffset").FindAncestorOfType<OverrideControlsView>()!.GetVisualDescendants().OfType<Slider>().ToList();
+            Assert.Equal(500, Assert.Single(sliders, x => x.IsEffectivelyEnabled).Maximum); // the offset
             settings.IsPanelVisible = settings.OnlyOffsetWorks = false;
         }
         finally

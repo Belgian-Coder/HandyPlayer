@@ -18,12 +18,12 @@
                 </StackPanel>
             </Grid>
 
-            <TextBlock Text="With HSSP the Handy plays the script file itself. Only the offset works; range, invert, speed limit, intensity and edging do not. Choose HDSP in Settings to use them."
+            <TextBlock Text="The Handy plays the script by itself (HSSP), so only the offset works. To use the other settings, choose Streaming (HDSP) in Settings, tab Device."
                        AutomationProperties.AutomationId="Overrides.OnlyOffset" TextWrapping="Wrap" FontWeight="SemiBold"
                        IsVisible="{Binding OnlyOffsetWorks}" />
 
             <!-- Range -->
-            <Grid ColumnDefinitions="96,*,40,*,40">
+            <Grid ColumnDefinitions="96,*,40,*,40" IsEnabled="{Binding !OnlyOffsetWorks}">
                 <TextBlock Text="Range" VerticalAlignment="Center" />
                 <Slider Grid.Column="1" Minimum="0" Maximum="100"
                         Value="{Binding RangeMin}" />
@@ -70,24 +70,18 @@
             </StackPanel>
 
             <!-- Invert + Speed Limit (side by side) -->
-            <Grid ColumnDefinitions="Auto,Auto,16,Auto,*,60">
+            <Grid ColumnDefinitions="Auto,Auto,16,Auto,*,60" IsEnabled="{Binding !OnlyOffsetWorks}">
                 <TextBlock Text="Invert" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <CheckBox Grid.Column="1" IsChecked="{Binding Invert}" />
                 <TextBlock Grid.Column="3" Text="Speed limit" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <Slider Grid.Column="4" Minimum="0" Maximum="500"
                         Value="{Binding SpeedLimit}" />
                 <TextBlock Grid.Column="5" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}"
-                           HorizontalAlignment="Center">
-                    <TextBlock.Text>
-                        <MultiBinding StringFormat="{}{0:F0} u/s">
-                            <Binding Path="SpeedLimit" />
-                        </MultiBinding>
-                    </TextBlock.Text>
-                </TextBlock>
+                           HorizontalAlignment="Center" Text="{Binding SpeedLimitText}" />
             </Grid>
 
             <!-- Intensity -->
-            <Grid ColumnDefinitions="96,*,60">
+            <Grid ColumnDefinitions="96,*,60" IsEnabled="{Binding !OnlyOffsetWorks}">
                 <TextBlock Text="Intensity" VerticalAlignment="Center" />
                 <Slider Grid.Column="1" Minimum="10" Maximum="200"
                         Value="{Binding Intensity}" />
@@ -102,18 +96,12 @@
             </Grid>
 
             <!-- Edging Throttle -->
-            <Grid ColumnDefinitions="96,*,60,80,*,60">
+            <Grid ColumnDefinitions="96,*,60,80,*,60" IsEnabled="{Binding !OnlyOffsetWorks}">
                 <TextBlock Text="Edging from" VerticalAlignment="Center" ToolTip.Tip="Moves faster than this (positions per second) get smaller. 0 = off." />
                 <Slider Grid.Column="1" Minimum="0" Maximum="500"
                         Value="{Binding EdgeThreshold}" />
                 <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}"
-                           HorizontalAlignment="Center">
-                    <TextBlock.Text>
-                        <MultiBinding StringFormat="{}{0:F0} u/s">
-                            <Binding Path="EdgeThreshold" />
-                        </MultiBinding>
-                    </TextBlock.Text>
-                </TextBlock>
+                           HorizontalAlignment="Center" Text="{Binding EdgeThresholdText}" />
                 <TextBlock Grid.Column="3" Text="Keep" VerticalAlignment="Center" HorizontalAlignment="Center"
                            ToolTip.Tip="How much of those moves is left (% of the original)" />
                 <Slider Grid.Column="4" Minimum="10" Maximum="90"

@@ -11,39 +11,29 @@
                 <TextBlock Text="{Binding HeaderText}"
                            FontWeight="SemiBold" FontSize="{StaticResource FontSizeSubtitle}" />
                 <StackPanel Orientation="Horizontal" Spacing="2">
-                    <StackPanel.Styles>
-                        <Style Selector="Button.mode-toggle">
-                            <Setter Property="Opacity" Value="0.5" />
-                        </Style>
-                        <Style Selector="Button.mode-active">
-                            <Setter Property="Opacity" Value="1.0" />
-                        </Style>
-                    </StackPanel.Styles>
                     <!-- Shuffle -->
                     <Button Command="{Binding CycleShuffleModeCommand}"
                             Padding="6,5" MinWidth="30" MinHeight="28"
-                            Classes="mode-toggle"
-                            Classes.mode-active="{Binding IsShuffleActive}"
+                            Classes.accent="{Binding IsShuffleActive}"
                             AutomationProperties.Name="{Binding ShuffleModeText}"
                             ToolTip.Tip="{Binding ShuffleModeText}">
                         <StackPanel Orientation="Horizontal" Spacing="2">
                         <PathIcon Data="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"
                                    Width="14" Height="14" />
-                            <TextBlock Text="{Binding ShuffleBadge}" FontSize="{StaticResource FontSizeCaption}" VerticalAlignment="Center"
+                            <TextBlock Text="{Binding ShuffleBadge}" FontSize="{StaticResource FontSizeSmall}" FontWeight="SemiBold" VerticalAlignment="Center"
                                        IsVisible="{Binding IsShuffleActive}" />
                         </StackPanel>
                     </Button>
                     <!-- Repeat -->
                     <Button Command="{Binding CycleRepeatModeCommand}"
                             Padding="6,5" MinWidth="30" MinHeight="28"
-                            Classes="mode-toggle"
-                            Classes.mode-active="{Binding IsRepeatActive}"
+                            Classes.accent="{Binding IsRepeatActive}"
                             AutomationProperties.Name="{Binding RepeatModeText}"
                             ToolTip.Tip="{Binding RepeatModeText}">
                         <StackPanel Orientation="Horizontal" Spacing="2">
                         <PathIcon Data="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"
                                    Width="14" Height="14" />
-                            <TextBlock Text="{Binding RepeatBadge}" FontSize="{StaticResource FontSizeCaption}" VerticalAlignment="Center"
+                            <TextBlock Text="{Binding RepeatBadge}" FontSize="{StaticResource FontSizeSmall}" FontWeight="SemiBold" VerticalAlignment="Center"
                                        IsVisible="{Binding IsRepeatActive}" />
                         </StackPanel>
                     </Button>
@@ -189,9 +179,12 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <!-- After the list: its background would cover the text -->
-                <TextBlock Text="The queue is empty. Play a video or a playlist, or add videos from the library."
-                           TextWrapping="Wrap" TextAlignment="Center" Opacity="0.6" Margin="16,24" IsHitTestVisible="False"
-                           IsVisible="{Binding !Items.Count}" />
+                <StackPanel Spacing="12" Margin="16,24" VerticalAlignment="Top" IsVisible="{Binding !Items.Count}">
+                    <TextBlock Text="The queue is empty. Play a video or a playlist, or add videos from the library."
+                               TextWrapping="Wrap" TextAlignment="Center" />
+                    <Button Content="Open Library" HorizontalAlignment="Center" Command="{Binding OpenLibraryCommand}"
+                            AutomationProperties.AutomationId="Queue.OpenLibrary" />
+                </StackPanel>
 
                 <!-- Drop indicator line — positioned by code-behind during drag -->
                 <Border x:Name="DropIndicator" IsVisible="False" IsHitTestVisible="False"
