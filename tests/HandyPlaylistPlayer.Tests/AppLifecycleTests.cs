@@ -18,7 +18,7 @@ public class AppLifecycleTests
         AppShutdown.Run(coordinator,
             () => throw new InvalidOperationException("calibration"),
             [() => throw new InvalidOperationException("queue"), () => Task.Delay(Timeout.Infinite, TestContext.Current.CancellationToken)],
-            () => { disposed = true; return Task.CompletedTask; });
+            () => { disposed = true; return Task.CompletedTask; }, () => false);
 
         coordinator.Received(1).EmergencyStopAsync();
         Assert.True(disposed);
@@ -36,7 +36,7 @@ public class AppLifecycleTests
             Volatile.Write(ref stopped, true);
         });
 
-        AppShutdown.Run(coordinator, () => { }, [], () => { stoppedAtDispose = Volatile.Read(ref stopped); return Task.CompletedTask; });
+        AppShutdown.Run(coordinator, () => { }, [], () => { stoppedAtDispose = Volatile.Read(ref stopped); return Task.CompletedTask; }, () => false);
 
         Assert.True(stoppedAtDispose);
     }
@@ -75,9 +75,22 @@ public class AppLifecycleTests
     public void ACrash_StopsTheDevice()
     {
         var coordinator = Substitute.For<IPlaybackCoordinator>();
-        AppShutdown.OnCrash(() => coordinator, new InvalidOperationException("crash"));
+        AppShutdown.OnCrash(() => coordinator, new InvalidOperationException("crash"), () => false);
         coordinator.Received(1).EmergencyStopAsync();
 
-        AppShutdown.OnCrash(() => throw new ObjectDisposedException("services"), "no exception"); // while closing
+        AppShutdown.OnCrash(() => throw new ObjectDisposedException("services"), "no exception", () => false); // while closing
+    }
+
+    /// <summary>With HSSP the device goes on alone, so a stop that needs its third attempt gets the time for it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Shutdown_WaitsLonger_OnlyForADeviceThatCanStillMove(bool moves)
+    {
+        var stop = Task.Delay(1000, CancellationToken.None);
+
+        AppShutdown.WaitForTheDevice(stop, () => moves, TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(30));
+
+        Assert.Equal(moves, stop.IsCompleted);
     }
 }

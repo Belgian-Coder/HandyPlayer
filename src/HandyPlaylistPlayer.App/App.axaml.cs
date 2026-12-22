@@ -94,6 +94,7 @@ public partial class App : Application
     }
 
     private static FileStream? _instanceLock;
+    private static bool _logs;
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -103,6 +104,10 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            // Only in a folder that exists: making it here would keep the data of the old app name from being taken over.
+            // Not beside a HandyPlayer that runs: it writes the same file.
+            if (!_logs && ex is not AlreadyRunningException && Directory.Exists(DataDir))
+                try { Log.Logger = CreateLogger(DataDir); } catch { /* the window says what is wrong */ }
             Log.Fatal(ex, "HandyPlayer cannot start");
             if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) throw;
             desktop.MainWindow = StartupProblem.CreateWindow(ex, DataDir);
@@ -124,7 +129,8 @@ public partial class App : Application
         var provider = services.BuildServiceProvider();
         Services = provider;
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            AppShutdown.OnCrash(() => provider.GetRequiredService<IPlaybackCoordinator>(), e.ExceptionObject);
+            AppShutdown.OnCrash(() => provider.GetRequiredService<IPlaybackCoordinator>(), e.ExceptionObject,
+                () => provider.GetRequiredService<PlayerViewModel>().IsDeviceStopMissing);
 
         // Run migrations synchronously on thread pool to avoid SynchronizationContext deadlock.
         // This must complete before ViewModels access the DB, and must be synchronous
@@ -170,7 +176,8 @@ public partial class App : Application
                 provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false);
             },
             [player.SaveProgressAsync, () => SaveQueueAsync(provider, wasPlaying)],
-            () => provider.DisposeAsync().AsTask());
+            () => provider.DisposeAsync().AsTask(),
+            () => player.IsDeviceStopMissing);
         Log.CloseAndFlush();
         _instanceLock?.Dispose();
     }
@@ -194,6 +201,14 @@ public partial class App : Application
             Directory.Move(oldDir, DataDir);
     }
 
+    private static Serilog.Core.Logger CreateLogger(string dataDir) => new LoggerConfiguration()
+        .MinimumLevel.Debug()
+        .WriteTo.File(
+            Path.Combine(dataDir, "logs", "app-.log"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 7)
+        .CreateLogger();
+
     private static void ConfigureServices(IServiceCollection services)
     {
         var dataDir = DataDir;
@@ -201,14 +216,9 @@ public partial class App : Application
         Directory.CreateDirectory(dataDir);
 
         // Logging
-        var logger = new LoggerConfiguration()
-            .MinimumLevel.Debug()
-            .WriteTo.File(
-                Path.Combine(dataDir, "logs", "app-.log"),
-                rollingInterval: RollingInterval.Day,
-                retainedFileCountLimit: 7)
-            .CreateLogger();
+        var logger = CreateLogger(dataDir);
         Log.Logger = logger; // for starting and closing, where no service is available
+        _logs = true;
 
         services.AddLogging(builder =>
         {
@@ -466,16 +476,19 @@ public partial class App : Application
             using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath};Default Timeout=2");
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"SELECT key, value FROM app_settings WHERE key IN ('{SettingKeys.AppTheme}', '{SettingKeys.AccentColor}')";
+            cmd.CommandText = $"SELECT key, value FROM app_settings WHERE key IN ('{SettingKeys.AppTheme}', '{SettingKeys.AccentColor}', "
+                + $"'{SettingKeys.CustomBgColor}', '{SettingKeys.CustomTextColor}', '{SettingKeys.CustomHighlightTextColor}', '{SettingKeys.CustomButtonColor}')";
             using var reader = cmd.ExecuteReader();
 
             string? themeName = null, accentName = null;
+            var own = new Dictionary<string, Avalonia.Media.Color>();
             while (reader.Read())
             {
                 var key = reader.GetString(0);
                 var val = reader.GetString(1);
                 if (key == SettingKeys.AppTheme)   themeName  = val;
                 if (key == SettingKeys.AccentColor) accentName = val;
+                if (key.StartsWith("custom_", StringComparison.Ordinal) && Avalonia.Media.Color.TryParse(val, out var color)) own[key] = color;
             }
 
             // Apply theme first (also sets default accent); then override with saved accent if any
@@ -491,6 +504,10 @@ public partial class App : Application
             {
                 Themes.AccentColors.Apply(Themes.AccentColors.GetByName(accentName));
             }
+
+            Avalonia.Media.Color? Own(string key) => own.TryGetValue(key, out var color) ? color : null;
+            Themes.AppThemes.ApplyCustomColors(Own(SettingKeys.CustomBgColor), Own(SettingKeys.CustomTextColor),
+                Own(SettingKeys.CustomHighlightTextColor), Own(SettingKeys.CustomButtonColor));
         }
         catch { /* non-fatal — defaults will be used */ }
     }
