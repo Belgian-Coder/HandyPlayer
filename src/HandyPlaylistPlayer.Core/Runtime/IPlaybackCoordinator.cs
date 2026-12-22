@@ -29,8 +29,8 @@ public interface IPlaybackCoordinator
     /// </summary>
     int StopCount { get; }
 
-    /// <summary>Duration for a move of the device to 0, within the speed limit.</summary>
-    int MoveToBottomMs { get; }
+    /// <summary>Sends the device to 0, within the speed limit. The next play waits until it is there.</summary>
+    Task MoveToBottomAsync();
 
     event EventHandler<PlaybackState> PlaybackStateChanged;
     event EventHandler<long> PositionChanged;

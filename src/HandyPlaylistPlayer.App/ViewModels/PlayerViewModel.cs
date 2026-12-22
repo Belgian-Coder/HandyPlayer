@@ -391,7 +391,7 @@ public partial class PlayerViewModel : ObservableObject
                 {
                     // Play may have been pressed again by now; a stroke to the bottom would fight the script.
                     if (_coordinator.State != PlaybackState.Paused) return;
-                    try { await _handyClient.SendPositionAsync(0, _coordinator.MoveToBottomMs); }
+                    try { await _coordinator.MoveToBottomAsync(); }
                     catch { }
                 });
             }
@@ -792,7 +792,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         try
         {
-            await _handyClient.SendPositionAsync(0, _coordinator.MoveToBottomMs);
+            await _coordinator.MoveToBottomAsync();
         }
         catch (Exception ex)
         {
@@ -808,7 +808,7 @@ public partial class PlayerViewModel : ObservableObject
         // Pausing already sends the device to the bottom.
         if (!wasPlaying && _handyClient != null && _handyClient.ConnectionState == DeviceConnectionState.Connected)
         {
-            try { await _handyClient.SendPositionAsync(0, _coordinator.MoveToBottomMs); }
+            try { await _coordinator.MoveToBottomAsync(); }
             catch { }
         }
     }

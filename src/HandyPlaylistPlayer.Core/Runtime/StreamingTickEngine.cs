@@ -32,6 +32,9 @@ public class StreamingTickEngine : IDisposable
     /// </summary>
     public Action? BottomReached { get; init; }
 
+    /// <summary>When the device arrives at 0 (<see cref="Environment.TickCount64"/>). With a speed limit it is not interrupted.</summary>
+    public long AtBottomTicks { get; init; }
+
     public StreamingTickEngine(
         IMediaPlayer mediaPlayer,
         IDeviceBackend device,
@@ -117,6 +120,9 @@ public class StreamingTickEngine : IDisposable
         const long SummaryIntervalMs = 5000;
         try
         {
+            if (_pipeline.Settings.SpeedLimit is > 0 && AtBottomTicks - Environment.TickCount64 is > 0 and var rest)
+                await Task.Delay((int)rest, ct);
+
             if (BottomReached != null && _pipeline.Settings.SpeedLimit is > 0)
             {
                 try
