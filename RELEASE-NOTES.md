@@ -16,7 +16,8 @@ the library, the queue and the keyboard do what you expect. It has no new depend
 - "Reset" in the script settings no longer sends the offset 0 for a moment.
 - Closing the app waits for every attempt to stop a device that still moves.
 - A line in a script without a time or a position is left out. It sent the device all the way down.
-- The preset of a playlist ends with that playlist. The next one gets your own settings back.
+- The preset of a playlist ends with that playlist. What you play next gets your
+  own settings back.
 
 ## Playing
 

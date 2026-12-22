@@ -158,28 +158,27 @@ public partial class OverrideControlsViewModel : ObservableObject
     }
 
     private Preset? _beforePlaylist; // the settings of the user, while the preset of a playlist replaces them
+    private Preset? _ofPlaylist;     // what that preset made of them
 
-    /// <summary>A playlist can have its own preset. The next playlist without one gets the settings back that were there before.</summary>
-    public void ApplyPlaylistPreset(int playlistId)
+    /// <summary>
+    /// A playlist can have its own preset. What plays next without one gets the settings back that were there before,
+    /// except those that the user changed meanwhile.
+    /// </summary>
+    /// <param name="playlistId">Null when something else than a playlist starts.</param>
+    public void ApplyPlaylistPreset(int? playlistId)
     {
-        if (SelectedPreset?.PlaylistId == null) _beforePlaylist = null; // the user chose something else since
-        if (Presets.FirstOrDefault(p => p.PlaylistId == playlistId) is { } preset)
+        if (SelectedPreset?.Id != _ofPlaylist?.Id) _beforePlaylist = null; // the user chose something else since
+        var preset = playlistId == null ? null : Presets.FirstOrDefault(p => p.PlaylistId == playlistId);
+        if (preset != null)
         {
-            _beforePlaylist ??= SelectedPreset?.PlaylistId != null ? null : new Preset
-            {
-                Id = SelectedPreset?.Id ?? 0,
-                RangeMin = RangeMin,
-                RangeMax = RangeMax,
-                SpeedLimit = SpeedLimit,
-                Intensity = Intensity / 100,
-                Invert = Invert,
-                EdgeThreshold = EdgeThreshold,
-                EdgeReduction = EdgeReduction / 100,
-            };
+            if (preset == SelectedPreset) return; // it plays again, with the changes of the user
+            _beforePlaylist = _beforePlaylist != null ? Restored(_beforePlaylist) : Now(SelectedPreset?.Id ?? 0);
             SelectedPreset = preset;
+            _ofPlaylist = Now(preset.Id);
         }
-        else if (_beforePlaylist is { } before)
+        else if (_beforePlaylist != null)
         {
+            var before = Restored(_beforePlaylist);
             _beforePlaylist = null;
             _reloading = true; // only show the name: the values follow
             try { SelectedPreset = Presets.FirstOrDefault(p => p.Id == before.Id); }
@@ -187,6 +186,32 @@ public partial class OverrideControlsViewModel : ObservableObject
             before.OffsetMs = SelectedPreset?.OffsetMs ?? 0;
             OnSelectedPresetChanged(before);
         }
+    }
+
+    private Preset Now(int presetId) => new()
+    {
+        Id = presetId,
+        RangeMin = RangeMin,
+        RangeMax = RangeMax,
+        SpeedLimit = SpeedLimit,
+        Intensity = Intensity / 100,
+        Invert = Invert,
+        EdgeThreshold = EdgeThreshold,
+        EdgeReduction = EdgeReduction / 100,
+    };
+
+    private Preset Restored(Preset before)
+    {
+        if (_ofPlaylist is not { } applied) return before;
+        var now = Now(before.Id);
+        if (now.RangeMax == applied.RangeMax) now.RangeMax = before.RangeMax;
+        now.RangeMin = Math.Min(now.RangeMin == applied.RangeMin ? before.RangeMin : now.RangeMin, now.RangeMax);
+        if (now.SpeedLimit == applied.SpeedLimit) now.SpeedLimit = before.SpeedLimit;
+        if (now.Intensity == applied.Intensity) now.Intensity = before.Intensity;
+        if (now.Invert == applied.Invert) now.Invert = before.Invert;
+        if (now.EdgeThreshold == applied.EdgeThreshold) now.EdgeThreshold = before.EdgeThreshold;
+        if (now.EdgeReduction == applied.EdgeReduction) now.EdgeReduction = before.EdgeReduction;
+        return now;
     }
 
     [RelayCommand]
@@ -306,11 +331,12 @@ public partial class OverrideControlsViewModel : ObservableObject
     private async Task DeletePreset()
     {
         if (SelectedPreset == null) return;
-        var name = SelectedPreset.Name;
+        var (id, name) = (SelectedPreset.Id, SelectedPreset.Name);
         try
         {
-            await _dispatcher.SendAsync(new DeletePresetCommand(SelectedPreset.Id));
-            SelectedPreset = null;
+            await _dispatcher.SendAsync(new DeletePresetCommand(id));
+            ApplyPlaylistPreset(null); // of a playlist: the settings from before it
+            if (SelectedPreset?.Id == id) SelectedPreset = null;
             await LoadPresetsAsync();
             PresetStatus = $"Deleted '{name}'.";
         }

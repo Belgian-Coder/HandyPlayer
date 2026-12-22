@@ -199,7 +199,10 @@ public partial class PlaylistListViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load playlist items for playlist {Id}", playlist.Id);
-            if (version == Volatile.Read(ref _loadItemsVersion)) StatusText = $"Cannot load '{playlist.Name}': {ex.Message}";
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (version == Volatile.Read(ref _loadItemsVersion)) StatusText = $"Cannot load '{playlist.Name}': {ex.Message}";
+            });
         }
     }
 
@@ -343,7 +346,7 @@ public partial class PlaylistListViewModel : ObservableObject
         var playlist = SelectedPlaylist; // another one can be selected during the lookup
         var items = await BuildQueueItemsAsync(SelectedPlaylistItems);
         if (_coordinator.StopCount != stops) return; // stopped meanwhile
-        ApplyPreset(playlist);
+        _overrideControls.ApplyPlaylistPreset(playlist?.Id);
         // Play All plays in order, also when shuffle was on.
         _queue.ShuffleMode = shuffle ? ShuffleMode.ShuffleOnce : ShuffleMode.Off;
         _queue.Clear();
@@ -475,11 +478,6 @@ public partial class PlaylistListViewModel : ObservableObject
             _logger.LogError(ex, "Failed to import M3U");
             StatusText = $"Import failed: {ex.Message}";
         }
-    }
-
-    private void ApplyPreset(Playlist? playlist)
-    {
-        if (playlist != null) _overrideControls.ApplyPlaylistPreset(playlist.Id);
     }
 
     private async Task<List<QueueItem>> BuildQueueItemsAsync(IEnumerable<MediaItem> items)

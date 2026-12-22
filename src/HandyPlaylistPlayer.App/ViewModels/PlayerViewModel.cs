@@ -931,6 +931,7 @@ public partial class PlayerViewModel : ObservableObject
                     Extension = ".funscript",
                     IsScript  = true,
                 };
+                OverrideControls.ApplyPlaylistPreset(null);
                 _queue.Clear();
                 _queue.Enqueue([new QueueItem { Video = videoItem, Script = scriptItem }]);
                 _queue.JumpTo(0);

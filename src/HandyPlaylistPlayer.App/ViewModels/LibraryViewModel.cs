@@ -391,11 +391,15 @@ public partial class LibraryViewModel : ObservableObject
 
         if (_coordinator.StopCount != stops) return; // stopped meanwhile
         var queueItem = new QueueItem { Video = item.MediaItem, Script = script };
+        OnPlaylistEnds?.Invoke();
         _queue.Clear();
         _queue.Enqueue([queueItem]);
         _queue.Next();
         OnPlaybackStarted?.Invoke();
     }
+
+    /// <summary>Set by the main window: a playlist can have its own script settings, and this video is not of a playlist.</summary>
+    public Action? OnPlaylistEnds { get; set; }
 
     /// <summary>Set by the main window: shows the video, which plays behind this page.</summary>
     public Action? OnPlaybackStarted { get; set; }

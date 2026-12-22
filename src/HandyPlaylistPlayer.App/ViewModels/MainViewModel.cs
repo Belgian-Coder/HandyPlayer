@@ -100,6 +100,7 @@ public partial class MainViewModel : ObservableObject
             SelectedNavIndex = 1;
         };
         _libraryViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
+        _libraryViewModel.OnPlaylistEnds = () => _playerViewModel.OverrideControls.ApplyPlaylistPreset(null);
         _playerViewModel.OnConnectionKeyMissing = () =>
         {
             _settingsViewModel.ShowConnectionTab();

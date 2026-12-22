@@ -168,7 +168,7 @@ public partial class QueuePanelViewModel : ObservableObject
         if (gone.Contains(video.Id))
         {
             // By id: the list can be made again while the question is open, and the video can be in it twice.
-            _queue.Remove(_queue.Items.Where(q => q == item.QueueItem || (video.Id > 0 && q.Video.Id == video.Id)).ToHashSet());
+            _queue.Remove(_queue.Items.Where(q => q == item.QueueItem || (video.Id > 0 && q.Video.Id == video.Id) || q.Video.FullPath == video.FullPath).ToHashSet());
         }
         else
         {

@@ -155,6 +155,16 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             overrides.RangeMax = 50;
             overrides.ApplyPlaylistPreset(8);
             Assert.Equal((20, 50, 150, 70), Now());
+
+            // Too strong, so lowered: that choice stays, also when something else than a playlist starts.
+            overrides.ApplyPlaylistPreset(5);
+            overrides.Intensity = 40;
+            overrides.ApplyPlaylistPreset(null);
+            Assert.Equal((20, 50, 150, 40), Now());
+
+            overrides.ApplyPlaylistPreset(5);
+            WaitFor(overrides.DeletePresetCommand.ExecuteAsync(null));
+            Assert.Equal((20, 50, 150, 40), Now());
         });
     }
 
