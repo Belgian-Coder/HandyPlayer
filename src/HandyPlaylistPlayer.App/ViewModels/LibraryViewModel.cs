@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia.Controls;
@@ -153,7 +154,7 @@ public partial class LibraryViewModel : ObservableObject
 
     private static readonly TimeSpan FileCheckInterval = TimeSpan.FromMinutes(5);
     private HashSet<int> _checkedIds = [];
-    private DateTime _checkedAt;
+    private long _checkedAt;
 
     [ObservableProperty] private string _title = "Library";
     private void UpdateTitle() => Title = $"Library - {Items.Count} items";
@@ -224,9 +225,9 @@ public partial class LibraryViewModel : ObservableObject
             // And the newest list, also when a newer load was shown: an older one misses the pictures of new videos.
             var activeIds = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
                 _allItems.Where(i => !i.MediaItem.IsScript).Select(i => i.MediaItem.Id).ToHashSet());
-            if (!checkFiles && activeIds.SetEquals(_checkedIds) && DateTime.UtcNow - _checkedAt < FileCheckInterval) return;
+            if (!checkFiles && activeIds.SetEquals(_checkedIds) && Stopwatch.GetElapsedTime(_checkedAt) < FileCheckInterval) return;
             _checkedIds = activeIds;
-            _checkedAt = DateTime.UtcNow;
+            _checkedAt = Stopwatch.GetTimestamp();
 
             // Clean up thumbnail files for items no longer in the library
             _ = Task.Run(() => _thumbnailService.DeleteOrphanedThumbnails(activeIds));

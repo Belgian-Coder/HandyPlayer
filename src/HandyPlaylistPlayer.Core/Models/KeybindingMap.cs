@@ -36,18 +36,8 @@ public class KeybindingMap
 
     public static KeybindingMap FromJson(string json)
     {
-        try { return WithoutTab(WithKeyNames(JsonSerializer.Deserialize<KeybindingMap>(json, JsonOptions) ?? new())); }
+        try { return WithoutTab(JsonSerializer.Deserialize<KeybindingMap>(json, JsonOptions) ?? new()); }
         catch { return new(); }
-    }
-
-    private static KeybindingMap WithKeyNames(KeybindingMap map)
-    {
-        foreach (var action in ActionDisplayNames.Keys)
-        {
-            var property = typeof(KeybindingMap).GetProperty(action)!;
-            if (property.GetValue(map) is string key) property.SetValue(map, KeyName(key));
-        }
-        return map;
     }
 
     /// <summary>
@@ -66,13 +56,9 @@ public class KeybindingMap
         return map;
     }
 
-    /// <summary>Two keys have two names, and pressing one gives the name that nobody uses.</summary>
-    public static string KeyName(string key) => key switch { "Next" => "PageDown", "Prior" => "PageUp", _ => key };
-
     /// <summary>Returns the action name for a given key string, or null if not bound.</summary>
     public string? GetAction(string keyName)
     {
-        keyName = KeyName(keyName);
         if (keyName == PlayPause) return nameof(PlayPause);
         if (keyName == Escape) return nameof(Escape);
         if (keyName == Fullscreen || keyName == FullscreenAlt) return nameof(Fullscreen);

@@ -138,6 +138,47 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.False(_player.HasMultipleTracks);
     }
 
+    /// <summary>The pattern sent the video back to its start, or came while the video was still being opened.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlayAfterAPattern_OpensTheVideoAgain_WithItsPosition(bool duringTheLoad)
+    {
+        _media.GetByIdAsync(1).Returns(Item(1, 60_000).Video);
+        var script = new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] };
+        _coordinator.CurrentScript.Returns(script);
+        TaskCompletionSource<Unit>? opening = duringTheLoad ? HoldLoad(1) : null;
+        await PlayFromAQueue();
+        _coordinator.IsPatternMode.Returns(true);
+        _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
+        opening?.SetResult(Unit.Value);
+        await Pump();
+        _coordinator.IsPatternMode.Returns(false);
+        _dispatcher.ClearReceivedCalls();
+
+        for (var i = 0; i < 2; i++)
+        {
+            avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
+            await Pump();
+        }
+
+        // The first time from where the user was, the second time it is just Play
+        await _dispatcher.Received(1).SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+        await _dispatcher.Received(1).SendAsync(new SeekCommand(60_000), Arg.Any<CancellationToken>());
+        await _dispatcher.Received(2).SendAsync(new PlayPauseCommand(false), Arg.Any<CancellationToken>());
+        Assert.Same(script, _player.CurrentScript);
+    }
+
+    [Fact]
+    public async Task PlayWithoutAVideo_AsksForOne()
+    {
+        CreateViewModel();
+        avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
+        await Pump();
+        Assert.Equal("Open a video first", _player.StatusText);
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public void TheSpeedButtons_StopAtTheEnds()
     {

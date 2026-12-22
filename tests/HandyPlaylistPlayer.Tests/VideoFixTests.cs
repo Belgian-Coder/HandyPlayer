@@ -168,11 +168,6 @@ public sealed class VideoFixTests : IClassFixture<AvaloniaTestFixture>
             Assert.False(vm.IsCapturingKey);
             Assert.Equal("Space is already used by Play / Pause.", vm.KeyCaptureMessage);
 
-            // The name that a press of Page Down gives
-            vm.StartKeyCaptureCommand.Execute(seek);
-            vm.ApplyCapturedKey(Avalonia.Input.Key.PageDown.ToString());
-            Assert.Equal("Right", seek.Key);
-
             // The + of the number pad belongs to Play now, and comes with the other + when that is for nudging
             Use("NudgePlus", "K");
             Use("PlayPause", "Add");
@@ -185,16 +180,6 @@ public sealed class VideoFixTests : IClassFixture<AvaloniaTestFixture>
                 vm.ApplyCapturedKey(key);
             }
         });
-    }
-
-    [Fact]
-    public void PageUpAndPageDown_AreShortcuts()
-    {
-        var map = new KeybindingMap();
-        Assert.Equal("NextTrack", map.GetAction(Avalonia.Input.Key.PageDown.ToString()));
-        Assert.Equal("PrevTrack", map.GetAction(Avalonia.Input.Key.PageUp.ToString()));
-        // An earlier version saved the other name
-        Assert.Equal("ToggleMute", KeybindingMap.FromJson(new KeybindingMap { NextTrackAlt = "", ToggleMute = "Next" }.ToJson()).GetAction("Next"));
     }
 
     [Fact]

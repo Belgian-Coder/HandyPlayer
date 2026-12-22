@@ -15,6 +15,9 @@ no new dependencies.
 - After a command that got lost, a calibration or an emergency stop, the first move is slow.
 - A jump past the end of the script also moves the device to where the script ends.
 - Edging no longer goes back up to the script at the start of a long stroke.
+- A pause waits for the last move to arrive before it sends the device down. On a slow network the
+  device could stay up.
+- When a video ends just as you stop it, the next one no longer starts.
 
 ## The app
 
@@ -24,13 +27,14 @@ no new dependencies.
   use + or -.
 - Checked boxes, switched-on buttons and the open tab have the accent colour too.
 - Screen readers can name every button, slider and field.
-- After a pattern has stopped, Play starts the video that is on the screen. It started the
-  pattern again.
+- After a pattern has stopped, Play goes on with the video that is on the screen. It started
+  the pattern again.
 - A video that cannot be opened no longer shows the script and the tracks of the one before.
 - Subtitles no longer go off and on again just after the start of a video.
 - "Auto-load matching subtitle files" off really loads none.
-- Page Up and Page Down work as the shortcuts that Settings shows. The + and - of the number
-  pad can no longer get two jobs.
+- Page Up and Page Down scroll Settings and the other pages. They started another video, and
+  with it the device.
+- The + and - of the number pad can no longer get two jobs.
 - Move Up and Move Down in a playlist work with a search too.
 - "Date Added" is the day in your own time zone.
 - A change of the computer clock can no longer spoil the timing of the device or hang the pictures

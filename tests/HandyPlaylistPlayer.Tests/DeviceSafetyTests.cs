@@ -4,6 +4,7 @@ using System.Net;
 using System.Text.Json;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Devices.HandyApi;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -958,6 +959,26 @@ public class DeviceSafetyTests
         public override void Post(SendOrPostCallback d, object? state) { }
     }
 
+    /// <summary>A pause sends the device down. A move that was still on its way arrived after that, and it stayed up.</summary>
+    [Fact]
+    public async Task Hdsp_ThePauseWaits_ForTheAnswerOfTheMoveBefore()
+    {
+        var answer = new TaskCompletionSource<string>();
+        var count = 0;
+        var api = new FakeApi(c => c == "xpt" && Interlocked.Increment(ref count) == 1 ? answer.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        var coordinator = new PlaybackCoordinator(Substitute.For<IFunscriptParser>(), NullLogger<PlaybackCoordinator>.Instance);
+        coordinator.SetDeviceBackend(client);
+        await client.SendPositionAsync(100, 150, Ct);
+        var down = coordinator.MoveToBottomAsync();
+        await Task.Delay(100, Ct);
+        Assert.Equal(1, api.Count("xpt"));
+        answer.SetResult(Ok);
+        await down;
+        await WaitFor(() => api.Count("xpt") == 2, "the move to 0");
+    }
+
     /// <summary>Half of the rounds had the old time: the result was in the middle, and nothing noticed it later.</summary>
     [Fact]
     public async Task AJumpOfTheClock_DuringTheTimeSync_IsMeasuredAgain()
@@ -972,7 +993,22 @@ public class DeviceSafetyTests
         api.OnTime = () => { if (++rounds == 3) clock += TimeSpan.FromSeconds(90); return Task.CompletedTask; };
 
         await sync.SyncAsync(http, rounds: 6, ct: Ct);
+        Assert.InRange(sync.GetEstimatedServerTime() - before, -500, 500);
 
+        // It jumps again in the second measurement: then the time is not known
+        rounds = 0;
+        api.OnTime = () => { if (++rounds % 6 == 3) clock += TimeSpan.FromSeconds(90); return Task.CompletedTask; };
+        await sync.SyncAsync(http, rounds: 6, ct: Ct);
+        Assert.False(sync.IsSynced);
+        api.OnTime = () => { if (++rounds == 3) clock += TimeSpan.FromSeconds(90); return Task.CompletedTask; };
+        await sync.SyncAsync(http, rounds: 6, ct: Ct);
+
+        // Also in the short measurement: that one waits for the next time
+        rounds = 0;
+        await sync.ProbeRttAsync(http, Ct);
+        Assert.True(sync.ClockJumped);
+        await sync.ProbeRttAsync(http, Ct);
+        Assert.False(sync.ClockJumped);
         Assert.InRange(sync.GetEstimatedServerTime() - before, -500, 500);
     }
 

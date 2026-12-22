@@ -368,6 +368,7 @@ public partial class PlayerViewModel : ObservableObject
 
         _coordinator.PlaybackStateChanged += (_, state) =>
         {
+            if (_coordinator.IsPatternMode) _opensAgain = true;
             // A pattern runs on its own clock and script; it is not watch time of the loaded video.
             var videoPlays = state == PlaybackState.Playing && ReferenceEquals(_coordinator.CurrentScript, CurrentScript);
             lock (_playTime)
@@ -551,11 +552,10 @@ public partial class PlayerViewModel : ObservableObject
         SafeFireAndForget(LoadSeekStepAsync());
     }
 
-    private bool _videoRemoved; // it is still in the video engine, but Play must not start it again
+    private volatile bool _opensAgain; // on Play: a pattern came in between, or the video could not be opened
 
     partial void OnCurrentVideoPathChanged(string value)
     {
-        if (value.Length > 0) _videoRemoved = false;
     }
 
     /// <summary>The video that played is no longer in the queue: stop it and the device, and forget it.</summary>
@@ -570,7 +570,6 @@ public partial class PlayerViewModel : ObservableObject
             // A pattern runs on its own script and goes on.
             var pattern = _coordinator.IsPatternMode;
             if (_queue.Items.Count == 0) OverrideControls.ApplyPlaylistPreset(null); // the playlist is over
-            _videoRemoved = true;
             CurrentVideoPath = string.Empty;
             CurrentScriptPath = string.Empty;
             CurrentScript = null;
@@ -814,12 +813,17 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var isCurrentlyPlaying = IsRunning(_coordinator.State);
-            if (!isCurrentlyPlaying && _videoRemoved && !_coordinator.IsPatternMode)
+            var isVideo = !isCurrentlyPlaying && !IsLoading && !_coordinator.IsPatternMode;
+            if (isVideo && CurrentVideoPath.Length == 0)
             {
                 StatusText = "Open a video first";
                 return;
             }
-            await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
+            // A pattern sends the video back to its start, and it can have cut off the opening of it.
+            if (isVideo && _opensAgain && _queue.CurrentItem is { } item)
+                await LoadAndPlayItem(WithScriptInUse(item));
+            else
+                await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
 
             // Sync button state with actual coordinator state after command completes,
             // in case the async Post() from PlaybackStateChanged hasn't arrived yet
@@ -995,7 +999,7 @@ public partial class PlayerViewModel : ObservableObject
             await LoadAndPlayItem(new QueueItem
             {
                 Video = opening.Item.Video,
-                Script = new MediaItem { FullPath = scriptPath, Filename = Path.GetFileName(scriptPath), Extension = ".funscript", IsScript = true },
+                Script = ScriptFile(scriptPath),
             });
             return;
         }
@@ -1011,7 +1015,12 @@ public partial class PlayerViewModel : ObservableObject
         await ApplyUsualOffsetAsync();
         if (load != _loadVersion) return;
         var paused = _coordinator.StopCount != stops && _coordinator.State == PlaybackState.Paused; // the load ends that state
-        await _dispatcher.SendAsync(new LoadMediaCommand(CurrentVideoPath, scriptPath));
+        try { await _dispatcher.SendAsync(new LoadMediaCommand(CurrentVideoPath, scriptPath)); }
+        catch when (load == _loadVersion)
+        {
+            ForgetScriptAndTracks();
+            throw;
+        }
         if (load != _loadVersion || _coordinator.IsPatternMode) return; // a pattern was started meanwhile
         CurrentScript = _coordinator.CurrentScript;
         IsScriptUnreadable = CurrentScript == null;
@@ -1194,6 +1203,7 @@ public partial class PlayerViewModel : ObservableObject
     private async Task LoadAndPlayItemCore(QueueItem item)
     {
         _opening = null;
+        _opensAgain = false;
         var load = ++_loadVersion;
         var stops = _coordinator.StopCount;
         var paused = LoadNextItemPaused;
@@ -1261,8 +1271,7 @@ public partial class PlayerViewModel : ObservableObject
         }
         catch when (load == _loadVersion)
         {
-            CurrentScript = null; // of the video before
-            FillTracks([]);
+            ForgetScriptAndTracks();
             throw;
         }
         finally
@@ -1388,6 +1397,20 @@ public partial class PlayerViewModel : ObservableObject
     {
         var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
         ApplyDefaultOffset(int.TryParse(savedOffset, out var offset) ? offset : 0);
+    }
+
+    private QueueItem WithScriptInUse(QueueItem item) => ScriptInUse(item) != null || CurrentScriptPath.Length == 0 ? item
+        : new QueueItem { Video = item.Video, Script = ScriptFile(CurrentScriptPath) };
+
+    /// <summary>One that the user opened, so it can be outside the library.</summary>
+    private static MediaItem ScriptFile(string path) => new() { FullPath = path, Filename = Path.GetFileName(path), Extension = ".funscript", IsScript = true };
+
+    /// <summary>A video that cannot be opened must not show the ones of the video before.</summary>
+    private void ForgetScriptAndTracks()
+    {
+        CurrentScript = null;
+        FillTracks([]);
+        _opensAgain = true;
     }
 
     private Task ApplyUsualOffsetAsync() =>

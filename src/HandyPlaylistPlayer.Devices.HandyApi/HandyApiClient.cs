@@ -1055,6 +1055,11 @@ public class HandyApiClient : IDeviceBackend
     /// </summary>
     private void CountLostMove() => Interlocked.Increment(ref _lostMoves);
 
+    private readonly ConcurrentDictionary<int, Task> _unanswered = new();
+
+    public Task MovesAnsweredAsync() => _unanswered.IsEmpty ? Task.CompletedTask
+        : Task.WhenAny(Task.WhenAll(_unanswered.Values), Task.Delay(LateAnswerMs));
+
     /// <summary>Returns false when the command did not work and may be sent again.</summary>
     private async Task<bool> SendHdspPositionAsync(int position, int durationMs, int count, bool first, CancellationToken ct)
     {
@@ -1077,6 +1082,7 @@ public class HandyApiClient : IDeviceBackend
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(HdspTimeout);
             var answer = client.PutAsync("hdsp/xpt", content, timeout.Token);
+            _unanswered[count] = answer;
             var isLate = await Task.WhenAny(answer, Task.Delay(LateAnswerMs, CancellationToken.None)) != answer;
             if (isLate) CountLostMove();
             using var response = await answer;
@@ -1112,6 +1118,7 @@ public class HandyApiClient : IDeviceBackend
             _logger.LogWarning(ex, "HDSP send failed: pos={Position} dur={Duration}", position, durationMs);
             if (first) OnSendFailed();
         }
+        finally { _unanswered.TryRemove(count, out _); }
         return false;
     }
 

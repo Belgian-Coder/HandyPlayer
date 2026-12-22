@@ -54,6 +54,7 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
     /// </summary>
     public async Task<long> ProbeRttAsync(HttpClient client, CancellationToken ct = default)
     {
+        var begin = (UtcNow(), Stopwatch.GetTimestamp());
         var rtds = new List<long>(5);
         var clock = new List<(long Rtd, long Offset)>(5);
         for (int i = 0; i < 5 && !ct.IsCancellationRequested; i++)
@@ -82,6 +83,7 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
         Interlocked.Exchange(ref _avgRtdMs, median);
 
         if (!_synced || clock.Count < (ct.IsCancellationRequested ? 1 : 3)) return median; // on a slow network one is better than none
+        if (HasJumpedSince(begin)) return median; // some rounds have the old time: the next probe or play measures again
         Measured();
         var (fastest, offset) = clock.Min(); // the fastest round is the most precise one
         var jump = offset - Interlocked.Read(ref _offsetMs);
@@ -95,11 +97,14 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
 
     public async Task SyncAsync(HttpClient client, int rounds = 30, CancellationToken ct = default)
     {
-        var start = (UtcNow(), Stopwatch.GetTimestamp());
-        await SyncOnceAsync(client, rounds, ct);
-        if (!_synced || !HasJumpedSince(start)) return;
-        logger.LogWarning("The clock of this computer jumped during the time sync; it is done again");
-        await SyncOnceAsync(client, rounds, ct);
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var start = (UtcNow(), Stopwatch.GetTimestamp());
+            await SyncOnceAsync(client, rounds, ct);
+            if (!_synced || !HasJumpedSince(start)) return;
+            logger.LogWarning("The clock of this computer jumped during the time sync");
+        }
+        _synced = false; // it goes on jumping: better no time than a wrong one
     }
 
     private async Task SyncOnceAsync(HttpClient client, int rounds, CancellationToken ct)

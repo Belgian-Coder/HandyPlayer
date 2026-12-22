@@ -280,6 +280,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private async Task LoadPatternCoreAsync(FunscriptDocument pattern, CancellationToken ct)
     {
+        var stops = StopCount;
         CancelDeviceSync();
         await OvertakeLoadAsync();
         await _loadLock.WaitAsync(ct);
@@ -288,9 +289,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await StopCoreAsync();
             ScriptSetupFailed = false;
             _pipeline.Reset();
-            if (!_isPatternMode) _videoScript = _currentScript;
+            _videoScript = _currentScript;
             _currentScript = pattern;
             _isPatternMode = true;
+            if (StopCount != stops) // it came too early to leave this pattern
+            {
+                LeavePattern();
+                return;
+            }
             _ = _deviceBackend?.SetPlaybackRateAsync(1.0);
             _patternClock?.Dispose();
             _patternClock = new PatternClockMediaPlayer(pattern.DurationMs);
@@ -308,14 +314,15 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private FunscriptDocument? _videoScript; // waits until the pattern is over
 
-    /// <summary>After a pattern stopped, Play is for the video that the player shows, not for the pattern again.</summary>
-    private void LeavePattern(int intent)
+    /// <summary>
+    /// The first thing that every stop does: whatever comes next, also a play before the device has stopped, is for the
+    /// video that the player shows.
+    /// </summary>
+    private void LeavePattern()
     {
-        if (!_isPatternMode || !IsLatest(intent)) return;
+        if (!_isPatternMode) return;
         _currentScript = _videoScript;
-        _videoScript = null;
-        _isPatternMode = false;
-        _ = _deviceBackend?.SetPlaybackRateAsync(PlaybackRate);
+        _isPatternMode = false; // loading a video gives the device the speed of the video again
     }
 
     private volatile FunscriptDocument? _deviceScript; // the script that the device has; it plays that one, whatever the video
@@ -472,6 +479,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                     await _patternClock.PauseAsync();
                     await _patternClock.SeekAsync(0);
                 }
+                LeavePattern();
             }
             else if (_mediaPlayer != null)
             {
@@ -501,7 +509,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (IsLatest(intent))
         {
             _pipeline.Reset();
-            LeavePattern(intent);
             SetState(PlaybackState.Stopped);
         }
         mediaError?.Throw();
@@ -511,7 +518,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         _logger.LogWarning("Emergency stop triggered on coordinator");
         Interlocked.Increment(ref _stopCount);
-        var intent = NewIntent(play: false);
+        NewIntent(play: false);
+        LeavePattern();
 
         // Device first: stopping physical motion is the point of an emergency stop, so neither the tick engine
         // nor the media player may prevent it. Every step is isolated; one failure never skips the next.
@@ -556,7 +564,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
 
         _pipeline.Reset();
-        LeavePattern(intent);
         SetState(PlaybackState.Stopped);
 
         if (deviceStop != null && await deviceStop is { } deviceError)
@@ -812,8 +819,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             while (CurrentPositionMs + TransformSettings.OffsetMs is < 0 and var early
                    && IsLatest(intent) && DeviceShouldPlay && IsDeviceReady && !IsLeftForLater(intent))
                 await Task.Delay((int)Math.Clamp(-early, 5, 50));
+            var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs); // can wait for the video engine, so before the check
             if (!IsLatest(intent) || !DeviceShouldPlay || !IsDeviceReady || IsLeftForLater(intent)) return true;
-            var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
             _logger.LogInformation("Starting device playback (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
             _place.Lose(); // the device plays the script itself
             await device.StartPlaybackAsync(pos);
@@ -942,7 +949,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     /// <param name="intent">Of the stop that asks for it: after an emergency stop or a play it is not sent any more.</param>
     private async Task MoveToBottomAsync(int intent)
     {
-        if (_deviceBackend is not { } device || !IsLatest(intent)) return;
+        if (_deviceBackend is not { } device) return;
+        await device.MovesAnsweredAsync(); // one that is on its way could arrive after this one, and the device would stay up
+        if (!IsLatest(intent)) return;
         var ms = IsStreamingMode ? TransformSettings.MoveToBottomMs : 500; // HSSP has no speed limit
         _place.MovesTo(0, ms);
         try { await device.SendPositionAsync(0, ms); }
@@ -992,14 +1001,22 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
     }
 
-    private void OnMediaEnded(object? sender, EventArgs e) => _ = EndMediaAsync(() => MediaEnded?.Invoke(this, EventArgs.Empty));
+    private void OnMediaEnded(object? sender, EventArgs e) => _ = EndMediaAsync(() => MediaEnded?.Invoke(this, EventArgs.Empty), isFailure: false);
 
     /// <summary>The video broke off, for example because its network folder is gone. The device must not play on alone.</summary>
-    private void OnMediaFailed(object? sender, string error) => _ = EndMediaAsync(() => MediaFailed?.Invoke(this, error));
+    private void OnMediaFailed(object? sender, string error) => _ = EndMediaAsync(() => MediaFailed?.Invoke(this, error), isFailure: true);
 
-    private async Task EndMediaAsync(Action tell)
+    private async Task EndMediaAsync(Action tell, bool isFailure)
     {
         if (_isPatternMode) return;
+        // The end came just after a pause or a stop: the device has its stop already, and the next video must not start.
+        if (!_playRequested)
+        {
+            if (!isFailure) return;
+            if (State != PlaybackState.Stopped) SetState(PlaybackState.Stopped);
+            tell();
+            return;
+        }
 
         var intent = Volatile.Read(ref _intent);
         _endingIntent = intent;
