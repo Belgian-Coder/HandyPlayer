@@ -701,6 +701,32 @@ public class DeviceSafetyTests
         Assert.Equal(DeviceConnectionState.Connected, client.ConnectionState);
     }
 
+    /// <summary>The next move counts on where the device is, so a command that did not arrive must be known.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Hdsp_ALostMove_IsKnown(bool isRefused)
+    {
+        var fails = false;
+        var api = new FakeApi(async c =>
+        {
+            if (c != "xpt" || !Volatile.Read(ref fails)) return Ok;
+            if (!isRefused) await Task.Delay(2000, Ct); // the answer comes, but late
+            return isRefused ? PlayFailed : Ok;
+        });
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.SendPositionAsync(100, 500, Ct);
+        await WaitFor(() => api.Count("xpt") == 1, "the first move");
+        await Task.Delay(100, Ct);
+        var before = client.LostMoves;
+
+        Volatile.Write(ref fails, true);
+        await client.SendPositionAsync(0, 500, Ct);
+
+        await WaitFor(() => client.LostMoves != before, "the lost move");
+    }
+
     [Fact]
     public async Task Hdsp_OneRefusedMove_StartsNoReconnect()
     {

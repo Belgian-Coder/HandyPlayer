@@ -21,6 +21,11 @@ public interface IDeviceBackend : IDisposable
     Task PreUploadScriptAsync(FunscriptDocument script, CancellationToken ct = default) => Task.CompletedTask;
     Task StartPlaybackAsync(long startTimeMs, CancellationToken ct = default);
     Task StopPlaybackAsync(CancellationToken ct = default);
+    /// <summary>
+    /// Another number than before means that a move of <see cref="SendPositionAsync"/> did not arrive, or that its answer
+    /// takes too long: nobody knows where the device is.
+    /// </summary>
+    int LostMoves => 0;
     Task SendPositionAsync(int position, int durationMs, CancellationToken ct = default);
     Task ResyncAsync(long mediaTimeMs, CancellationToken ct = default);
 

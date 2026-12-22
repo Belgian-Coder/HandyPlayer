@@ -910,7 +910,11 @@ public class HandyApiClient : IDeviceBackend
 
     public Task SendPositionAsync(int position, int durationMs, CancellationToken ct = default)
     {
-        if (_httpClient == null) return Task.CompletedTask;
+        if (_httpClient == null)
+        {
+            Interlocked.Increment(ref _lostMoves);
+            return Task.CompletedTask;
+        }
 
         if (_protocol == HandyProtocol.HDSP)
         {
@@ -1035,6 +1039,13 @@ public class HandyApiClient : IDeviceBackend
     private const int HdspRetryLimitMs = 7000; // later the video is somewhere else
     private static readonly TimeSpan HdspTimeout = TimeSpan.FromSeconds(3); // a lost command must leave time for another
 
+    private const int LateAnswerMs = 1000;
+    private int _lostMoves;
+    private long _unansweredSince; // 0 = every move was answered
+
+    public int LostMoves => Volatile.Read(ref _lostMoves)
+        + (Interlocked.Read(ref _unansweredSince) is var since && since != 0 && Environment.TickCount64 - since > LateAnswerMs ? 1 : 0);
+
     /// <summary>Returns false when the command did not work and may be sent again.</summary>
     private async Task<bool> SendHdspPositionAsync(int position, int durationMs, int count, bool first, CancellationToken ct)
     {
@@ -1052,10 +1063,13 @@ public class HandyApiClient : IDeviceBackend
             using var content = CreatePositionContent(position, durationMs);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(HdspTimeout);
+            Interlocked.CompareExchange(ref _unansweredSince, Environment.TickCount64, 0);
             using var response = await client.PutAsync("hdsp/xpt", content, timeout.Token);
             var body = await response.Content.ReadAsStringAsync(timeout.Token);
             var error = HandyApiException.FromResponse(response, body);
 
+            Interlocked.Exchange(ref _unansweredSince, 0);
+            if (error != null) Interlocked.Increment(ref _lostMoves);
             if (error == null)
             {
                 _consecutiveFailures = 0;
@@ -1070,9 +1084,16 @@ public class HandyApiClient : IDeviceBackend
             if (error.IsDeviceUnreachable) OnSendFailed();
             else if (error.IsRefused) OnPositionRefused();
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return true; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Interlocked.Exchange(ref _unansweredSince, 0);
+            Interlocked.Increment(ref _lostMoves); // nobody knows whether it arrived
+            return true;
+        }
         catch (Exception ex) // includes HTTP timeouts, which surface as OperationCanceledException
         {
+            Interlocked.Exchange(ref _unansweredSince, 0);
+            Interlocked.Increment(ref _lostMoves);
             _logger.LogWarning(ex, "HDSP send failed: pos={Position} dur={Duration}", position, durationMs);
             if (first) OnSendFailed();
         }

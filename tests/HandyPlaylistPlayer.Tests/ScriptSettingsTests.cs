@@ -302,6 +302,40 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
     }
 
+    /// <summary>A pause sent the device to 0, but it is not there: the first move of the next play may not be a fast one.</summary>
+    [Theory]
+    [InlineData("the command got lost")]
+    [InlineData("the calibration moved it")]
+    [InlineData("an emergency stop")]
+    public async Task ThePlayAfterSomethingElse_StartsSlowly(string what)
+    {
+        var player = Substitute.For<IMediaPlayer>();
+        player.State.Returns(PlaybackState.Playing);
+        player.PositionMs.Returns(1990);
+        var device = Substitute.For<IDeviceBackend>();
+        device.IsStreamingMode.Returns(true);
+        device.ConnectionState.Returns(DeviceConnectionState.Connected);
+        var parser = Substitute.For<IFunscriptParser>();
+        parser.ParseFileAsync(default!, default).ReturnsForAnyArgs(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100), new(2000, 0), new(3000, 100)] });
+        var coordinator = new PlaybackCoordinator(parser, NullLogger<PlaybackCoordinator>.Instance);
+        coordinator.SetMediaPlayer(player);
+        coordinator.SetDeviceBackend(device);
+        await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken);
+        await coordinator.MoveToBottomAsync();
+        await Task.Delay(600, TestContext.Current.CancellationToken); // down, as far as the app knows
+        if (what == "the command got lost") device.LostMoves.Returns(1);
+        else if (what == "an emergency stop") await coordinator.EmergencyStopAsync();
+        else coordinator.DeviceMovesElsewhere();
+        device.ClearReceivedCalls();
+
+        await coordinator.PlayAsync();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await coordinator.StopAsync();
+
+        var first = device.ReceivedCalls().First(call => call.GetMethodInfo().Name == nameof(IDeviceBackend.SendPositionAsync));
+        Assert.Equal((0, 500), (first.GetArguments()[0], first.GetArguments()[1]));
+    }
+
     [Fact]
     public async Task TheNextPlay_WaitsUntilTheDeviceIsDown_WithASpeedLimit()
     {

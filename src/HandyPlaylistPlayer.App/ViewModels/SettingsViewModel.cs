@@ -1160,6 +1160,7 @@ public partial class SettingsViewModel : ObservableObject
         _calibrationStopwatch = Stopwatch.StartNew();
 
         // Send first movement: go to 100 over half-cycle duration
+        _coordinator.DeviceMovesElsewhere();
         _ = _handyClient.SendPositionAsync(100, CalibrationHalfCycleMs);
 
         _calibrationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
@@ -1206,6 +1207,7 @@ public partial class SettingsViewModel : ObservableObject
 
         if (moveToBottom)
             _ = _handyClient.SendPositionAsync(0, 500);
+        _coordinator.DeviceMovesElsewhere(); // also what plays next must not count on a place
         CalibrationStatusText = "Calibration stopped.";
     }
 

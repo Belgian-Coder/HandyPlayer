@@ -34,6 +34,7 @@ public interface IPlaybackCoordinator
 
     /// <summary>Sends the device to 0, within the speed limit. The next play waits until it is there.</summary>
     Task MoveToBottomAsync();
+    void DeviceMovesElsewhere();
 
     event EventHandler<PlaybackState> PlaybackStateChanged;
     event EventHandler<long> PositionChanged;

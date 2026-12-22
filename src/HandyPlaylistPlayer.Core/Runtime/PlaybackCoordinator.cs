@@ -23,7 +23,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private Task _syncTask = Task.CompletedTask;
     private volatile int _endingIntent = -1; // the play whose video is ending: a reconnect must not start the device for it
     private volatile bool _disconnecting;
-    private volatile bool _positionUnknown = true; // of the device: after an emergency stop or a lost connection
+    private readonly DevicePlace _place = new();
     private IMediaPlayer? _mediaPlayer;
     private IDeviceBackend? _deviceBackend;
     private FunscriptDocument? _currentScript;
@@ -477,10 +477,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 await _deviceBackend!.StopPlaybackAsync();
                 // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
                 if (IsLatest(intent))
-                {
                     await MoveToBottomAsync();
-                    if (IsLatest(intent)) _positionUnknown = false;
-                }
             }
             catch (Exception ex)
             {
@@ -512,7 +509,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             _logger.LogError(ex, "Failed to stop streaming engine during emergency stop");
         }
-        PositionLost();
+        _place.Lose();
 
         // Use device-level emergency stop (more aggressive than normal stop). Attempted in every connection
         // state: the device may be moving either way. The backend skips it after a clean disconnect.
@@ -803,6 +800,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             if (!IsLatest(intent) || !DeviceShouldPlay || !IsDeviceReady || IsLeftForLater(intent)) return true;
             var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
             _logger.LogInformation("Starting device playback (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
+            _place.Lose(); // the device plays the script itself
             await device.StartPlaybackAsync(pos);
             await StopIfNotWantedAsync(device, intent);
             return true;
@@ -896,8 +894,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _tickEngine = new StreamingTickEngine(
                 clockSource, _deviceBackend, _currentScript, _pipeline, _logger, tickRateMs: 10)
             {
-                AtBottomTicks = Interlocked.Read(ref _atBottomTicks),
-                BottomReached = _positionUnknown ? () => _positionUnknown = false : null
+                Place = _place
             };
             _tickEngine.UpdateOffset(TransformSettings.OffsetMs);
             _tickEngine.UpdatePlaybackRate(_isPatternMode ? 1.0 : PlaybackRate);
@@ -922,20 +919,18 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
     }
 
-    private long _atBottomTicks; // when the last move to 0 ends
-
-    private void PositionLost()
-    {
-        _positionUnknown = true;
-        Interlocked.Exchange(ref _atBottomTicks, 0); // a move that was under way does not end any more
-    }
+    /// <summary>Something else moves the device, such as the calibration.</summary>
+    public void DeviceMovesElsewhere() => _place.Lose();
 
     public async Task MoveToBottomAsync()
     {
         if (_deviceBackend is not { } device) return;
         var ms = IsStreamingMode ? TransformSettings.MoveToBottomMs : 500; // HSSP has no speed limit
-        Interlocked.Exchange(ref _atBottomTicks, Environment.TickCount64 + ms);
-        await device.SendPositionAsync(0, ms);
+        var intent = Volatile.Read(ref _intent);
+        _place.MovesTo(0, ms);
+        try { await device.SendPositionAsync(0, ms); }
+        catch { _place.Lose(); throw; }
+        if (!IsLatest(intent)) _place.Lose(); // an emergency stop or a play came in between
     }
 
     private bool IsPatternOnlyMode() => _currentScript != null && (_isPatternMode || _mediaPlayer == null);
@@ -1023,7 +1018,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (state != DeviceConnectionState.Connected)
         {
             _deviceScript = null; // it can be restarted by now
-            PositionLost();
+            _place.Lose();
             _ = StopStreamingEngineAsync(); // the next connection starts a new one
         }
         DeviceStateChanged?.Invoke(this, state);

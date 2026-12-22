@@ -26,14 +26,8 @@ public class StreamingTickEngine : IDisposable
 
     public bool IsRunning => _isRunning;
 
-    /// <summary>
-    /// Set when nobody knows where the device is. With a speed limit it then goes to 0 first, slowly enough from
-    /// any position, because the limit of every later move counts from there. Called once it is there.
-    /// </summary>
-    public Action? BottomReached { get; init; }
-
-    /// <summary>When the device arrives at 0 (<see cref="Environment.TickCount64"/>). With a speed limit it is not interrupted.</summary>
-    public long AtBottomTicks { get; init; }
+    /// <summary>Where the device is. The owner keeps it from one engine to the next.</summary>
+    public DevicePlace Place { get; init; } = new();
 
     public StreamingTickEngine(
         IMediaPlayer mediaPlayer,
@@ -110,7 +104,7 @@ public class StreamingTickEngine : IDisposable
         var currentTickRate = _tickRateMs;
         var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(currentTickRate));
         int tickCount = 0;
-        var planner = new TickPlanner();
+        var motion = new StreamingMotion(_pipeline, Place);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var actions = _script.Actions;
 
@@ -120,17 +114,20 @@ public class StreamingTickEngine : IDisposable
         const long SummaryIntervalMs = 5000;
         try
         {
-            if (_pipeline.Settings.SpeedLimit is > 0 && AtBottomTicks - Environment.TickCount64 is > 0 and var rest)
-                await Task.Delay((int)rest, ct);
-
-            if (BottomReached != null && _pipeline.Settings.SpeedLimit is > 0)
+            Place.LoseWhenChanged(_device.LostMoves);
+            // With a speed limit a device that can be anywhere goes to 0 first: slow enough from any position.
+            if (_pipeline.Settings.SpeedLimit is > 0 && !Place.IsKnown)
             {
                 try
                 {
-                    var ms = _pipeline.Settings.MoveToBottomMs;
-                    await _device.SendPositionAsync(0, ms, ct);
+                    var ms = Place.RestMs; // it can be on its way there
+                    if (ms == 0)
+                    {
+                        ms = _pipeline.Settings.MoveToBottomMs;
+                        await _device.SendPositionAsync(0, ms, ct);
+                        Place.MovesTo(0, ms);
+                    }
                     await Task.Delay(ms, ct);
-                    BottomReached();
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -150,7 +147,7 @@ public class StreamingTickEngine : IDisposable
                     _logger.LogInformation(
                         "Tick engine summary: ticks={Ticks}, sends={Sends}, skipState={SkipState}, skipBefore={SkipBefore}, skipEnd={SkipEnd}, skipWait={SkipWait}, vlcState={State}, vlcTime={VlcTime}ms, currentIdx={Idx}/{Total}",
                         tickCount, sendCount, skipStateCount, skipBeforeCount, skipEndCount, skipWaitCount,
-                        vlcState, vlcTimeMs, planner.LastSentIndex, actions.Count);
+                        vlcState, vlcTimeMs, motion.LastSentIndex, actions.Count);
                     lastSummaryMs = wallMs;
                 }
 
@@ -162,7 +159,9 @@ public class StreamingTickEngine : IDisposable
                 }
 
                 var mediaTimeMs = vlcTimeMs + _offsetMs;
-                var decision = planner.Plan(mediaTimeMs, CollectionsMarshal.AsSpan(actions), Volatile.Read(ref _playbackRate));
+                Place.LoseWhenChanged(_device.LostMoves);
+                var move = motion.Plan(mediaTimeMs, CollectionsMarshal.AsSpan(actions), Volatile.Read(ref _playbackRate));
+                var decision = motion.Decision;
 
                 switch (decision.Outcome)
                 {
@@ -183,22 +182,22 @@ public class StreamingTickEngine : IDisposable
 
                 if (decision.Resynced)
                     _logger.LogDebug("Tick engine: resync to keyframe {Index} at media time {Time}ms (last sent {Last})",
-                        decision.Index, mediaTimeMs, planner.LastSentIndex);
+                        decision.Index, mediaTimeMs, motion.LastSentIndex);
 
                 var targetAction = actions[decision.Index];
-                var durationMs = decision.DurationMs;
-                var transformedPos = _pipeline.Transform(decision.Position, mediaTimeMs, durationMs);
+                var (transformedPos, durationMs) = move!.Value;
 
                 string sendResult;
                 try
                 {
                     await _device.SendPositionAsync(transformedPos, durationMs, ct);
-                    planner.MarkSent(decision.Index);
+                    motion.Sent(durationMs);
                     sendCount++;
                     sendResult = "ok";
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    Place.Lose();
                     sendResult = $"err:{ex.GetType().Name}";
                     _logger.LogWarning(ex, "Failed to send position command");
                 }

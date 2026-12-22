@@ -129,7 +129,7 @@ public class HdspPipelineTests
 
         var only = Assert.Single(sent);
         Assert.Equal(0, only.Position);   // last keyframe (3000 ms, pos 0)
-        Assert.Equal(100, only.Duration); // time left until it
+        Assert.Equal(500, only.Duration); // nobody knows where the device is, so it goes there slowly
     }
 
     // ────────────────────────────────────────────────────
