@@ -560,7 +560,7 @@ public partial class PlayerViewModel : ObservableObject
         {
             // A pattern runs on its own script and goes on.
             var pattern = _coordinator.IsPatternMode;
-            OverrideControls.ApplyPlaylistPreset(null); // the playlist is over
+            if (_queue.Items.Count == 0) OverrideControls.ApplyPlaylistPreset(null); // the playlist is over
             _videoRemoved = true;
             CurrentVideoPath = string.Empty;
             CurrentScriptPath = string.Empty;

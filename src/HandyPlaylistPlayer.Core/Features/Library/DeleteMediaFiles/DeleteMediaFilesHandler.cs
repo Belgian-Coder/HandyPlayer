@@ -46,9 +46,10 @@ public class DeleteMediaFilesHandler(
                 try
                 {
                     // Not in the library under this path, but it can be the same file through a link to its folder.
-                    if (script.Id <= 0 && await mediaRepo.FindByFilenameAsync(Path.GetFileNameWithoutExtension(script.FullPath), isScript: true) is { Count: > 0 })
+                    if (script.Id <= 0 && await mediaRepo.FindByFilenameAsync(Path.GetFileNameWithoutExtension(script.FullPath), isScript: true) is { Count: > 0 } rows
+                        && await Task.Run(() => rows.Any(row => IsSameFile(row.FullPath, script.FullPath)), ct))
                     {
-                        logger.LogInformation("Keeping script: the library has one with the same name: {Path}", script.FullPath);
+                        logger.LogInformation("Keeping script: the library has it under another path: {Path}", script.FullPath);
                         failedScriptLookups.Add(script.Id);
                         continue;
                     }

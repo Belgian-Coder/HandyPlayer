@@ -835,7 +835,7 @@ public class DeviceSafetyTests
         var api = new FakeApi(command => command switch
         {
             "play" => play.Task,
-            "stop" => stops[Interlocked.Increment(ref count)].Task,
+            "stop" => stops[Math.Min(1, Interlocked.Increment(ref count))].Task,
             _ => Task.FromResult(Ok),
         });
         var client = Create(api, HandyProtocol.HSSP);
@@ -854,6 +854,7 @@ public class DeviceSafetyTests
         stops[1].SetResult(Ok);
         await started;
         Assert.False(client.IsStopMissing);
+        await client.DisconnectAsync();
     }
 
     /// <summary>A thread that never gets to what is posted to it.</summary>

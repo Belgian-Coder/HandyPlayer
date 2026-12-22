@@ -301,7 +301,8 @@ public class DeleteMediaFilesHandlerTests
         try
         {
             _mediaRepo.FindByFilenameAsync(Path.GetFileNameWithoutExtension(path), true)
-                .Returns(isKnown ? [new MediaItem { Id = 2, FullPath = "/library/a.funscript", IsScript = true }] : []);
+                .Returns([new MediaItem { Id = 2, IsScript = true,
+                    FullPath = isKnown ? Path.Combine(Path.GetTempPath(), ".", Path.GetFileName(path)) : "/library/a.funscript" }]);
 
             await _handler.HandleAsync(new DeleteMediaFilesCommand(
                 [new MediaItem { FullPath = "/nonexistent/video.mp4" }, new MediaItem { FullPath = path, IsScript = true }]), TestContext.Current.CancellationToken);

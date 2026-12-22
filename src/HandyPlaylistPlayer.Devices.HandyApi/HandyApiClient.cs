@@ -567,6 +567,8 @@ public class HandyApiClient : IDeviceBackend
         for (var attempt = 1; attempt <= attempts && stillWanted(); attempt++)
         {
             var refused = false;
+            // The server can handle that play after this stop, so only the stop of the play itself says that all is still.
+            var early = !ofPlay && Volatile.Read(ref _playsInFlight[0]) > 0;
             try
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -576,7 +578,7 @@ public class HandyApiClient : IDeviceBackend
                 var error = HandyApiException.FromResponse(response, body);
                 if (error == null)
                 {
-                    StopArrived(stillWanted, ofPlay);
+                    StopArrived(stillWanted, ofPlay, early);
                     return;
                 }
                 refused = !error.IsDeviceOffline; // the server answers, so the mode switch can still get through
@@ -593,7 +595,7 @@ public class HandyApiClient : IDeviceBackend
             {
                 if (refused && stillWanted() && await StopByModeSwitchAsync(client, ct))
                 {
-                    StopArrived(stillWanted, ofPlay);
+                    StopArrived(stillWanted, ofPlay, early);
                     return;
                 }
                 _lastStopFailed = true;
@@ -609,13 +611,14 @@ public class HandyApiClient : IDeviceBackend
     }
 
     /// <param name="ofPlay">The stop that a play sends itself, after its answer.</param>
-    private void StopArrived(Func<bool> stillWanted, bool ofPlay = false)
+    /// <param name="early">Sent while a play was still on its way.</param>
+    private void StopArrived(Func<bool> stillWanted, bool ofPlay = false, bool early = false)
     {
         _lastStopFailed = false;
         // Not when a newer play is on its way, or an older one that the server can still handle after this stop:
         // that one is stopped again when its answer comes.
         lock (_hsspStateLock)
-            if (stillWanted() && _playsInFlight[0] == (ofPlay ? 1 : 0)) _deviceMayMove = false;
+            if (!early && stillWanted() && _playsInFlight[0] == (ofPlay ? 1 : 0)) _deviceMayMove = false;
         if (_connectionKey != null) _movingKeys.TryRemove(_connectionKey, out _);
         _reconnectsForStop = 0;
     }
