@@ -33,7 +33,8 @@
 
             <!-- Latency Offset -->
             <Grid ColumnDefinitions="80,Auto,Auto,Auto,Auto,*,60">
-                <TextBlock Text="Offset" VerticalAlignment="Center" />
+                <TextBlock Text="Offset" VerticalAlignment="Center"
+                           ToolTip.Tip="Device late? Use +. Device early? Use -." Background="Transparent" />
                 <Button Grid.Column="1" Content="-50" FontSize="{StaticResource FontSizeCaption}" Padding="4,2"
                         Command="{Binding NudgeOffsetCommand}" CommandParameter="-50" />
                 <Button Grid.Column="2" Content="-10" FontSize="{StaticResource FontSizeCaption}" Padding="4,2" Margin="2,0"

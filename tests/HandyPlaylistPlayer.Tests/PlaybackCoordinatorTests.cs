@@ -381,6 +381,23 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public async Task ScriptThatTheDeviceDoesNotTake_IsReported_UntilItWorks()
+    {
+        await LoadScriptAsync();
+        var reports = new List<bool>();
+        _coordinator.ScriptSetupFailedChanged += (_, _) => { lock (reports) reports.Add(_coordinator.ScriptSetupFailed); };
+        _coordinator.SyncRetryDelay = TimeSpan.FromMilliseconds(20);
+        var tries = 0;
+        _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ++tries < 3 ? Task.FromException(new HttpRequestException("no internet")) : Task.CompletedTask);
+
+        RaiseConnection(DeviceConnectionState.Connected);
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+
+        Assert.Equal([true, false], reports);
+    }
+
+    [Fact]
     public async Task Disconnect_WhilePlayWaitsForTheScript_DoesNotStartTheDevice()
     {
         await LoadScriptAsync();

@@ -394,8 +394,12 @@ public partial class PlayerViewModel : ObservableObject
             }
         };
 
+        _coordinator.ScriptSetupFailedChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            ShowDeviceProblem(_coordinator.ScriptSetupFailed ? ScriptNotOnDeviceText : null));
+
         _coordinator.DeviceStateChanged += (_, state) =>
         {
+            var userConnects = ConnectDeviceCommand.IsRunning;
             Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
             {
                 IsDeviceConnected = state == DeviceConnectionState.Connected;
@@ -407,9 +411,11 @@ public partial class PlayerViewModel : ObservableObject
                 {
                     DeviceConnectionState.Connected => $"Connected ({protocolName})",
                     DeviceConnectionState.Connecting => "Connecting...",
-                    DeviceConnectionState.Error => "Error",
+                    DeviceConnectionState.Error => "Not connected",
                     _ => "Disconnected"
                 };
+                if (state == DeviceConnectionState.Error) ShowDeviceProblem(userConnects ? CouldNotConnectText : ConnectionLostText);
+                else if (!_coordinator.ScriptSetupFailed) ShowDeviceProblem(null);
 
                 // Update connection health indicator
                 UpdateConnectionHealth(state);
@@ -597,8 +603,14 @@ public partial class PlayerViewModel : ObservableObject
         }
         var rtt = _handyClient.AvgRoundTripMs;
         if (rtt > 0) Interlocked.Exchange(ref _lastAppliedRtt, rtt);
-        ApplyOffset(rtt > 0 ? -(int)(rtt / 2) : 0, pinned: false);
+        ApplyOffset(AutoOffset(rtt), pinned: false);
     }
+
+    /// <summary>
+    /// A streamed move needs half a round trip to reach the device, so it is sent that much earlier: the offset is added
+    /// to the video time. In HSSP mode the device follows the server clock, which already contains the delay.
+    /// </summary>
+    private int AutoOffset(long rtt) => _handyClient.Protocol == HandyProtocol.HSSP ? 0 : (int)(rtt / 2);
 
     internal async Task ApplyDefaultSettingsOnConnect()
     {
@@ -612,7 +624,7 @@ public partial class PlayerViewModel : ObservableObject
                 await ApplyPairingOffsetAsync(currentItem);
                 if (!_offsetPinned && _handyClient.AvgRoundTripMs > 0 && IsDeviceConnected)
                 {
-                    var autoOffset = -(int)(_handyClient.AvgRoundTripMs / 2);
+                    var autoOffset = AutoOffset(_handyClient.AvgRoundTripMs);
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                         DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
                 }
@@ -629,13 +641,11 @@ public partial class PlayerViewModel : ObservableObject
                 else
                 {
                     // No manual offset set — auto-detect from measured network round-trip time.
-                    // One-way latency ≈ RTT/2. Use negative offset so device leads by that amount,
-                    // compensating for the delay between sending a command and the device acting on it.
                     var rtt = _handyClient.AvgRoundTripMs;
                     if (rtt > 0)
                     {
                         Interlocked.Exchange(ref _lastAppliedRtt, rtt);
-                        var autoOffset = -(int)(rtt / 2);
+                        var autoOffset = AutoOffset(rtt);
                         ApplyOffset(autoOffset, pinned: false);
                         _logger.LogInformation("Auto-detected sync offset from network RTT: {Rtt}ms → offset {Offset}ms", rtt, autoOffset);
                         if (IsDeviceConnected)
@@ -711,7 +721,7 @@ public partial class PlayerViewModel : ObservableObject
         Interlocked.Exchange(ref _lastAppliedRtt, newRtt);
         if (_offsetPinned) return;
 
-        var newOffset = -(int)(newRtt / 2);
+        var newOffset = AutoOffset(newRtt);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             // Re-check on the UI thread: the user may have taken control between probe and dispatch.
@@ -1236,6 +1246,20 @@ public partial class PlayerViewModel : ObservableObject
         {
             _logger.LogWarning(ex, "Failed to save playback position");
         }
+    }
+
+    internal const string CouldNotConnectText = "Could not connect. Check the key, and that the Handy is on and online.";
+    internal const string ConnectionLostText = "The connection with the Handy was lost. Click Connect to try again.";
+    internal const string ScriptNotOnDeviceText =
+        "The Handy did not take the script, so it does not move. Check your internet connection. HandyPlayer tries again while the video plays.";
+    private string? _deviceProblem;
+
+    /// <summary>Shows what is wrong with the device, and removes the text by itself when it is solved.</summary>
+    private void ShowDeviceProblem(string? text)
+    {
+        if (text != null) ErrorText = text;
+        else if (_deviceProblem != null && ErrorText == _deviceProblem) ErrorText = string.Empty;
+        _deviceProblem = text;
     }
 
     private void ShowError(Exception ex, string context)

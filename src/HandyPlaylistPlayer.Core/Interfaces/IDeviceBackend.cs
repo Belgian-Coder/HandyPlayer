@@ -24,5 +24,8 @@ public interface IDeviceBackend : IDisposable
     Task SeekPlaybackAsync(long positionMs, CancellationToken ct = default);
     Task SendPositionAsync(int position, int durationMs, CancellationToken ct = default);
     Task ResyncAsync(long mediaTimeMs, CancellationToken ct = default);
+
+    /// <summary>The offset changed: send the new time soon instead of at the next regular resync.</summary>
+    void ResyncSoon() { }
     Task EmergencyStopAsync();
 }

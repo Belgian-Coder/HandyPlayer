@@ -280,6 +280,32 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     }
 
     [Fact]
+    public async Task DeviceProblems_AreShown_AndDisappearWhenSolved()
+    {
+        CreateViewModel();
+        void State(DeviceConnectionState state) => _coordinator.DeviceStateChanged +=
+            Raise.Event<EventHandler<DeviceConnectionState>>(_coordinator, state);
+
+        State(DeviceConnectionState.Error);
+        await Pump();
+        Assert.Equal(PlayerViewModel.ConnectionLostText, _player.ErrorText);
+        State(DeviceConnectionState.Connected);
+        await Pump();
+        Assert.Empty(_player.ErrorText);
+
+        _coordinator.ScriptSetupFailed.Returns(true);
+        _coordinator.ScriptSetupFailedChanged += Raise.Event<EventHandler>(_coordinator, EventArgs.Empty);
+        await Pump();
+        Assert.Equal(PlayerViewModel.ScriptNotOnDeviceText, _player.ErrorText);
+
+        avalonia.RunOnUiThread(() => _player.ErrorText = "Something else"); // another message stays
+        _coordinator.ScriptSetupFailed.Returns(false);
+        _coordinator.ScriptSetupFailedChanged += Raise.Event<EventHandler>(_coordinator, EventArgs.Empty);
+        await Pump();
+        Assert.Equal("Something else", _player.ErrorText);
+    }
+
+    [Fact]
     public async Task Calibration_EndsWithoutANewMovement_AfterAnEmergencyStop()
     {
         CreateViewModel();

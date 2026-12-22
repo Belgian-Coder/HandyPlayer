@@ -59,7 +59,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         get => _pipeline.Settings;
         set
         {
+            var newOffset = _pipeline.Settings.OffsetMs != value.OffsetMs;
             _pipeline.Settings = value;
+            if (newOffset) _deviceBackend?.ResyncSoon();
             var engine = _tickEngine;
             if (engine != null)
             {
@@ -72,6 +74,18 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public event EventHandler<long>? PositionChanged;
     public event EventHandler<DeviceConnectionState>? DeviceStateChanged;
     public event EventHandler? MediaEnded;
+    public event EventHandler? ScriptSetupFailedChanged;
+
+    private int _scriptSetupFailed;
+    public bool ScriptSetupFailed
+    {
+        get => Volatile.Read(ref _scriptSetupFailed) != 0;
+        private set
+        {
+            var now = value ? 1 : 0;
+            if (Interlocked.Exchange(ref _scriptSetupFailed, now) != now) ScriptSetupFailedChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     public PlaybackCoordinator(IFunscriptParser parser, ILogger<PlaybackCoordinator> logger)
     {
@@ -118,6 +132,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         try
         {
             await StopCoreAsync();
+            ScriptSetupFailed = false;
             _isPatternMode = false;
             _patternClock?.Dispose();
             _patternClock = null;
@@ -220,6 +235,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         try
         {
             await StopCoreAsync();
+            ScriptSetupFailed = false;
             _pipeline.Reset();
             _currentScript = pattern;
             _isPatternMode = true;
@@ -247,12 +263,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             await _deviceBackend!.SetupScriptAsync(script, ct);
             _deviceScript = script;
+            ScriptSetupFailed = false;
             _logger.LogInformation("Script setup on device completed");
             return true;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Failed to set up the script on the device");
+            ScriptSetupFailed = ReferenceEquals(script, _currentScript) && IsDeviceReady; // a lost connection has its own message
             return false;
         }
     }
@@ -692,6 +710,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
         finally
         {
+            ScriptSetupFailed = false;
             _disconnecting = false;
         }
     }

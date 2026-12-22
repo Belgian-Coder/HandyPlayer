@@ -4,6 +4,7 @@ using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
+using HandyPlaylistPlayer.Devices.HandyApi;
 using HandyPlaylistPlayer.Media.Mpv;
 using NSubstitute;
 using Xunit;
@@ -39,7 +40,7 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             player.ApplyPairingOffsetAsync(MakeQueueItem()).GetAwaiter().GetResult();
             Assert.Equal(-120, player.OverrideControls.OffsetMs);
 
-            // Drift 200ms > 20ms threshold: an unpinned offset would be replaced by -100.
+            // Drift 200ms > 20ms threshold: an unpinned offset would be replaced by 100.
             player.HandleRttProbe(200);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(-120, player.OverrideControls.OffsetMs);
@@ -60,7 +61,7 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             player.ApplyDefaultOffset(0);
             player.HandleRttProbe(300);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(-150, player.OverrideControls.OffsetMs);
+            Assert.Equal(150, player.OverrideControls.OffsetMs);
         });
     }
 
@@ -105,7 +106,21 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
 
             player.HandleRttProbe(200);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(-100, player.OverrideControls.OffsetMs);
+            Assert.Equal(100, player.OverrideControls.OffsetMs);
+        });
+    }
+
+    [Fact]
+    public void InHsspMode_TheClockAlreadyContainsTheDelay()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var handy = CreateHandy();
+            handy.SetProtocol(HandyProtocol.HSSP);
+            var player = CreatePlayer(CreateDispatcher(Settings("0")), handy);
+            player.HandleRttProbe(200);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, player.OverrideControls.OffsetMs);
         });
     }
 
@@ -118,7 +133,7 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             player.ApplyPairingOffsetAsync(MakeQueueItem()).GetAwaiter().GetResult();
             player.HandleRttProbe(200);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(-100, player.OverrideControls.OffsetMs);
+            Assert.Equal(100, player.OverrideControls.OffsetMs);
 
             player.OverrideControls.OffsetMs = 33; // user takes over
             player.HandleRttProbe(400);
@@ -160,12 +175,12 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
         {
             var player = CreatePlayer(CreateDispatcher(Settings()), handy);
             player.ApplyDefaultSettingsOnConnect().GetAwaiter().GetResult();
-            Assert.Equal(-(int)(rtt / 2), player.OverrideControls.OffsetMs);
+            Assert.Equal((int)(rtt / 2), player.OverrideControls.OffsetMs);
 
             var newRtt = rtt + 100;
             player.HandleRttProbe(newRtt);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(-(int)(newRtt / 2), player.OverrideControls.OffsetMs);
+            Assert.Equal((int)(newRtt / 2), player.OverrideControls.OffsetMs);
         });
     }
 
@@ -213,7 +228,7 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             mpv.Received(1).Volume = player.Volume;
 
             player.ApplyDefaultSettingsOnConnect().GetAwaiter().GetResult();
-            Assert.Equal(-150, player.OverrideControls.OffsetMs);
+            Assert.Equal(150, player.OverrideControls.OffsetMs);
         });
     }
 

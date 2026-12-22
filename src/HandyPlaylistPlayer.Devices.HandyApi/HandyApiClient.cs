@@ -102,7 +102,7 @@ public class HandyApiClient : IDeviceBackend
         _logger.LogInformation("HSSP: updating playback rate to {Rate}x at position {Pos}ms", rate, positionMs);
         try
         {
-            await StartPlaybackAsync(positionMs);
+            await StartPlaybackAsync(positionMs, onlyWhilePlaying: true, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -607,7 +607,11 @@ public class HandyApiClient : IDeviceBackend
         return Interlocked.Read(ref _hsspLastKnownTimeMs) + (long)(elapsedMs * _playbackRate);
     }
 
-    public async Task StartPlaybackAsync(long startTimeMs, CancellationToken ct = default)
+    public Task StartPlaybackAsync(long startTimeMs, CancellationToken ct = default) =>
+        StartPlaybackAsync(startTimeMs, onlyWhilePlaying: false, ct);
+
+    /// <param name="onlyWhilePlaying">For a new speed: a stop that came just before wins.</param>
+    private async Task StartPlaybackAsync(long startTimeMs, bool onlyWhilePlaying, CancellationToken ct)
     {
         var client = _httpClient ?? throw new InvalidOperationException("Not connected");
 
@@ -620,7 +624,12 @@ public class HandyApiClient : IDeviceBackend
             return;
         }
 
-        var epoch = BeginStart();
+        int epoch;
+        lock (_hsspStateLock)
+        {
+            if (onlyWhilePlaying && !_hsspPlaying) return;
+            epoch = BeginStart();
+        }
 
         // HSSP: wait for any in-flight mode-switch restore, then send play with fresh server time.
         await _hsspModeLock.WaitAsync(ct);
@@ -756,6 +765,14 @@ public class HandyApiClient : IDeviceBackend
             if (failures > 1)
                 Interlocked.Exchange(ref _hsspRetryAtTicks, now + (frequency << Math.Min(failures - 2, 2)));
         }
+    }
+
+    public void ResyncSoon()
+    {
+        // Half a second after the last change, so that dragging the offset slider does not flood the server.
+        var frequency = System.Diagnostics.Stopwatch.Frequency;
+        Interlocked.Exchange(ref _hsspLastResyncTicks,
+            System.Diagnostics.Stopwatch.GetTimestamp() - (HsspResyncIntervalMs - 500) * frequency / 1000);
     }
 
     /// <summary>Adjusts the device clock without stopping.</summary>

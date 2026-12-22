@@ -1099,6 +1099,11 @@ public partial class SettingsViewModel : ObservableObject
             CalibrationStatusText = "Device not connected.";
             return;
         }
+        if (_handyClient.Protocol == HandyProtocol.HSSP)
+        {
+            CalibrationStatusText = "Calibration is for HDSP. With HSSP the Handy keeps the time itself: leave the offset at 0.";
+            return;
+        }
         if (_coordinator.State == Core.Models.PlaybackState.Playing)
         {
             CalibrationStatusText = "Pause playback first.";
@@ -1124,7 +1129,7 @@ public partial class SettingsViewModel : ObservableObject
         _calibrationTimer.Tick += OnCalibrationTick;
         _calibrationTimer.Start();
         IsCalibrationRunning = true;
-        CalibrationStatusText = "Adjust offset until visual matches device.";
+        CalibrationStatusText = "Device late? Click +. Device early? Click -.";
     }
 
     [RelayCommand]
@@ -1157,7 +1162,7 @@ public partial class SettingsViewModel : ObservableObject
     private void NudgeCalibrationOffset(string amount)
     {
         if (int.TryParse(amount, out var delta))
-            DefaultOffsetMs += delta;
+            DefaultOffsetMs = Math.Clamp(DefaultOffsetMs + delta, -500, 500);
     }
 
     internal void OnCalibrationTick(object? sender, EventArgs e)
@@ -1177,15 +1182,16 @@ public partial class SettingsViewModel : ObservableObject
 
         // Triangle wave: position oscillates 0→100→0 over CalibrationCycleMs
         var phase = (elapsedMs % CalibrationCycleMs) / (double)CalibrationCycleMs;
-        var goingUp = phase < 0.5;
-        var position = Math.Clamp(goingUp
+        var visualGoingUp = phase < 0.5;
+        var position = Math.Clamp(visualGoingUp
             ? phase * 2.0 * 100.0        // 0→100 in first half
             : (1.0 - phase) * 2.0 * 100.0, 0, 100); // 100→0 in second half
 
         // Update visual indicator
         CalibrationIndicatorTop = 180.0 * (1.0 - position / 100.0);
 
-        // Send one position command at each phase transition
+        // Send one position command at each phase transition. As with a video, the offset is added to the time.
+        var goingUp = Math.Max(0, elapsedMs + DefaultOffsetMs) % CalibrationCycleMs < CalibrationHalfCycleMs;
         if (goingUp != _calibrationGoingUp)
         {
             _calibrationGoingUp = goingUp;
@@ -1243,7 +1249,7 @@ public partial class SettingsViewModel : ObservableObject
         await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
         ConnectionKeyHint = _handyClient.ConnectionState == Core.Models.DeviceConnectionState.Connected
             ? "Connected."
-            : "Could not connect. Check the key, and that the Handy is on and online.";
+            : PlayerViewModel.CouldNotConnectText;
     }
 
     private const int ConnectionTabIndex = 1;

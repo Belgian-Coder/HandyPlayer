@@ -77,6 +77,22 @@ public class HandyApiClientTests
     }
 
     [Fact]
+    public async Task ANewOffset_ReachesTheDeviceSoon()
+    {
+        var (client, http) = CreateHssp();
+        await client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+        client.ResyncSoon();
+        await client.ResyncAsync(50, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(http.Requests, r => r.Path.EndsWith("/hssp/synctime", StringComparison.Ordinal)); // the slider can still move
+
+        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await client.ResyncAsync(700, TestContext.Current.CancellationToken);
+        await client.ResyncAsync(710, TestContext.Current.CancellationToken);
+
+        Assert.Single(http.Requests, r => r.Path.EndsWith("/hssp/synctime", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Resync_SmallDriftWithinInterval_SendsNothing()
     {
         var (client, http) = CreateHssp();

@@ -17,6 +17,13 @@ public interface IPlaybackCoordinator
     FunscriptDocument? CurrentScript { get; }
 
     /// <summary>
+    /// The connected device did not take the script, so it stands still while the video plays. It is tried again while
+    /// the video plays, and at the next play.
+    /// </summary>
+    bool ScriptSetupFailed { get; }
+    event EventHandler? ScriptSetupFailedChanged;
+
+    /// <summary>
     /// How often the user stopped or paused playback, emergency stops included. Compare it before and after slow
     /// work such as loading, to avoid starting playback the user has cancelled meanwhile.
     /// </summary>
