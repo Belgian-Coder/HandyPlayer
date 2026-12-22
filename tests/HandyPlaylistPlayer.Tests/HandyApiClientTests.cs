@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using HandyPlaylistPlayer.Core.Interfaces;
+using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Devices.HandyApi;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
