@@ -370,6 +370,30 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
     }
 
     [Fact]
+    public async Task ATickThatWaitedForTheVideo_DoesNotMoveTheDevice_AfterAStop()
+    {
+        using var asked = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var player = Substitute.For<IMediaPlayer>();
+        player.State.Returns(PlaybackState.Playing);
+        player.PositionMs.Returns(_ =>
+        {
+            asked.Set();
+            goOn.Wait(5000);
+            return 100L;
+        });
+        var device = Substitute.For<IDeviceBackend>();
+        using var engine = new StreamingTickEngine(player, device, new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] },
+            new ScriptTransformPipeline(), NullLogger.Instance, tickRateMs: 10);
+        await engine.StartAsync(TestContext.Current.CancellationToken);
+        Assert.True(asked.Wait(5000, TestContext.Current.CancellationToken));
+        var stopping = engine.StopAsync();
+        goOn.Set();
+        await stopping;
+        await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
+    }
+
+    [Fact]
     public async Task TheNextPlay_WaitsUntilTheDeviceIsDown_WithASpeedLimit()
     {
         var player = Substitute.For<IMediaPlayer>();

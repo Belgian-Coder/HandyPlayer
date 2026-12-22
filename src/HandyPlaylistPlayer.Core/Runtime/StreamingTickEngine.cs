@@ -124,6 +124,7 @@ public class StreamingTickEngine : IDisposable
                     if (ms == 0)
                     {
                         ms = _pipeline.Settings.MoveToBottomMs;
+                        ct.ThrowIfCancellationRequested();
                         await _device.SendPositionAsync(0, ms, CancellationToken.None);
                         Place.MovesTo(0, ms);
                     }
@@ -190,7 +191,9 @@ public class StreamingTickEngine : IDisposable
                 string sendResult;
                 try
                 {
-                    // Not cancelled by a pause: nobody would know any more where the device is. The move to 0 replaces it.
+                    // A tick can wait long for the video engine: after a stop it must not move the device any more.
+                    ct.ThrowIfCancellationRequested();
+                    // What is sent is not cancelled by a pause: nobody would know where the device is. The move to 0 replaces it.
                     await _device.SendPositionAsync(transformedPos, durationMs, CancellationToken.None);
                     motion.Sent(durationMs);
                     sendCount++;
