@@ -1196,6 +1196,28 @@ public class PlaybackCoordinatorTests
         await _coordinator.StopAsync();
     }
 
+    /// <summary>A pattern runs at normal speed. The video goes on without being opened again.</summary>
+    [Fact]
+    public async Task PlayAfterAPattern_GivesTheDeviceTheSpeedOfTheVideo()
+    {
+        UseScript();
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        _coordinator.PlaybackRate = 1.5;
+        await _coordinator.LoadAsync("a.mp4", "a.funscript", TestContext.Current.CancellationToken);
+        await _coordinator.LoadPatternAsync(new FunscriptDocument { Actions = [new(0, 0), new(5000, 100)] }, TestContext.Current.CancellationToken);
+        await _coordinator.StopAsync();
+        _backend.ClearReceivedCalls();
+        await _coordinator.PlayAsync();
+        for (var i = 0; i < 100 && !_backend.ReceivedCalls().Any(x => x.GetMethodInfo().Name == "StartPlaybackAsync"); i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        Received.InOrder(() =>
+        {
+            _backend.SetPlaybackRateAsync(1.5);
+            _backend.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        });
+    }
+
     /// <summary>The queue would start the next video, and with it the device.</summary>
     [Theory]
     [InlineData("emergency")]

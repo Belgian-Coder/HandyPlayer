@@ -368,7 +368,7 @@ public partial class PlayerViewModel : ObservableObject
 
         _coordinator.PlaybackStateChanged += (_, state) =>
         {
-            if (_coordinator.IsPatternMode) _opensAgain = true;
+            if (_coordinator.IsPatternMode) _patternRan = true;
             // A pattern runs on its own clock and script; it is not watch time of the loaded video.
             var videoPlays = state == PlaybackState.Playing && ReferenceEquals(_coordinator.CurrentScript, CurrentScript);
             lock (_playTime)
@@ -552,7 +552,8 @@ public partial class PlayerViewModel : ObservableObject
         SafeFireAndForget(LoadSeekStepAsync());
     }
 
-    private volatile bool _opensAgain; // on Play: a pattern came in between, or the video could not be opened
+    private bool _opensAgain;          // on Play: a pattern cut off the opening of the video, or that failed
+    private volatile bool _patternRan; // since the video was opened or played
 
     partial void OnCurrentVideoPathChanged(string value)
     {
@@ -819,10 +820,12 @@ public partial class PlayerViewModel : ObservableObject
                 StatusText = "Open a video first";
                 return;
             }
-            // A pattern sends the video back to its start, and it can have cut off the opening of it.
-            if (isVideo && _opensAgain && _queue.CurrentItem is { } item)
+            // Another video is about to be opened, and that one starts by itself. Until then this would play the old one.
+            if (!isCurrentlyPlaying && IsLoading && _opening == null && !_coordinator.IsPatternMode) return;
+            var item = isVideo ? _queue.CurrentItem : null;
+            if (item != null && _opensAgain)
                 await LoadAndPlayItem(WithScriptInUse(item));
-            else
+            else if (item == null || await GoBackAfterPatternAsync(item))
                 await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
 
             // Sync button state with actual coordinator state after command completes,
@@ -833,6 +836,37 @@ public partial class PlayerViewModel : ObservableObject
         {
             ShowError(ex, "Play/Pause failed");
         }
+    }
+
+    /// <summary>
+    /// A pattern sends the video back to its start. Returns false when the user stopped or opened something meanwhile.
+    /// </summary>
+    private async Task<bool> GoBackAfterPatternAsync(QueueItem item)
+    {
+        if (!_patternRan) return true;
+        _patternRan = false;
+        if (!_saveLastPosition || SeekPosition >= 1000) return true; // the user chose a place since then
+        var load = _loadVersion;
+        var stops = _coordinator.StopCount;
+        var place = await GetResumePositionAsync(item);
+        if (load != _loadVersion || _coordinator.StopCount != stops || _coordinator.IsPatternMode) return false;
+        if (place is not { } ms) return true;
+        await _dispatcher.SendAsync(new SeekCommand(ms));
+        if (load != _loadVersion || _coordinator.StopCount != stops || _coordinator.IsPatternMode) return false;
+        SeekPosition = ms;
+        return true;
+    }
+
+    /// <summary>
+    /// The saved position, not when it is near the start or the end. The item of the queue can be older than the last
+    /// saved position, so it is read again.
+    /// </summary>
+    private async Task<long?> GetResumePositionAsync(QueueItem item)
+    {
+        var saved = item.Video.Id > 0 ? await _mediaFileRepo.GetByIdAsync(item.Video.Id) : null;
+        // The length of the player when the library does not have it
+        var length = item.Video.DurationMs is > 0 and var known ? known : _coordinator.DurationMs;
+        return (saved ?? item.Video).LastPositionMs is > 3000 and var ms && length > 0 && ms < length - 10_000 ? ms : null;
     }
 
     [RelayCommand]
@@ -1264,6 +1298,7 @@ public partial class PlayerViewModel : ObservableObject
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ClearMediaError();
         _opening = (item, paused, stops);
+        _patternRan = false;
         try
         {
             await _dispatcher.SendAsync(new LoadMediaCommand(
@@ -1278,7 +1313,7 @@ public partial class PlayerViewModel : ObservableObject
         {
             if (load == _loadVersion) _opening = null;
         }
-        if (load != _loadVersion || _coordinator.IsPatternMode) return; // a pattern was started meanwhile
+        if (IsOvertaken()) return;
 
         // Update heatmap with loaded script (direct assignment — already on UI thread)
         CurrentScript = _coordinator.CurrentScript;
@@ -1298,25 +1333,16 @@ public partial class PlayerViewModel : ObservableObject
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { if (load == _loadVersion) RefreshTracks(); });
         });
 
-        // Resume from saved position if available (skip if near start or end).
-        // Fall back to the loaded player duration when media_files.duration_ms is not populated.
-        // The queue item can be older than the last saved position, so read it again.
-        var saved = item.Video.Id > 0 ? await _mediaFileRepo.GetByIdAsync(item.Video.Id) : null;
-        if (load != _loadVersion) return;
-        var resumePos = (saved ?? item.Video).LastPositionMs;
-        var durationMs = item.Video.DurationMs is > 0
-            ? item.Video.DurationMs
-            : (_coordinator.DurationMs > 0 ? _coordinator.DurationMs : (long?)null);
-        var hasResumePos = resumePos is > 3000 && durationMs.HasValue
-            && resumePos.Value < durationMs.Value - 10000;
+        var resumePos = await GetResumePositionAsync(item);
+        if (IsOvertaken()) return;
 
         // LoadAsync always ends paused at the first frame.
         // Seek to resume position if setting is on and position is available (while still paused), then start playing.
-        if (_saveLastPosition && hasResumePos && !fromTheStart)
+        if (_saveLastPosition && resumePos is { } place && !fromTheStart)
         {
-            await _dispatcher.SendAsync(new SeekCommand(resumePos!.Value));
-            if (load != _loadVersion) return;
-            SeekPosition = resumePos.Value;
+            await _dispatcher.SendAsync(new SeekCommand(place));
+            if (IsOvertaken()) return;
+            SeekPosition = place;
         }
         // From the video itself: the coordinator gives the length of a pattern when one was started meanwhile.
         if (item.Video.Id > 0 && _mpvAdapter.DurationMs is > 0 and var length && item.Video.DurationMs != length)
@@ -1330,6 +1356,15 @@ public partial class PlayerViewModel : ObservableObject
         // Another track was chosen, or stop or emergency stop was pressed, while this one was loading.
         if (paused || load != _loadVersion || _coordinator.StopCount != stops) return;
         await _dispatcher.SendAsync(new PlayPauseCommand(false));
+
+        // By another video, or by a pattern: then the next Play opens this video again.
+        bool IsOvertaken()
+        {
+            if (load != _loadVersion) return true;
+            if (!_patternRan && !_coordinator.IsPatternMode) return false;
+            _opensAgain = true;
+            return true;
+        }
     }
 
     /// <summary>
