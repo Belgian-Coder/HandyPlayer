@@ -44,7 +44,7 @@ public class LibraryRootRepository(DatabaseConfig config) : HandyPlaylistPlayer.
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
-        await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync();
+        await using var transaction = conn.BeginTransaction(deferred: false);
 
         // Files that also lie under another library folder move to that one, so their data survives.
         var others = (await ReadPathsAsync(conn, transaction)).Where(r => r.Id != id).ToList();

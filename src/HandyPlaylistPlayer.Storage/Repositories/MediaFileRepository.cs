@@ -24,10 +24,9 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
 
-        var paramNames = idList.Select((_, i) => $"@id{i}").ToList();
-        cmd.CommandText = $"SELECT * FROM media_files WHERE id IN ({string.Join(",", paramNames)})";
-        for (int i = 0; i < idList.Count; i++)
-            cmd.Parameters.AddWithValue(paramNames[i], idList[i]);
+        // One list: with a parameter for each id 20,000 of them took seconds, and above 32,766 it failed.
+        cmd.CommandText = "SELECT * FROM media_files WHERE id IN (SELECT value FROM json_each(@ids))";
+        cmd.Parameters.AddWithValue("@ids", $"[{string.Join(',', idList)}]");
 
         await using var reader = await cmd.ExecuteReaderAsync();
         var items = new List<MediaItem>();
@@ -122,7 +121,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         if (items.Count == 0) return;
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
-        await using var transaction = await conn.BeginTransactionAsync();
+        await using var transaction = conn.BeginTransaction(deferred: false);
         try
         {
             await using var cmd = conn.CreateCommand();
@@ -182,7 +181,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
-        await using var transaction = await conn.BeginTransactionAsync();
+        await using var transaction = conn.BeginTransaction(deferred: false);
 
         try
         {
@@ -305,7 +304,8 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
 
         if (await GetByIdAsync(id) is { } row)
         {
-            if (row.IsScript != LibraryIndexer.IsScriptFile(Path.GetExtension(newFullPath).ToLowerInvariant()))
+            var ext = Path.GetExtension(newFullPath).ToLowerInvariant();
+            if (!(row.IsScript ? LibraryIndexer.IsScriptFile(ext) : LibraryIndexer.IsVideoFile(ext))) // the next scan would remove it
                 throw new InvalidOperationException(row.IsScript ? "Choose a script." : "Choose a video.");
             // A scan already found the moved file and made a new row of it: that one gets the data of this one.
             if (await GetByPathAsync(newFullPath) is { } scanned && scanned.Id != id && scanned.IsScript == row.IsScript
@@ -365,18 +365,21 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task MergeIntoAsync(int id, int targetId)
+    public Task MergeIntoAsync(int id, int targetId) => MergeIntoAsync([(id, targetId)]);
+
+    public async Task MergeIntoAsync(IReadOnlyCollection<(int Id, int TargetId)> rows)
     {
-        if (id == targetId) return;
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
-        await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync();
+        await using var transaction = conn.BeginTransaction(deferred: false);
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = transaction;
         cmd.CommandText = """
             UPDATE media_files SET
                 watched_at = COALESCE(watched_at, (SELECT watched_at FROM media_files WHERE id = @id)),
-                last_position_ms = COALESCE(last_position_ms, (SELECT last_position_ms FROM media_files WHERE id = @id))
+                last_position_ms = COALESCE(last_position_ms, (SELECT last_position_ms FROM media_files WHERE id = @id)),
+                duration_ms = COALESCE(duration_ms, (SELECT duration_ms FROM media_files m WHERE m.id = @id AND m.file_size = media_files.file_size)),
+                created_at = MIN(created_at, COALESCE((SELECT created_at FROM media_files WHERE id = @id), created_at))
             WHERE id = @target;
             UPDATE OR IGNORE playlist_items SET media_file_id = @target WHERE media_file_id = @id;
             UPDATE playback_history SET media_file_id = @target WHERE media_file_id = @id;
@@ -399,9 +402,14 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             UPDATE OR IGNORE pairings SET script_file_id = @target WHERE script_file_id = @id;
             DELETE FROM media_files WHERE id = @id;
             """;
-        cmd.Parameters.AddWithValue("@id", id);
-        cmd.Parameters.AddWithValue("@target", targetId);
-        await cmd.ExecuteNonQueryAsync();
+        var pId = cmd.Parameters.Add("@id", SqliteType.Integer);
+        var pTarget = cmd.Parameters.Add("@target", SqliteType.Integer);
+        foreach (var (id, targetId) in rows)
+        {
+            if (id == targetId) continue;
+            (pId.Value, pTarget.Value) = (id, targetId);
+            await cmd.ExecuteNonQueryAsync();
+        }
         await transaction.CommitAsync();
     }
 

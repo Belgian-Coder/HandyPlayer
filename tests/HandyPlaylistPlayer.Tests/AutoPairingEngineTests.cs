@@ -46,6 +46,34 @@ public class AutoPairingEngineTests
             p.Any(x => x.VideoFileId == 1 && x.ScriptFileId == 3) && p.Any(x => x.VideoFileId == 2 && x.ScriptFileId == 4)));
     }
 
+    /// <summary>What stands between brackets does not count for a name, so all of these are "scene" or "movie".</summary>
+    [Theory]
+    [InlineData("Scene (1)", "Scene (2)", "/scripts", true)]
+    [InlineData("Movie", "Movie.1080p", "/scripts", true)]
+    [InlineData("Scene (1)", "Scene (2)", "/videos", false)] // only the script of the first one is there
+    [InlineData("Scene [Part 1]", "Scene [Part 2]", "/scripts", false)]
+    public async Task VideosWithAlmostTheSameName_DoNotGetEachOthersScript(string one, string two, string scripts, bool hasSecond)
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", one), MakeVideo(2, "/videos", two)]);
+        _mediaRepo.GetAllScriptsAsync().Returns(hasSecond ? [MakeScript(3, scripts, one), MakeScript(4, scripts, two)] : [MakeScript(3, scripts, one)]);
+        List<(int, int)> pairs = [];
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
+        await _engine.RunPairingAsync();
+        Assert.Equal(hasSecond ? [(1, 3), (2, 4)] : [(1, 3)], pairs.Order());
+    }
+
+    /// <summary>A browser calls the second download "Clip (1)": its script can still be "Clip".</summary>
+    [Fact]
+    public async Task ANumberOfTheBrowser_StillFindsTheScript()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", "Clip (1)"), MakeVideo(2, "/other", "Film")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/videos", "Clip"), MakeScript(4, "/scripts", "Film (1)")]);
+        List<(int, int)> pairs = [];
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
+        await _engine.RunPairingAsync();
+        Assert.Equal([(1, 3), (2, 4)], pairs.Order());
+    }
+
     [Fact]
     public async Task RunPairing_ExactMatch_SameFolder_Confidence1()
     {

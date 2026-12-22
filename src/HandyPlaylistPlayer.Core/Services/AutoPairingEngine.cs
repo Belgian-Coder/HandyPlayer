@@ -1,10 +1,12 @@
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using Microsoft.Extensions.Logging;
 
 namespace HandyPlaylistPlayer.Core.Services;
 
-public class AutoPairingEngine(
+public partial class AutoPairingEngine(
     IFilenameNormalizer normalizer,
     IMediaFileRepository mediaRepo,
     IPairingRepository pairingRepo,
@@ -78,6 +80,9 @@ public class AutoPairingEngine(
         return await mediaRepo.GetByIdAsync(pairing.ScriptFileId);
     }
 
+    [GeneratedRegex(@"[(\[](?:part\s*)?(\d{1,3})[)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NumberInBrackets();
+
     /// <summary>
     /// Matching indexes built once per pairing run. All lookups keep "first script in list order wins",
     /// which is what the previous per-video linear scans (FirstOrDefault) returned.
@@ -94,14 +99,18 @@ public class AutoPairingEngine(
         private readonly Dictionary<(string Dir, string Name), MediaItem> _sameSpelling =
             new(DirectoryNameComparer.Normalized);
 
-        // Rule 2/3 are built lazily (only needed when some video has no exact match)
-        private Dictionary<(string Dir, string Name), MediaItem>? _normalizedSameFolder;
-        private Dictionary<string, MediaItem>? _normalizedAny;
+        // Scripts by file name, wherever they are
+        private readonly ILookup<string, MediaItem> _anyFolder;
+
+        // The other rules are built lazily (only needed when some video has no exact match)
+        private Dictionary<(string Dir, string Name), List<MediaItem>>? _normalizedSameFolder;
+        private Dictionary<string, List<MediaItem>>? _normalizedAny;
 
         public ScriptIndex(IFilenameNormalizer normalizer, List<MediaItem> scripts)
         {
             _normalizer = normalizer;
             _scripts = scripts;
+            _anyFolder = scripts.ToLookup(s => TextMatch.OneSpelling(s.Filename), StringComparer.OrdinalIgnoreCase);
 
             foreach (var s in scripts)
             {
@@ -116,24 +125,40 @@ public class AutoPairingEngine(
         public MediaItem? FindExact(string videoDir, string videoFilename)
             => _sameSpelling.GetValueOrDefault((videoDir, videoFilename)) ?? _exact.GetValueOrDefault((videoDir, videoFilename));
 
-        public MediaItem? FindNormalizedSameFolder(string videoDir, string normalizedVideo)
+        /// <summary>The script with the name of the video in another folder, unless there are more of them, such as "01".</summary>
+        public MediaItem? FindSameNameAnywhere(MediaItem video)
+        {
+            var found = _anyFolder[TextMatch.OneSpelling(video.Filename)].Concat(_anyFolder[TextMatch.OneSpelling(video.Filename + video.Extension)]).Take(2).ToList();
+            return found.Count == 1 ? found[0] : null;
+        }
+
+        public MediaItem? FindNormalizedSameFolder(string videoDir, string normalizedVideo, string videoFilename)
         {
             if (_normalizedSameFolder == null)
                 BuildNormalizedIndexes();
-            return _normalizedSameFolder!.GetValueOrDefault((videoDir, normalizedVideo));
+            return First(_normalizedSameFolder!.GetValueOrDefault((videoDir, normalizedVideo)), videoFilename);
         }
 
-        public MediaItem? FindNormalizedAnywhere(string normalizedVideo)
+        public MediaItem? FindNormalizedAnywhere(string normalizedVideo, string videoFilename)
         {
             if (_normalizedAny == null)
                 BuildNormalizedIndexes();
-            return _normalizedAny!.GetValueOrDefault(normalizedVideo);
+            return First(_normalizedAny!.GetValueOrDefault(normalizedVideo), videoFilename);
+        }
+
+        /// <summary>"Scene (1)" and "Scene (2)" are both "scene" without what is between brackets, but not the same video.</summary>
+        private static MediaItem? First(List<MediaItem>? scripts, string videoFilename)
+        {
+            if (scripts == null) return null;
+            var number = NumberInBrackets().Match(videoFilename) is { Success: true } match ? match.Groups[1].Value.TrimStart('0') : null;
+            return number == null ? scripts[0]
+                : scripts.FirstOrDefault(s => NumberInBrackets().Match(s.Filename) is not { Success: true } other || other.Groups[1].Value.TrimStart('0') == number);
         }
 
         private void BuildNormalizedIndexes()
         {
-            var sameFolder = new Dictionary<(string Dir, string Name), MediaItem>(_scripts.Count, DirectoryNameComparer.Normalized);
-            var any = new Dictionary<string, MediaItem>(_scripts.Count, StringComparer.Ordinal);
+            var sameFolder = new Dictionary<(string Dir, string Name), List<MediaItem>>(_scripts.Count, DirectoryNameComparer.Normalized);
+            var any = new Dictionary<string, List<MediaItem>>(_scripts.Count, StringComparer.Ordinal);
 
             foreach (var s in _scripts)
             {
@@ -141,11 +166,11 @@ public class AutoPairingEngine(
                     // "Video.mp4.funscript" belongs to "Video.mp4"
                     LibraryIndexer.IsVideoFile(Path.GetExtension(s.Filename)) ? s.Filename : s.Filename + s.Extension);
                 if (normalized.Length == 0) continue; // a name of only tags matches nothing
-                any.TryAdd(normalized, s);
+                (CollectionsMarshal.GetValueRefOrAddDefault(any, normalized, out _) ??= []).Add(s);
 
                 var dir = Path.GetDirectoryName(s.FullPath);
                 if (dir != null)
-                    sameFolder.TryAdd((dir, normalized), s);
+                    (CollectionsMarshal.GetValueRefOrAddDefault(sameFolder, (dir, normalized), out _) ??= []).Add(s);
             }
 
             _normalizedSameFolder = sameFolder;
@@ -176,14 +201,18 @@ public class AutoPairingEngine(
         if (exactMatch != null)
             return (exactMatch, 1.0);
 
+        // The same name in another folder, for example a folder with all scripts
+        if (scripts.FindSameNameAnywhere(video) is { } sameName)
+            return (sameName, 0.7);
+
         // Rule 2: Same folder, normalized basename
         var normalizedVideo = normalizer.Normalize(video.Filename + video.Extension);
-        var sameFolderNorm = scripts.FindNormalizedSameFolder(videoDir, normalizedVideo);
+        var sameFolderNorm = scripts.FindNormalizedSameFolder(videoDir, normalizedVideo, video.Filename);
         if (sameFolderNorm != null)
             return (sameFolderNorm, 0.9);
 
         // Rule 3: Cross-folder, normalized
-        var crossFolder = scripts.FindNormalizedAnywhere(normalizedVideo);
+        var crossFolder = scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);
         if (crossFolder != null)
             return (crossFolder, 0.7);
 

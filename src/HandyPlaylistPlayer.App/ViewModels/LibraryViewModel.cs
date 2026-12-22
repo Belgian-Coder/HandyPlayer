@@ -410,7 +410,11 @@ public partial class LibraryViewModel : ObservableObject
     {
         if (item == null) return;
 
-        var message = item.IsPaired
+        // Looked up before the question: a scan can pair another script while it is open.
+        MediaItem? script = null;
+        try { if (item.IsPaired) script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id)); }
+        catch (Exception ex) { _logger.LogError(ex, "Failed to find the paired script; it stays"); }
+        var message = script != null
             ? $"Delete '{item.DisplayName}' and its paired script from disk?\n\nThis cannot be undone."
             : $"Delete '{item.DisplayName}' from disk?\n\nThis cannot be undone.";
 
@@ -420,13 +424,7 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             var itemsToDelete = new List<MediaItem> { item.MediaItem };
-
-            if (item.IsPaired)
-            {
-                var script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id));
-                if (script != null)
-                    itemsToDelete.Add(script);
-            }
+            if (script != null) itemsToDelete.Add(script);
 
             var gone = await _dispatcher.SendAsync(new DeleteMediaFilesCommand(itemsToDelete));
 
@@ -725,9 +723,17 @@ public partial class LibraryViewModel : ObservableObject
             StatusText = "Offset must be between -500 and 500 ms";
             return;
         }
-        await _dispatcher.SendAsync(
-            new UpdatePairingOffsetCommand(item.MediaItem.Id, pairing.ScriptFileId, offsetMs));
-        StatusText = $"Saved script offset: {offsetMs} ms";
+        try
+        {
+            await _dispatcher.SendAsync(
+                new UpdatePairingOffsetCommand(item.MediaItem.Id, pairing.ScriptFileId, offsetMs));
+            StatusText = $"Saved script offset: {offsetMs} ms";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to save the script offset");
+            StatusText = $"Offset not saved: {ex.Message}";
+        }
     }
 
     private bool _showsSelection; // the box follows the videos, not the other way round

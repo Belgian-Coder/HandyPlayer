@@ -117,7 +117,7 @@ public partial class OptimizationEquivalenceTests
         }
         public Task ClearAutoPairingsAsync() => Task.CompletedTask;
         public Task DeleteForVideoAsync(int videoFileId) => Task.CompletedTask;
-        public Task UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs) => Task.CompletedTask;
+        public Task<bool> UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs) => Task.FromResult(true);
     }
 
     private sealed class FixedMediaRepo(List<MediaItem> videos, List<MediaItem> scripts) : IMediaFileRepository
@@ -142,6 +142,7 @@ public partial class OptimizationEquivalenceTests
         public Task RelocateAsync(int id, string newFullPath) => throw new NotSupportedException();
         public Task RenamePathAsync(int id, string newFullPath, int rootId) => throw new NotSupportedException();
         public Task MergeIntoAsync(int id, int targetId) => throw new NotSupportedException();
+        public Task MergeIntoAsync(IReadOnlyCollection<(int Id, int TargetId)> rows) => throw new NotSupportedException();
     }
 
     [Fact]

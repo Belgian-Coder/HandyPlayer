@@ -12,5 +12,6 @@ public interface IPairingRepository
     Task ReplaceAutoPairingsAsync(IReadOnlyList<Pairing> pairings);
     Task ClearAutoPairingsAsync();
     Task DeleteForVideoAsync(int videoFileId);
-    Task UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs);
+    /// <summary>False when the video has another script now.</summary>
+    Task<bool> UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs);
 }

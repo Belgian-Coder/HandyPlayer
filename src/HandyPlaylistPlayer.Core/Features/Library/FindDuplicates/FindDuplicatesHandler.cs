@@ -60,8 +60,12 @@ public class FindDuplicatesHandler(
                 }
             }
 
-            foreach (var (hash, items) in hashGroups)
+            foreach (var (hash, all) in hashGroups)
             {
+                // The same file through two paths, such as Z: and \\nas, is no copy: deleting "one" would delete the only one.
+                // A real copy has another time of creation. A file that is not there now is no copy either.
+                var items = all.Select(i => (Item: i, File: new FileInfo(i.FullPath))).Where(i => i.File.Exists)
+                    .DistinctBy(i => (i.File.CreationTimeUtc, i.File.LastWriteTimeUtc)).Select(i => i.Item).ToList();
                 if (items.Count > 1)
                 {
                     duplicates.Add(new DuplicateGroup

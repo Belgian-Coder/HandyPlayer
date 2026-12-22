@@ -1,6 +1,7 @@
 using HandyPlaylistPlayer.Core.Features.Library.UpdatePairingOffset;
 using HandyPlaylistPlayer.Core.Interfaces;
 using NSubstitute;
+using NSubstitute.Extensions;
 using Xunit;
 
 namespace HandyPlaylistPlayer.Tests;
@@ -12,6 +13,7 @@ public class UpdatePairingOffsetHandlerTests
 
     public UpdatePairingOffsetHandlerTests()
     {
+        _pairingRepo.ReturnsForAll(Task.FromResult(true));
         _handler = new UpdatePairingOffsetHandler(_pairingRepo);
     }
 

@@ -4,12 +4,38 @@ using HandyPlaylistPlayer.Core.Services;
 
 namespace HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot;
 
-public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatcher watcher) : ICommandHandler<RemoveLibraryRootCommand, Unit>
+public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatcher watcher,
+    IMediaFileRepository media, LibraryScanLock scanLock) : ICommandHandler<RemoveLibraryRootCommand, Unit>
 {
     public async Task<Unit> HandleAsync(RemoveLibraryRootCommand command, CancellationToken ct = default)
     {
-        await repo.RemoveAsync(command.RootId);
+        await scanLock.WaitAsync(ct); // a scan of this folder would still write to it
+        try
+        {
+            await KeepDataOfMovedFilesAsync(command.RootId);
+            await repo.RemoveAsync(command.RootId);
+        }
+        finally { scanLock.Release(); }
         await watcher.StartSoonAsync();
         return Unit.Value;
+    }
+
+    /// <summary>The drive got another letter: its videos are in the new library folder too, without their data.</summary>
+    private async Task KeepDataOfMovedFilesAsync(int rootId)
+    {
+        var others = (await repo.GetAllAsync()).Where(r => r.Id != rootId).ToList();
+        if (others.Count == 0) return;
+        var all = await media.GetAllAsync();
+        var elsewhere = all.Where(m => m.LibraryRootId != rootId && m.FileSize > 0)
+            .ToLookup(m => (m.IsScript, m.FileSize, (m.Filename + m.Extension).ToLowerInvariant()));
+        var moves = new List<(int Id, int TargetId)>();
+        foreach (var file in all.Where(m => m.LibraryRootId == rootId).OrderByDescending(m => m.IsScript)) // scripts first: videos find their script
+        {
+            if (others.Any(r => LibraryIndexer.IsBelow(file.FullPath, r.Path))) continue; // it stays, with that folder
+            var same = elsewhere[(file.IsScript, file.FileSize, (file.Filename + file.Extension).ToLowerInvariant())]
+                .Where(m => !file.IsScript || LibraryIndexer.IsSameTime(m, file)).OrderBy(m => !LibraryIndexer.IsSameTime(m, file)).Take(2).ToList();
+            if (same.Count == 1 || (same.Count > 1 && LibraryIndexer.IsSameTime(same[0], file))) moves.Add((file.Id, same[0].Id));
+        }
+        if (moves.Count > 0) await media.MergeIntoAsync(moves);
     }
 }

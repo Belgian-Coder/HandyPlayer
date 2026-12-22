@@ -29,4 +29,6 @@ public interface IMediaFileRepository
     Task RenamePathAsync(int id, string newFullPath, int rootId);
     /// <summary>Removes a second row of the same file; its marks, pairing, history and playlists go to the other row.</summary>
     Task MergeIntoAsync(int id, int targetId);
+    /// <summary>All of them or none.</summary>
+    Task MergeIntoAsync(IReadOnlyCollection<(int Id, int TargetId)> rows);
 }

@@ -689,7 +689,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         FilePath("lib", "new.mp4");
         await changed;
 
-        await new RemoveLibraryRootHandler(_roots, watcher).HandleAsync(new RemoveLibraryRootCommand(id));
+        await new RemoveLibraryRootHandler(_roots, watcher, _media, new LibraryScanLock()).HandleAsync(new RemoveLibraryRootCommand(id));
         await Task.Delay(200);
         dispatcher.ClearReceivedCalls();
         FilePath("lib", "later.mp4");

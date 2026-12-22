@@ -7,7 +7,8 @@ public class UpdatePairingOffsetHandler(IPairingRepository pairingRepo) : IComma
 {
     public async Task<Unit> HandleAsync(UpdatePairingOffsetCommand command, CancellationToken ct = default)
     {
-        await pairingRepo.UpdateOffsetAsync(command.VideoId, command.ScriptId, command.OffsetMs);
+        if (!await pairingRepo.UpdateOffsetAsync(command.VideoId, command.ScriptId, command.OffsetMs))
+            throw new InvalidOperationException("The video has another script now.");
         return Unit.Value;
     }
 }

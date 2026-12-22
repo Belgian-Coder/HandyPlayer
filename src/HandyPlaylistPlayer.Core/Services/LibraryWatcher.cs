@@ -19,6 +19,9 @@ public class LibraryWatcher : IDisposable
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _startLock = new(1, 1);
     private CancellationTokenSource? _debounceCts;
+    private readonly CancellationTokenSource _closing = new(); // not disposed: a scan can still ask it
+    private long? _waitsSince; // of the first change that no scan has seen
+    private bool _isScanning, _scanAgain;
     private bool _disposed;
 
     public event EventHandler? LibraryChanged;
@@ -256,12 +259,18 @@ public class LibraryWatcher : IDisposable
         Lose(path);
     }
 
+    /// <summary>
+    /// Scans when nothing changed for a moment. A download changes its file all the time: then after half a minute.
+    /// A scan that runs is not cancelled, or none would end during a long copy; another one follows it.
+    /// </summary>
     private void DebouncedRescan()
     {
         CancellationTokenSource cts;
         lock (_lock)
         {
             if (_disposed) return;
+            _waitsSince ??= Environment.TickCount64;
+            if (_debounceCts != null && Environment.TickCount64 - _waitsSince > _debounceDelay.TotalMilliseconds * 15) return; // that one ends soon
             // Cancel under lock so the owning task cannot dispose the previous CTS beforehand.
             _debounceCts?.Cancel();
             cts = new CancellationTokenSource();
@@ -274,17 +283,18 @@ public class LibraryWatcher : IDisposable
             try
             {
                 await Task.Delay(_debounceDelay, ct);
-                lock (_lock) { if (_disposed || ct.IsCancellationRequested) return; }
-                _logger.LogInformation("File changes detected, running incremental scan");
-                await _dispatcher.SendAsync(new ScanLibraryCommand(), ct);
-                lock (_lock) { if (_disposed || ct.IsCancellationRequested) return; }
-                LibraryChanged?.Invoke(this, EventArgs.Empty);
+                lock (_lock)
+                {
+                    if (_disposed || ct.IsCancellationRequested) return;
+                    _debounceCts = null; // from here a new change waits for itself
+                    _waitsSince = null;
+                    _scanAgain = _isScanning;
+                    if (_isScanning) return;
+                    _isScanning = true;
+                }
+                await ScanAsync();
             }
-            catch (OperationCanceledException) { /* superseded by newer change or disposed */ }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Background rescan failed");
-            }
+            catch (OperationCanceledException) { /* a newer change, or closing */ }
             finally
             {
                 lock (_lock)
@@ -295,6 +305,31 @@ public class LibraryWatcher : IDisposable
                 cts.Dispose();
             }
         });
+    }
+
+    private async Task ScanAsync()
+    {
+        while (true)
+        {
+            try
+            {
+                _logger.LogInformation("File changes detected, running incremental scan");
+                await _dispatcher.SendAsync(new ScanLibraryCommand(), _closing.Token);
+                lock (_lock) { if (_disposed) return; }
+                LibraryChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Background rescan failed");
+            }
+            lock (_lock)
+            {
+                if (_scanAgain && !_disposed) { _scanAgain = false; continue; }
+                _isScanning = false;
+                return;
+            }
+        }
     }
 
     private void StopWatchers()
@@ -328,6 +363,7 @@ public class LibraryWatcher : IDisposable
             // The running task clears _debounceCts and disposes the CTS in its finally block.
             _debounceCts?.Cancel();
             _debounceCts = null;
+            _closing.Cancel();
         }
         StopWatchers();
     }

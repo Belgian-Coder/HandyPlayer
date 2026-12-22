@@ -114,7 +114,7 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         if (mediaFileIds.Count == 0) return 0;
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
-        await using var transaction = await conn.BeginTransactionAsync();
+        await using var transaction = conn.BeginTransaction(deferred: false);
         try
         {
             // Get current max position
@@ -187,7 +187,7 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
-        await using var tx = await conn.BeginTransactionAsync();
+        await using var tx = conn.BeginTransaction(deferred: false);
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = (SqliteTransaction)tx;
         cmd.CommandText = "UPDATE playlist_items SET position = @pos WHERE playlist_id = @pid AND media_file_id = @mid";

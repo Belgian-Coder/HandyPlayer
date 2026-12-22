@@ -92,13 +92,13 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
-        await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync();
+        await using var transaction = conn.BeginTransaction(deferred: false);
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = transaction;
-        // A video has one manual pairing: a new one replaces the others.
+        // A video has one manual pairing: a new one replaces the others, also the one that the app found.
         cmd.CommandText = """
             DELETE FROM pairings
-            WHERE @manual = 1 AND is_manual = 1 AND video_file_id = @vid AND script_file_id <> @sid;
+            WHERE @manual = 1 AND video_file_id = @vid AND script_file_id <> @sid;
             INSERT INTO pairings (video_file_id, script_file_id, is_manual, confidence)
             VALUES (@vid, @sid, @manual, @conf)
             ON CONFLICT(video_file_id, script_file_id) DO UPDATE SET
@@ -113,7 +113,7 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         await transaction.CommitAsync();
     }
 
-    public async Task UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs)
+    public async Task<bool> UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
@@ -125,33 +125,49 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         cmd.Parameters.AddWithValue("@offset", offsetMs);
         cmd.Parameters.AddWithValue("@vid", videoFileId);
         cmd.Parameters.AddWithValue("@sid", scriptFileId);
-        await cmd.ExecuteNonQueryAsync();
+        return await cmd.ExecuteNonQueryAsync() > 0;
     }
 
     public async Task ReplaceAutoPairingsAsync(IReadOnlyList<Pairing> pairings)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
-        await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync();
+        await using var transaction = conn.BeginTransaction(deferred: false);
         try
         {
             // An offset that was saved since the scan read the pairs is newer than the one in the list.
             var offsets = new Dictionary<(int, int), int>();
+            var confidences = new Dictionary<(int, int), double>();
             await using (var offsetCmd = conn.CreateCommand())
             {
                 offsetCmd.Transaction = transaction;
-                offsetCmd.CommandText = "SELECT video_file_id, script_file_id, offset_ms FROM pairings WHERE is_manual = 0";
+                offsetCmd.CommandText = "SELECT video_file_id, script_file_id, offset_ms, confidence FROM pairings WHERE is_manual = 0";
                 await using var reader = await offsetCmd.ExecuteReaderAsync();
-                while (await reader.ReadAsync()) offsets[(reader.GetInt32(0), reader.GetInt32(1))] = reader.GetInt32(2);
+                while (await reader.ReadAsync())
+                {
+                    offsets[(reader.GetInt32(0), reader.GetInt32(1))] = reader.GetInt32(2);
+                    confidences[(reader.GetInt32(0), reader.GetInt32(1))] = reader.GetDouble(3);
+                }
             }
 
-            await using (var deleteCmd = conn.CreateCommand())
+            // Only what is different: every scan wrote all pairs again, and the player had to wait for that.
+            var wanted = pairings.Select(p => (p.VideoFileId, p.ScriptFileId)).ToHashSet();
+            var old = offsets.Keys.Where(pair => !wanted.Contains(pair)).ToList();
+            if (old.Count > 0)
             {
+                await using var deleteCmd = conn.CreateCommand();
                 deleteCmd.Transaction = transaction;
-                deleteCmd.CommandText = "DELETE FROM pairings WHERE is_manual = 0";
-                await deleteCmd.ExecuteNonQueryAsync();
+                deleteCmd.CommandText = "DELETE FROM pairings WHERE is_manual = 0 AND video_file_id = @vid AND script_file_id = @sid";
+                var pOldVid = deleteCmd.Parameters.Add("@vid", SqliteType.Integer);
+                var pOldSid = deleteCmd.Parameters.Add("@sid", SqliteType.Integer);
+                foreach (var (vid, sid) in old)
+                {
+                    (pOldVid.Value, pOldSid.Value) = (vid, sid);
+                    await deleteCmd.ExecuteNonQueryAsync();
+                }
             }
 
+            pairings = pairings.Where(p => !confidences.TryGetValue((p.VideoFileId, p.ScriptFileId), out var confidence) || confidence != p.Confidence).ToList();
             if (pairings.Count > 0)
             {
                 await using var insertCmd = conn.CreateCommand();

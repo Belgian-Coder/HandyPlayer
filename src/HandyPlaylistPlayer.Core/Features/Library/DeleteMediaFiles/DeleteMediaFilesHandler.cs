@@ -11,7 +11,11 @@ public class DeleteMediaFilesHandler(
     ILibraryRootRepository rootRepo,
     ILogger<DeleteMediaFilesHandler> logger) : ICommandHandler<DeleteMediaFilesCommand, IReadOnlySet<int>>
 {
-    public async Task<IReadOnlySet<int>> HandleAsync(DeleteMediaFilesCommand command, CancellationToken ct = default)
+    /// <summary>Not on the UI thread: many files on a share take long, and the emergency stop must work meanwhile.</summary>
+    public Task<IReadOnlySet<int>> HandleAsync(DeleteMediaFilesCommand command, CancellationToken ct = default) =>
+        Task.Run(() => DeleteAsync(command, ct), ct);
+
+    private async Task<IReadOnlySet<int>> DeleteAsync(DeleteMediaFilesCommand command, CancellationToken ct)
     {
         // A video opened with "Open Video" has no id, but it and its script can be in the library, with other pairs.
         var items = new List<Models.MediaItem>();
@@ -25,14 +29,18 @@ public class DeleteMediaFilesHandler(
                 row = await Task.Run(() => IsSameFile(row.FullPath, item.FullPath), ct)
                     ? new Models.MediaItem { Id = row.Id, LibraryRootId = row.LibraryRootId, FullPath = item.FullPath, IsScript = item.IsScript } : item;
             if (row != item) opened.Add(row);
+            else if (item.Id > 0 && await IsAnotherFileNowAsync(item))
+            {
+                logger.LogWarning("Not deleted, the library now has another file there: {Path}", item.FullPath);
+                continue;
+            }
             items.Add(row);
         }
         var videos = items.Where(i => !i.IsScript).DistinctBy(i => (i.Id, i.Id > 0 ? "" : i.FullPath)).ToList();
         var scripts = items.Where(i => i.IsScript).DistinctBy(i => (i.Id, i.Id > 0 ? "" : i.FullPath)).ToList();
 
         // On a drive that is not connected a file only seems to be gone: it and its data stay.
-        var offline = await Task.Run(async () => (await rootRepo.GetAllAsync() ?? [])
-            .Where(root => root.Status == "empty" || !LibraryIndexer.HoldsFiles(root.Path)).Select(root => root.Id).ToHashSet(), ct);
+        var drives = new GoneDrives(await rootRepo.GetAllAsync() ?? []);
 
         // Snapshot pairings for scripts before deleting videos (DB cascade would hide still-linked rows).
         // When scripts are requested without any video, delete them directly as before.
@@ -54,10 +62,10 @@ public class DeleteMediaFilesHandler(
                         continue;
                     }
                     var linked = scriptVideoIds[script.Id] = await pairingRepo.GetVideoIdsForScriptAsync(script.Id) ?? [];
-                    if (linked.Count > 0) continue;
-                    // A scan can have paired the video with another script since the user was asked: keep this one.
+                    // A scan or the user can have paired the video with another script since then: keep this one.
                     foreach (var video in videos)
-                        if (await pairingRepo.GetForVideoAsync(video.Id) != null) replacedScripts.Add(script.Id);
+                        if (await pairingRepo.GetForVideoAsync(video.Id) is { } pair && pair.ScriptFileId != script.Id
+                            && (linked.Count == 0 || linked.Contains(video.Id))) replacedScripts.Add(script.Id);
                 }
                 catch (Exception ex)
                 {
@@ -70,7 +78,7 @@ public class DeleteMediaFilesHandler(
         var deletedVideoIds = new HashSet<int>();
         foreach (var video in videos)
         {
-            if (await TryDeleteItemAsync(video, offline, deleteVideoPairings: true))
+            if (await TryDeleteItemAsync(video, drives, deleteVideoPairings: true))
                 deletedVideoIds.Add(video.Id);
         }
 
@@ -91,7 +99,7 @@ public class DeleteMediaFilesHandler(
                 }
             }
 
-            if (await TryDeleteItemAsync(script, offline, deleteVideoPairings: false))
+            if (await TryDeleteItemAsync(script, drives, deleteVideoPairings: false))
                 deletedScriptIds.Add(script.Id);
         }
 
@@ -99,6 +107,11 @@ public class DeleteMediaFilesHandler(
         if (videos.Any(v => opened.Contains(v) && deletedVideoIds.Contains(v.Id))) deleted.Add(0); // the id that the caller knows
         return deleted;
     }
+
+    /// <summary>The queue can have a video that was moved since, and another one can have its old path now.</summary>
+    private async Task<bool> IsAnotherFileNowAsync(Models.MediaItem item) =>
+        (await mediaRepo.GetByIdAsync(item.Id) is { } now && now.FullPath != item.FullPath)
+        || (await mediaRepo.GetByPathAsync(item.FullPath) is { } there && there.Id != item.Id);
 
     /// <summary>Two spellings of one file have the same times and size. True when both are gone.</summary>
     private static bool IsSameFile(string path, string other)
@@ -109,13 +122,13 @@ public class DeleteMediaFilesHandler(
             || (a.Length, a.CreationTimeUtc, a.LastWriteTimeUtc) == (b.Length, b.CreationTimeUtc, b.LastWriteTimeUtc));
     }
 
-    private async Task<bool> TryDeleteItemAsync(Models.MediaItem item, HashSet<int> offline, bool deleteVideoPairings)
+    private async Task<bool> TryDeleteItemAsync(Models.MediaItem item, GoneDrives drives, bool deleteVideoPairings)
     {
         try
         {
-            if (offline.Contains(item.LibraryRootId) && !File.Exists(item.FullPath))
+            if (!File.Exists(item.FullPath) && drives.Hold(item))
             {
-                logger.LogWarning("Not deleted, its library folder cannot be reached: {Path}", item.FullPath);
+                logger.LogWarning("Not deleted, its drive is not connected: {Path}", item.FullPath);
                 return false;
             }
 

@@ -10,17 +10,14 @@ public class GetMissingFilesHandler(IMediaFileRepository mediaRepo, ILibraryRoot
     public async Task<List<MediaItem>> HandleAsync(GetMissingFilesQuery query, CancellationToken ct = default)
     {
         var all = await mediaRepo.GetAllAsync();
-        // Files of an unreachable folder (unplugged drive, offline share) are not missing. Check each folder once.
-        var unreachable = (await rootRepo.GetAllAsync())
-            .Where(r => r.Status == "empty" || !LibraryIndexer.HoldsFiles(r.Path)) // empty: only a file of the system is left
-            .Select(r => r.Id)
-            .ToHashSet();
+        // Files of a drive that is not connected are not missing.
+        var drives = new GoneDrives(await rootRepo.GetAllAsync());
 
         var missing = new List<MediaItem>();
         foreach (var file in all)
         {
             ct.ThrowIfCancellationRequested();
-            if (!unreachable.Contains(file.LibraryRootId) && !File.Exists(file.FullPath))
+            if (!File.Exists(file.FullPath) && !drives.Hold(file))
                 missing.Add(file);
         }
         return missing;

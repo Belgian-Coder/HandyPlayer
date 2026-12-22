@@ -319,7 +319,7 @@ public partial class OverrideControlsViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to save offset to video pairing");
-            VideoOffsetStatus = "Save failed";
+            VideoOffsetStatus = ex is InvalidOperationException ? $"Not saved: {ex.Message}" : "Save failed";
         }
     }
 
