@@ -272,7 +272,7 @@ public class HandyApiClient : IDeviceBackend
 
         try
         {
-            if (ConnectionState == DeviceConnectionState.Connected || _deviceMayMove)
+            if (ConnectionState == DeviceConnectionState.Connected || _deviceMayMove || IsStrokeRunning)
             {
                 await StopPlaybackAsync();
                 // A running HDSP stroke only ends with a mode switch. The next connect sets the right mode again.
@@ -868,6 +868,10 @@ public class HandyApiClient : IDeviceBackend
         return SendWithModeSwitchAsync(position, durationMs, ct);
     }
 
+    private long _strokeEndsAt; // of the last position sent in HDSP; it goes on without a connection
+
+    private bool IsStrokeRunning => Environment.TickCount64 < Interlocked.Read(ref _strokeEndsAt);
+
     // Cancelled by emergency stop and disconnect: aborts position commands that are still under way.
     private CancellationTokenSource _motionCts = new();
 
@@ -944,23 +948,47 @@ public class HandyApiClient : IDeviceBackend
     /// <summary>
     /// Fire-and-forget: sends position via hdsp/xpt and processes the response
     /// in the background so the tick loop is never blocked by network I/O.
+    /// A command that fails is sent again as long as no newer one followed: the last one, such as the move
+    /// to the bottom at a pause, would never be corrected.
     /// </summary>
     private async void FireAndForgetSend(int position, int durationMs, CancellationToken ct)
     {
         using var motion = CancellationTokenSource.CreateLinkedTokenSource(ct, Volatile.Read(ref _motionCts).Token);
         try
         {
-            var client = _httpClient;
-            if (client == null) return;
-
             var count = Interlocked.Increment(ref _hdspSendCount);
+            var started = Environment.TickCount64;
+            for (var attempt = 1; !await SendHdspPositionAsync(position, durationMs, count, motion.Token); attempt++)
+            {
+                if (attempt == HdspAttempts || Environment.TickCount64 - started > HdspRetryLimitMs) return;
+                await Task.Delay(300 * attempt, motion.Token);
+                if (_hdspSendCount != count || ConnectionState != DeviceConnectionState.Connected) return;
+            }
+        }
+        catch (OperationCanceledException) when (motion.IsCancellationRequested) { /* normal cancellation */ }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "HDSP send ended: pos={Position} dur={Duration}", position, durationMs);
+        }
+    }
+
+    private const int HdspAttempts = 3;
+    private const int HdspRetryLimitMs = 5000; // later the video is somewhere else
+
+    /// <summary>Returns false when the command did not work and may be sent again.</summary>
+    private async Task<bool> SendHdspPositionAsync(int position, int durationMs, int count, CancellationToken ct)
+    {
+        if (_httpClient is not { } client) return true;
+        try
+        {
             var shouldLog = count <= 10 || count % 100 == 0;
             // Only measure timing when we'll actually log it
             var sw = shouldLog ? System.Diagnostics.Stopwatch.StartNew() : null;
 
+            Interlocked.Exchange(ref _strokeEndsAt, Environment.TickCount64 + durationMs + 1000); // and the way to the device
             using var content = CreatePositionContent(position, durationMs);
-            using var response = await client.PutAsync("hdsp/xpt", content, motion.Token);
-            var body = await response.Content.ReadAsStringAsync(motion.Token);
+            using var response = await client.PutAsync("hdsp/xpt", content, ct);
+            var body = await response.Content.ReadAsStringAsync(ct);
             var error = HandyApiException.FromResponse(response, body);
 
             if (error == null)
@@ -969,18 +997,35 @@ public class HandyApiClient : IDeviceBackend
                 if (shouldLog)
                     _logger.LogInformation("HDSP xpt #{Count}: pos={Position}% dur={Duration}ms ({HttpMs}ms)",
                         count, position, durationMs, sw!.ElapsedMilliseconds);
-                return;
+                return true;
             }
 
             _logger.LogWarning("HDSP xpt #{Count} HTTP {Status}: {Body}", count, (int)response.StatusCode, body);
             if (error.IsDeviceUnreachable) OnSendFailed();
+            else if (error.IsRefused) OnPositionRefused();
         }
-        catch (OperationCanceledException) when (motion.IsCancellationRequested) { /* normal cancellation */ }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return true; }
         catch (Exception ex) // includes HTTP timeouts, which surface as OperationCanceledException
         {
             _logger.LogWarning(ex, "HDSP send failed: pos={Position} dur={Duration}", position, durationMs);
             OnSendFailed();
         }
+        return false;
+    }
+
+    private long _refusedReconnectAllowedAt;
+
+    /// <summary>
+    /// The device is in another mode, for example after it was restarted or used by another app. A reconnect sets the
+    /// mode again. Not more than once a minute: it does not help when the device refuses for another reason.
+    /// </summary>
+    private void OnPositionRefused()
+    {
+        if (Interlocked.Increment(ref _consecutiveFailures) < ReconnectThreshold) return;
+        var now = Environment.TickCount64;
+        if (now < Interlocked.Read(ref _refusedReconnectAllowedAt)) return;
+        Interlocked.Exchange(ref _refusedReconnectAllowedAt, now + 60_000);
+        TryAutoReconnect();
     }
 
     private void OnSendFailed()
@@ -1002,7 +1047,7 @@ public class HandyApiClient : IDeviceBackend
         CancelMotion();
 
         var client = _httpClient;
-        if (client == null || (ConnectionState == DeviceConnectionState.Disconnected && !_deviceMayMove)) return;
+        if (client == null || (ConnectionState == DeviceConnectionState.Disconnected && !_deviceMayMove && !IsStrokeRunning)) return;
 
         async Task Attempt(string name, Func<Task> action)
         {

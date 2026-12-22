@@ -10,7 +10,13 @@ public class HandyHostingClient(
     IScriptCacheService cacheService,
     ILogger<HandyHostingClient> logger) : IScriptHostingService
 {
-    private static readonly HttpClient HostingHttpClient = new()
+    private static readonly HttpClient HostingHttpClient = new(new SocketsHttpHandler
+    {
+        // The connection can be dead after a sleep or a change of network; a new one then takes its place.
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
+        ConnectTimeout = TimeSpan.FromSeconds(5)
+    })
     {
         BaseAddress = new Uri("https://www.handyfeeling.com/api/hosting/v2/"),
         Timeout = TimeSpan.FromSeconds(30)

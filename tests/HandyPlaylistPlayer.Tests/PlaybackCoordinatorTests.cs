@@ -567,6 +567,47 @@ public class PlaybackCoordinatorTests
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>The device cannot start before 0, so it started up to half a second too early.</summary>
+    [Fact]
+    public async Task NegativeOffset_AtTheStartOfTheVideo_StartsTheDeviceLater()
+    {
+        var position = 0L;
+        _player.PositionMs.Returns(_ => Interlocked.Read(ref position));
+        _parser.ParseFileAsync("script.funscript").Returns(new FunscriptDocument { Actions = [new(0, 0), new(60_000, 100)] });
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        _coordinator.TransformSettings = new TransformSettings { OffsetMs = -300 };
+        await _coordinator.LoadAsync("video.mp4", "script.funscript");
+
+        var play = _coordinator.PlayAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+
+        Interlocked.Exchange(ref position, 310);
+        await play;
+        await _backend.Received(1).StartPlaybackAsync(10, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AScriptThatChangedAfterItWasPrepared_IsReadAgain()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            _coordinator.SetMediaPlayer(_player);
+            _parser.ParseFileAsync(path, Arg.Any<CancellationToken>()).Returns(new FunscriptDocument());
+            await _coordinator.PrepareNextAsync(path, TestContext.Current.CancellationToken);
+            await _coordinator.LoadAsync("video.mp4", path);
+            await _parser.Received(1).ParseFileAsync(path, Arg.Any<CancellationToken>()); // as prepared
+
+            await _coordinator.PrepareNextAsync(path, TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(path, "edited", TestContext.Current.CancellationToken);
+            await _coordinator.LoadAsync("video.mp4", path);
+            await _parser.Received(3).ParseFileAsync(path, Arg.Any<CancellationToken>());
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public async Task AVideoThatHangsWhileItOpens_DoesNotHoldUpTheNextOne()
     {

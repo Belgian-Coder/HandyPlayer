@@ -660,4 +660,76 @@ public class DeviceSafetyTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(NotConnected) });
     }
+
+    /// <summary>At a pause nothing follows the move to the bottom, so a lost one left the device where it was.</summary>
+    [Fact]
+    public async Task Hdsp_ALostLastMove_IsSentAgain_ButNotAfterANewerOne()
+    {
+        var failures = 1;
+        var api = new FakeApi(c => Task.FromResult(c == "xpt" && Interlocked.Decrement(ref failures) >= 0 ? PlayFailed : Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+
+        await client.SendPositionAsync(0, 500, Ct);
+        await WaitFor(() => api.Count("xpt") == 2, "the second attempt");
+
+        Interlocked.Exchange(ref failures, 1);
+        await client.SendPositionAsync(60, 200, Ct);
+        await client.SendPositionAsync(20, 200, Ct);
+        await Task.Delay(600, Ct);
+        Assert.Equal(4, api.Count("xpt"));
+    }
+
+    /// <summary>After a restart of the device it is in another mode: it refused everything while the app said "Connected".</summary>
+    [Fact]
+    public async Task Hdsp_ADeviceInAnotherMode_GetsItsModeAgain()
+    {
+        var wrongMode = false;
+        var api = new FakeApi(c =>
+        {
+            if (c == "mode:2") Volatile.Write(ref wrongMode, false);
+            return Task.FromResult(c == "xpt" && Volatile.Read(ref wrongMode) ? PlayFailed : Ok);
+        });
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        Volatile.Write(ref wrongMode, true);
+
+        for (var i = 0; i < 3; i++) await client.SendPositionAsync(50, 100, Ct);
+
+        await WaitFor(() => api.Count("mode:2") == 2, "the mode to be set again");
+        await WaitFor(() => client.ConnectionState == DeviceConnectionState.Connected, "the connection");
+        await client.DisconnectAsync();
+    }
+
+    /// <summary>A stroke of some seconds goes on without a connection; only a change of the mode ends it.</summary>
+    [Fact]
+    public async Task Hdsp_ADisconnectDuringAReconnect_StillEndsTheStroke()
+    {
+        var api = new FakeApi(c => Task.FromResult(c == "xpt" ? NotConnected : Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        for (var i = 0; i < 3; i++) await client.SendPositionAsync(100, 5000, Ct);
+        await WaitFor(() => client.ConnectionState == DeviceConnectionState.Connecting, "the reconnect");
+
+        await client.DisconnectAsync();
+
+        Assert.Equal(1, api.Count("mode:1"));
+    }
+
+    [Fact]
+    public async Task TheServerTime_FollowsAJumpOfTheClock()
+    {
+        var clock = DateTimeOffset.UtcNow;
+        var sync = new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance) { UtcNow = () => clock };
+        using var http = new HttpClient(new FakeApi()) { BaseAddress = new Uri("https://localhost/") };
+        await sync.SyncAsync(http, rounds: 5, ct: Ct);
+        var before = sync.GetEstimatedServerTime();
+
+        await sync.ProbeRttAsync(http, Ct);
+        Assert.InRange(sync.GetEstimatedServerTime() - before, -50, 50);
+
+        clock += TimeSpan.FromSeconds(90); // the fake server stays at its time
+        await sync.ProbeRttAsync(http, Ct);
+        Assert.InRange(sync.GetEstimatedServerTime() - before, -250, 250);
+    }
 }

@@ -35,6 +35,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     // Gapless: pre-parsed next script (kept separate from active playback state)
     private string? _preparedScriptPath;
     private FunscriptDocument? _preparedScript;
+    private (DateTime Changed, long Size) _preparedFile;
+
+    /// <summary>To see that a script was changed after it was prepared.</summary>
+    private static (DateTime, long) FileState(string path)
+    {
+        try { return new FileInfo(path) is { Exists: true } file ? (file.LastWriteTimeUtc, file.Length) : default; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return default; }
+    }
 
     public PlaybackState State { get; private set; } = PlaybackState.Stopped;
     public long CurrentPositionMs => _isPatternMode ? (_patternClock?.PositionMs ?? 0) : (_mediaPlayer?.PositionMs ?? 0);
@@ -160,7 +168,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 try
                 {
                     // Use pre-parsed script if it matches (gapless transition)
-                    if (_preparedScriptPath == scriptPath && _preparedScript != null)
+                    if (_preparedScriptPath == scriptPath && _preparedScript != null && _preparedFile == FileState(scriptPath))
                     {
                         _currentScript = _preparedScript;
                         _logger.LogInformation("Using pre-parsed script ({Count} actions) for gapless transition",
@@ -220,6 +228,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             // Parse outside the lock (IO-bound work)
             _logger.LogInformation("Pre-parsing next script: {Path}", scriptPath);
+            var file = FileState(scriptPath);
             var script = await _parser.ParseFileAsync(scriptPath, ct);
             _logger.LogInformation("Pre-parsed next script: {Count} actions ready", script.Actions.Count);
 
@@ -229,6 +238,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             {
                 _preparedScriptPath = scriptPath;
                 _preparedScript = script;
+                _preparedFile = file;
             }
             finally
             {
@@ -604,6 +614,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             if (!IsNewest()) return; // that one starts the device, at the right place
             await SeekStopped(); // a late stop would end the new start
 
+            if (DevicePlaysTheScript()) await WaitForScriptStartAsync(() => IsNewest() && IsLatest(intent) && DeviceShouldPlay);
+
             // After a new play or another video, that play starts the device.
             if (IsNewest() && IsLatest(intent) && DevicePlaysTheScript())
             {
@@ -762,6 +774,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 return true;
             }
 
+            await WaitForScriptStartAsync(() => IsLatest(intent) && DeviceShouldPlay);
+            if (!IsLatest(intent) || !DeviceShouldPlay || !IsDeviceReady) return true;
             var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
             _logger.LogInformation("Starting device playback (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
             await device.StartPlaybackAsync(pos);
@@ -773,6 +787,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _logger.LogError(ex, "Failed to start device playback");
             return false;
         }
+    }
+
+    /// <summary>With a negative offset the script starts later than the video. The device cannot start before 0.</summary>
+    private async Task WaitForScriptStartAsync(Func<bool> wanted)
+    {
+        var limit = Environment.TickCount64 + 5000; // a video that does not run must not keep the device waiting
+        while (CurrentPositionMs + TransformSettings.OffsetMs is < 0 and var early && wanted() && Environment.TickCount64 < limit)
+            await Task.Delay((int)Math.Clamp(-early, 5, 50));
     }
 
     private async Task StartDeviceAfterSyncAsync(Task sync, int intent)

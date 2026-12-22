@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http.Json;
 using HandyPlaylistPlayer.Devices.HandyApi.Models;
 using Microsoft.Extensions.Logging;
@@ -17,33 +18,52 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
     public long AvgRoundTripMs => Interlocked.Read(ref _avgRtdMs);
 
     public long GetEstimatedServerTime() =>
-        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + Interlocked.Read(ref _offsetMs);
+        UtcNow().ToUnixTimeMilliseconds() + Interlocked.Read(ref _offsetMs);
 
-    /// <summary>Quick RTT probe (5 rounds) — updates AvgRoundTripMs without full time sync.</summary>
+    /// <summary>The clock of the computer, which can jump: after a sleep, or when it is set.</summary>
+    internal Func<DateTimeOffset> UtcNow { get; init; } = () => DateTimeOffset.UtcNow;
+
+    private const long ClockJumpMs = 250; // more than what a slow network makes of it
+
+    /// <summary>
+    /// Quick RTT probe (5 rounds) — updates AvgRoundTripMs without full time sync. When the clock of the computer
+    /// jumped since that sync, the offset follows it; otherwise the device would play its script too early or too late.
+    /// </summary>
     public async Task<long> ProbeRttAsync(HttpClient client, CancellationToken ct = default)
     {
-        var rtds = new List<long>(5);
+        var rounds = new List<(long Rtd, long Offset)>(5);
         for (int i = 0; i < 5; i++)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var sent = UtcNow().ToUnixTimeMilliseconds();
+                var start = Stopwatch.GetTimestamp();
                 using var resp = await client.GetAsync("hstp/time", ct);
-                var end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var body = await resp.Content.ReadAsStringAsync(ct);
+                var rtd = (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 // An error reply never reached the device, so its round trip is not a measurement.
-                if (HandyApiException.FromResponse(resp, await resp.Content.ReadAsStringAsync(ct)) == null)
-                    rtds.Add(end - start);
+                if (HandyApiException.FromResponse(resp, body) != null) continue;
+                var time = System.Text.Json.JsonSerializer.Deserialize(body, HandyApiJsonContext.Default.HandyServerTimeResponse);
+                if (time is { ServerTime: > 0 }) rounds.Add((rtd, time.ServerTime - (sent + rtd / 2)));
             }
             catch { /* skip failed round */ }
         }
 
-        if (rtds.Count == 0) return Interlocked.Read(ref _avgRtdMs);
+        if (rounds.Count == 0) return Interlocked.Read(ref _avgRtdMs);
 
-        // Use median to avoid outlier spikes
-        rtds.Sort();
-        var median = rtds[rtds.Count / 2];
+        // Use the median to avoid outlier spikes, and the fastest round for the clock: it is the most precise one.
+        rounds.Sort();
+        var median = rounds[rounds.Count / 2].Rtd;
         Interlocked.Exchange(ref _avgRtdMs, median);
+
+        var (fastest, offset) = rounds[0];
+        var jump = offset - Interlocked.Read(ref _offsetMs);
+        if (_synced && rounds.Count >= 3 && Math.Abs(jump) > ClockJumpMs + fastest / 2)
+        {
+            logger.LogWarning("The clock of this computer jumped by {Jump}ms; the server time follows it", -jump);
+            Interlocked.Exchange(ref _offsetMs, offset);
+        }
         return median;
     }
 
@@ -56,7 +76,8 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
         {
             ct.ThrowIfCancellationRequested();
 
-            var sendTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var sendTime = UtcNow().ToUnixTimeMilliseconds();
+            var start = Stopwatch.GetTimestamp();
 
             try
             {
@@ -71,8 +92,7 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
                     continue;
                 }
 
-                var receiveTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                var rtd = receiveTime - sendTime;
+                var rtd = (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 var offset = response.ServerTime - (sendTime + rtd / 2);
 
                 // Log first 3 rounds for diagnostics
