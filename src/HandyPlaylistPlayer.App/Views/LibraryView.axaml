@@ -79,7 +79,7 @@
                     <Border Padding="6,2" Margin="0,0,4,4" CornerRadius="{StaticResource RadiusSm}"
                             Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                            <TextBlock Text="{Binding Path}" FontSize="{StaticResource FontSizeSmall}"
+                            <TextBlock Text="{Binding Path}" FontSize="{StaticResource FontSizeSmall}" MaxWidth="420" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Path}"
                                        VerticalAlignment="Center" />
                             <TextBlock Text="{Binding Status}" FontSize="{StaticResource FontSizeSmall}" Opacity="0.6"
                                        VerticalAlignment="Center" />
@@ -447,11 +447,17 @@
             </Border>
 
             <!-- Empty state overlay -->
-            <TextBlock Text="No items found. Try adjusting your search or scan your library."
+            <TextBlock Text="{Binding EmptyText}"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        FontSize="{StaticResource FontSizeSubtitle}" Opacity="0.5"
-                       IsVisible="{Binding IsEmpty}"
-                       IsHitTestVisible="False" />
+                       IsHitTestVisible="False">
+                <TextBlock.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                        <Binding Path="IsEmpty" />
+                        <Binding Path="!IsScanning" />
+                    </MultiBinding>
+                </TextBlock.IsVisible>
+            </TextBlock>
         </Grid>
 
         <!-- Script heatmap preview -->

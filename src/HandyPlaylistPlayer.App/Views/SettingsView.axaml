@@ -207,7 +207,7 @@
                                     <ComboBoxItem Content="HDSP (Direct Streaming)" />
                                     <ComboBoxItem Content="HSSP (Server Sync)" />
                                 </ComboBox>
-                                <TextBlock Text="HDSP streams positions directly — works with any script size. HSSP uploads the script for time-synced playback (may fail for large scripts)."
+                                <TextBlock Text="HDSP streams positions directly — works with any script size. HSSP uploads the script for time-synced playback (may fail for large scripts); range, invert, speed limit, intensity and edging then have no effect."
                                            FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
@@ -247,7 +247,7 @@
                             <Border Padding="12,8" CornerRadius="{StaticResource RadiusMd}"
                                     Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
                                 <StackPanel Spacing="4">
-                                    <TextBlock Text="{Binding DeviceInfoText}" FontFamily="Consolas" FontSize="{StaticResource FontSizeBody}" />
+                                    <TextBlock Text="{Binding DeviceInfoText}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="{StaticResource FontSizeBody}" />
                                     <TextBlock Text="{Binding DeviceStatusText}" FontFamily="Consolas" FontSize="{StaticResource FontSizeBody}"
                                                IsVisible="{Binding DeviceStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                     <TextBlock Text="{Binding DeviceSlideText}" FontFamily="Consolas" FontSize="{StaticResource FontSizeBody}"
@@ -647,7 +647,7 @@
                                     <Border Padding="8,6" Margin="0,0,0,4" CornerRadius="{StaticResource RadiusMd}"
                                             Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
                                         <Grid ColumnDefinitions="*,Auto,Auto">
-                                            <TextBlock Grid.Column="0" Text="{Binding Path}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="0" Text="{Binding Path}" VerticalAlignment="Center" TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding Path}" />
                                             <TextBlock Grid.Column="1" Text="{Binding Status}"
                                                        VerticalAlignment="Center" Margin="8,0" Opacity="0.6" FontSize="{StaticResource FontSizeBody}" />
                                             <Button Grid.Column="2" Content="Remove" FontSize="{StaticResource FontSizeSmall}"

@@ -353,6 +353,21 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     private LibraryWatcher Watcher(IDispatcher dispatcher) =>
         new(_roots, dispatcher, NullLogger<LibraryWatcher>.Instance, debounceDelay: TimeSpan.FromMilliseconds(25));
 
+    /// <summary>Windows drops the messages of a large copy: without a new scan those files stayed away.</summary>
+    [Fact]
+    public async Task Watcher_ThatMissedChanges_ScansAgain()
+    {
+        await _roots.AddAsync(_dir);
+        using var watcher = Watcher(Substitute.For<IDispatcher>());
+        await watcher.StartAsync();
+        var change = NextChange(watcher);
+
+        typeof(LibraryWatcher).GetMethod("OnWatcherError", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(watcher, [watcher, new ErrorEventArgs(new InternalBufferOverflowException())]);
+
+        await change;
+    }
+
     private static Task NextChange(LibraryWatcher watcher)
     {
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

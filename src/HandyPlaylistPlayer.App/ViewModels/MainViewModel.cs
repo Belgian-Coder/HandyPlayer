@@ -94,6 +94,7 @@ public partial class MainViewModel : ObservableObject
         _logger = logger;
 
         _playlistListViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
+        _libraryViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
         _playerViewModel.OnConnectionKeyMissing = () =>
         {
             _settingsViewModel.ShowConnectionTab();

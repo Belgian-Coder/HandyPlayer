@@ -1089,7 +1089,7 @@ public partial class SettingsViewModel : ObservableObject
         }
         else
         {
-            DeviceInfoText = "Not connected";
+            DeviceInfoText = IsDeviceConnected ? "Connected. The Handy gave no information about itself; click Refresh." : "Not connected";
         }
 
         if (status != null)
@@ -1270,7 +1270,7 @@ public partial class SettingsViewModel : ObservableObject
     private async Task SaveConnectionKey()
     {
         await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ConnectionKey, ConnectionKey));
-        ConnectionKeyHint = "Key saved.";
+        ConnectionKeyHint = string.IsNullOrWhiteSpace(ConnectionKey) ? "Key removed." : "Key saved.";
     }
 
     /// <summary>Saves the key and connects, so a first-time user does not have to go back to the player.</summary>
@@ -1327,7 +1327,10 @@ public partial class SettingsViewModel : ObservableObject
             {
                 var rootId = await _dispatcher.SendAsync(new AddLibraryRootCommand(folders[0].Path.LocalPath));
                 await LoadSettingsAsync();
-                _ = Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId)));
+                StatusText = "Folder added. Looking for videos...";
+                await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId)));
+                await LoadSettingsAsync();
+                StatusText = LibraryViewModel.ScanResult(LibraryRoots.Where(root => root.Id == rootId));
             }
         }
         catch (ValidationException ex)
@@ -1337,6 +1340,7 @@ public partial class SettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to add library root");
+            StatusText = $"Adding the folder failed: {ex.Message}";
         }
     }
 
@@ -1663,7 +1667,7 @@ public partial class SettingsViewModel : ObservableObject
         if (root.TryGetProperty("LibraryRoots", out var roots) && roots.ValueKind == JsonValueKind.Array)
         {
             var existingRoots = await _dispatcher.QueryAsync(new GetLibraryRootsQuery());
-            var existingPaths = new HashSet<string>(existingRoots.Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
+            var existingPaths = new HashSet<string>(existingRoots.Select(r => r.Path), LibraryIndexer.PathComparer);
             foreach (var r in roots.EnumerateArray())
             {
                 var path = r.GetString();

@@ -53,6 +53,7 @@ public partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private string _scanStatus = string.Empty;
     [ObservableProperty] private LibraryItemViewModel? _selectedItem;
     [ObservableProperty] private bool _isEmpty;
+    [ObservableProperty] private string _emptyText = string.Empty;
     [ObservableProperty] private bool _hasSelection;
     [ObservableProperty] private int _selectedCount;
     [ObservableProperty] private bool _selectAllChecked;
@@ -242,15 +243,14 @@ public partial class LibraryViewModel : ObservableObject
 
             // Always generate .jpg files in the background so they are ready
             // before the user opens grid view (startup, scan, add folder)
-            _bgThumbnailCts?.Cancel();
-            _bgThumbnailCts?.Dispose();
-            _bgThumbnailCts = new CancellationTokenSource();
-            _ = EnsureThumbnailFilesAsync(_bgThumbnailCts.Token);
+            var pictureFiles = new CancellationTokenSource(); // two loads can be here at once
+            Interlocked.Exchange(ref _bgThumbnailCts, pictureFiles)?.Cancel();
+            _ = EnsureThumbnailFilesAsync(pictureFiles.Token);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load library");
-            StatusText = "Error loading library";
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => StatusText = "Error loading library");
         }
     }
 
@@ -287,7 +287,7 @@ public partial class LibraryViewModel : ObservableObject
             }
             else
             {
-                ScanStatus = "Scan complete";
+                ScanStatus = ScanResult(Roots);
             }
         }
         catch (Exception ex)
@@ -299,6 +299,13 @@ public partial class LibraryViewModel : ObservableObject
         {
             IsScanning = false;
         }
+    }
+
+    /// <summary>A folder that is away is skipped without an error, so say it here.</summary>
+    internal static string ScanResult(IEnumerable<LibraryRoot> roots)
+    {
+        var missed = roots.Where(r => r.Status is "offline" or "error").Select(r => r.Path).ToList();
+        return missed.Count == 0 ? "Scan complete" : $"Scan complete, but not all folders could be read: {string.Join(", ", missed)}";
     }
 
     private async Task ScanRoot(int rootId)
@@ -332,7 +339,7 @@ public partial class LibraryViewModel : ObservableObject
             }
             else
             {
-                ScanStatus = "Scan complete";
+                ScanStatus = ScanResult(Roots);
             }
         }
         catch (Exception ex)
@@ -408,7 +415,11 @@ public partial class LibraryViewModel : ObservableObject
         _queue.Clear();
         _queue.Enqueue([queueItem]);
         _queue.Next();
+        OnPlaybackStarted?.Invoke();
     }
+
+    /// <summary>Set by the main window: shows the video, which plays behind this page.</summary>
+    public Action? OnPlaybackStarted { get; set; }
 
     [RelayCommand]
     private async Task DeleteItem(LibraryItemViewModel? item)
@@ -951,6 +962,7 @@ public partial class LibraryViewModel : ObservableObject
     private void UpdateEmpty()
     {
         IsEmpty = Items.Count == 0;
+        EmptyText = Roots.Count == 0 ? "Add a folder with videos to begin." : "No items found. Try adjusting your search or scan your library.";
     }
 
     private void UpdateLastSyncText(List<LibraryRoot> roots)

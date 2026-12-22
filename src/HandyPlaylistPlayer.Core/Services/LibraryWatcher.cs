@@ -72,8 +72,8 @@ public class LibraryWatcher : IDisposable
                 var watcher = new FileSystemWatcher(root.Path)
                 {
                     IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-                    EnableRaisingEvents = true
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size, // reading or editing in place changes no list
+                    InternalBufferSize = BufferSize
                 };
 
                 watcher.Created += OnFileChanged;
@@ -83,13 +83,14 @@ public class LibraryWatcher : IDisposable
                 watcher.Error += OnWatcherError;
 
                 if (!Keep(watcher)) return;
+                watcher.EnableRaisingEvents = true;
 
                 // Folders have their own watcher: their events carry no extension to tell them apart by.
                 var folderWatcher = new FileSystemWatcher(root.Path)
                 {
                     IncludeSubdirectories = true,
                     NotifyFilter = NotifyFilters.DirectoryName,
-                    EnableRaisingEvents = true
+                    InternalBufferSize = BufferSize
                 };
 
                 folderWatcher.Created += OnFolderChanged; // also a folder moved in
@@ -98,6 +99,7 @@ public class LibraryWatcher : IDisposable
                 folderWatcher.Error += OnWatcherError;
 
                 if (!Keep(folderWatcher)) return;
+                folderWatcher.EnableRaisingEvents = true;
                 _logger.LogInformation("Watching library root: {Path}", root.Path);
             }
             catch (Exception ex)
@@ -106,6 +108,8 @@ public class LibraryWatcher : IDisposable
             }
         }
     }
+
+    private const int BufferSize = 64 * 1024; // the most that also works for a network folder
 
     private bool Keep(FileSystemWatcher watcher)
     {
@@ -146,7 +150,9 @@ public class LibraryWatcher : IDisposable
 
     private void OnWatcherError(object sender, ErrorEventArgs e)
     {
-        _logger.LogWarning(e.GetException(), "FileSystemWatcher error — may need manual rescan");
+        _logger.LogWarning(e.GetException(), "FileSystemWatcher error");
+        // Too many changes at once, for example a folder that is copied: some were not reported, so look at everything.
+        if (e.GetException() is InternalBufferOverflowException) DebouncedRescan();
     }
 
     private void DebouncedRescan()

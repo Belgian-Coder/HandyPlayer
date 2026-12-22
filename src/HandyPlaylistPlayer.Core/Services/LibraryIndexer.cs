@@ -190,6 +190,8 @@ public class LibraryIndexer(
 
             var newPath = foundAnyCase[row.FullPath].FirstOrDefault(p => !known.Contains(p));
             if (newPath == null) continue;
+            // On Linux "clip.mp4" and "Clip.mp4" are two files: only the same size makes it a renamed one.
+            if (OperatingSystem.IsLinux() && row.FileSize != fileSystem.FileInfo.New(newPath).Length) continue;
 
             await mediaRepo.RenamePathAsync(row.Id, newPath, rootId);
             known.Add(newPath);
@@ -234,7 +236,7 @@ public class LibraryIndexer(
     private static StringComparison PathComparison =>
         OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
-    internal static StringComparer PathComparer =>
+    public static StringComparer PathComparer =>
         OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
     private string FolderKey(string path) => fileSystem.Path.GetFullPath(path)
