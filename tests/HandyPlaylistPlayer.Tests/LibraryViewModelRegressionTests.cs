@@ -605,6 +605,75 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     [Fact]
+    public void VideoDeletedDuringAReload_DoesNotComeBack()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, _, _) = CreateLibraryVm([new() { Id = 1, Filename = "a" }, new() { Id = 2, Filename = "b" }]);
+            WaitFor(vm.RefreshAsync());
+            var roots = new TaskCompletionSource<List<LibraryRoot>>();
+            dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(roots.Task);
+
+            var loading = vm.RefreshAsync();
+            vm.RemoveMediaItemFromList(1);
+            roots.SetResult([]);
+            WaitFor(loading);
+
+            Assert.Equal([2], vm.Items.Select(i => i.MediaItem.Id));
+        });
+    }
+
+    /// <summary>The panel went on from the old place after videos before it were removed.</summary>
+    [Fact]
+    public void Queue_WhenEarlierVideosAreRemoved_KeepsTheRightCurrentVideo()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            queue.Enqueue(Enumerable.Range(1, 5).Select(i => new QueueItem { Video = new MediaItem { Id = i } }));
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+            queue.JumpTo(3);
+            Dispatcher.UIThread.RunJobs();
+
+            panel.RemoveSelectedCommand.Execute(panel.Items.Take(2).ToList());
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, panel.CurrentIndex);
+            Assert.Equal([false, true, false], panel.Items.Select(i => i.IsCurrent));
+
+            queue.Remove(0); // one at a time goes another way
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal([true, false], panel.Items.Select(i => i.IsCurrent));
+        });
+    }
+
+    [Fact]
+    public void Queue_DeleteFromDisk_RemovesTheVideo_AlsoWhenTheListWasMadeAgainDuringTheQuestion()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            queue.Enqueue(Enumerable.Range(1, 3).Select(i => new QueueItem { Video = new MediaItem { Id = i, Filename = $"v{i}" } }));
+            var dispatcher = Substitute.For<IDispatcher>();
+            dispatcher.SendAsync(Arg.Any<DeleteMediaFilesCommand>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlySet<int>>(new HashSet<int> { 2 }));
+            var panel = new QueuePanelViewModel(queue, dispatcher)
+            {
+                ConfirmAction = _ =>
+                {
+                    queue.SortByComparison((a, b) => b.Video.Id - a.Video.Id);
+                    Dispatcher.UIThread.RunJobs();
+                    return Task.FromResult(true);
+                }
+            };
+
+            WaitFor(panel.DeleteFromDiskCommand.ExecuteAsync(panel.Items[1]));
+
+            Assert.Equal([3, 1], queue.Items.Select(i => i.Video.Id));
+        });
+    }
+
+    [Fact]
     public void MissingScriptRelocate_AsksForAScript()
     {
         _avalonia.RunOnUiThread(() =>

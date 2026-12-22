@@ -161,9 +161,8 @@ public partial class QueuePanelViewModel : ObservableObject
 
         if (gone.Contains(video.Id))
         {
-            var index = Items.IndexOf(item);
-            if (index >= 0)
-                _queue.Remove(index);
+            // By id: the list can be made again while the question is open, and the video can be in it twice.
+            _queue.Remove(_queue.Items.Where(q => q == item.QueueItem || (video.Id > 0 && q.Video.Id == video.Id)).ToHashSet());
         }
         else
         {
@@ -378,6 +377,7 @@ public partial class QueuePanelViewModel : ObservableObject
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             _syncWaits = false;
+            CurrentIndex = _queue.CurrentIndex; // also when a video before the current one was removed
             SyncItems(_change);
             NotifyShuffleMode();
         });

@@ -156,6 +156,7 @@ public partial class LibraryViewModel : ObservableObject
     private DateTime _checkedAt;
 
     private int _loadsStarted, _loadShown;
+    private readonly Dictionary<int, int> _removed = []; // the last load that can still have read this video
 
     private async Task LoadAsync(bool checkFiles = false)
     {
@@ -183,7 +184,7 @@ public partial class LibraryViewModel : ObservableObject
                     pictures[old.MediaItem.Id] = picture;
                 }
 
-                _allItems = videos.Select(video =>
+                _allItems = videos.Where(video => _removed.GetValueOrDefault(video.Id) < load).Select(video =>
                 {
                     pairings.TryGetValue(video.Id, out var pairing);
                     pictures.Remove(video.Id, out var picture);
@@ -333,7 +334,7 @@ public partial class LibraryViewModel : ObservableObject
                         : $"Scanned {p.ProcessedFiles}/{p.TotalFiles}");
             });
 
-            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId, progress)));
+            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId, progress), _closing.Token));
             await LoadAsync(checkFiles: true);
             if (OnScanCompleted != null) await OnScanCompleted();
 
@@ -1147,6 +1148,7 @@ public partial class LibraryViewModel : ObservableObject
         if (gone.Count > 20) Items.ReplaceAll(Items.Where(i => !ids.Contains(i.MediaItem.Id)).ToList());
         else foreach (var item in gone) Items.Remove(item);
         _allItems.RemoveAll(i => ids.Contains(i.MediaItem.Id));
+        foreach (var id in ids) _removed[id] = Volatile.Read(ref _loadsStarted);
         foreach (var item in gone)
         {
             var thumb = item.Thumbnail;

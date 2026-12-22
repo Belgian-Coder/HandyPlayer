@@ -1321,6 +1321,11 @@ public partial class SettingsViewModel : ObservableObject
         await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.IntifaceUrl, IntifaceUrl));
     }
 
+    private readonly CancellationTokenSource _closing = new();
+
+    /// <summary>A scan can hold the database while the position and the queue are saved.</summary>
+    public void CancelScan() => _closing.Cancel();
+
     [RelayCommand]
     private async Task AddFolder(Window window)
     {
@@ -1336,7 +1341,7 @@ public partial class SettingsViewModel : ObservableObject
                 var rootId = await _dispatcher.SendAsync(new AddLibraryRootCommand(folders[0].Path.LocalPath));
                 await LoadRootsAsync();
                 StatusText = "Folder added. Looking for videos...";
-                await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId)));
+                await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId), _closing.Token));
                 await LoadRootsAsync();
                 StatusText = LibraryViewModel.ScanResult(LibraryRoots.Where(root => root.Id == rootId));
             }

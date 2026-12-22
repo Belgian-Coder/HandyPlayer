@@ -37,6 +37,7 @@ public partial class LibraryView : UserControl
 
         // Bubble-routed event for all checkboxes in the list
         LibraryList.AddHandler(ToggleButton.IsCheckedChangedEvent, OnItemCheckChanged, RoutingStrategies.Bubble);
+        LibraryGrid.AddHandler(ToggleButton.IsCheckedChangedEvent, OnItemCheckChanged, RoutingStrategies.Bubble);
 
         if (LibraryList.ContextMenu is { } contextMenu)
             contextMenu.Opening += OnContextMenuOpening;

@@ -165,6 +165,7 @@ public partial class App : Application
                 // A scan can hold the database while the saves wait.
                 provider.GetRequiredService<MainViewModel>().CancelStartupScan();
                 provider.GetRequiredService<LibraryViewModel>().CancelScan();
+                provider.GetRequiredService<SettingsViewModel>().CancelScan();
                 provider.GetRequiredService<LibraryWatcher>().Dispose();
                 provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false);
             },

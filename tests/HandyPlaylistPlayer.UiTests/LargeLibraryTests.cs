@@ -165,6 +165,8 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
     [Fact]
     public Task CheckedVideo_ShowsItInTheGrid() => InGridAsync((d, library, grid) =>
     {
+        library.SelectedItem = library.Items[0]; // the grid opens where another test left it
+        UiDriver.Pump();
         library.Items[1].IsSelected = true;
         library.OnItemSelectionChanged();
         UiDriver.Pump();
