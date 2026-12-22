@@ -12,11 +12,12 @@ public class DeleteMediaFilesHandlerTests
     private readonly IMediaFileRepository _mediaRepo = Substitute.For<IMediaFileRepository>();
     private readonly IPairingRepository _pairingRepo = Substitute.For<IPairingRepository>();
     private readonly ILogger<DeleteMediaFilesHandler> _logger = Substitute.For<ILogger<DeleteMediaFilesHandler>>();
+    private readonly ILibraryRootRepository _rootRepo = Substitute.For<ILibraryRootRepository>();
     private readonly DeleteMediaFilesHandler _handler;
 
     public DeleteMediaFilesHandlerTests()
     {
-        _handler = new DeleteMediaFilesHandler(_mediaRepo, _pairingRepo, _logger);
+        _handler = new DeleteMediaFilesHandler(_mediaRepo, _pairingRepo, _rootRepo, _logger);
     }
 
     [Fact]
@@ -252,5 +253,18 @@ public class DeleteMediaFilesHandlerTests
 
         await _pairingRepo.DidNotReceive().GetVideoIdsForScriptAsync(Arg.Any<int>());
         await _mediaRepo.Received(1).DeleteByIdAsync(2);
+    }
+
+    [Fact]
+    public async Task AFileOnADriveThatIsNotConnected_KeepsItsData()
+    {
+        _rootRepo.GetAllAsync().Returns([new LibraryRoot { Id = 7, Path = Path.Combine(Path.GetTempPath(), "not-connected-" + Guid.NewGuid()) }]);
+        var video = new MediaItem { Id = 1, LibraryRootId = 7, FullPath = Path.Combine(Path.GetTempPath(), "gone.mp4"), Filename = "gone", Extension = ".mp4" };
+
+        var gone = await _handler.HandleAsync(new DeleteMediaFilesCommand([video]), TestContext.Current.CancellationToken);
+
+        Assert.Empty(gone);
+        await _mediaRepo.DidNotReceiveWithAnyArgs().DeleteByIdAsync(default);
+        await _pairingRepo.DidNotReceiveWithAnyArgs().DeleteForVideoAsync(default);
     }
 }

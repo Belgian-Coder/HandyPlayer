@@ -159,9 +159,9 @@ public partial class QueuePanelViewModel : ObservableObject
         if (script != null)
             toDelete.Add(script);
 
-        await _dispatcher.SendAsync(new DeleteMediaFilesCommand(toDelete));
+        var gone = await _dispatcher.SendAsync(new DeleteMediaFilesCommand(toDelete));
 
-        if (!File.Exists(video.FullPath))
+        if (gone.Contains(video.Id))
         {
             var index = Items.IndexOf(item);
             if (index >= 0)
@@ -169,7 +169,7 @@ public partial class QueuePanelViewModel : ObservableObject
         }
         else
         {
-            SaveStatus = "Could not delete — file may be in use";
+            SaveStatus = "Could not delete: in use, or the drive is not connected";
             _ = ClearSaveStatusAfterDelay();
         }
     }

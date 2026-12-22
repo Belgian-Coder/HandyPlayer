@@ -3,4 +3,5 @@ using HandyPlaylistPlayer.Core.Models;
 
 namespace HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
 
-public record DeleteMediaFilesCommand(IReadOnlyList<MediaItem> Items) : ICommand;
+/// <summary>Returns the ids of the items that are gone now, from the disk and from the library.</summary>
+public record DeleteMediaFilesCommand(IReadOnlyList<MediaItem> Items) : ICommand<IReadOnlySet<int>>;

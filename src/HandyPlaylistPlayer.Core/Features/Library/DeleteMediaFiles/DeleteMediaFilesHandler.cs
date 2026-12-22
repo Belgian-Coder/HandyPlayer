@@ -7,12 +7,17 @@ namespace HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
 public class DeleteMediaFilesHandler(
     IMediaFileRepository mediaRepo,
     IPairingRepository pairingRepo,
-    ILogger<DeleteMediaFilesHandler> logger) : ICommandHandler<DeleteMediaFilesCommand, Unit>
+    ILibraryRootRepository rootRepo,
+    ILogger<DeleteMediaFilesHandler> logger) : ICommandHandler<DeleteMediaFilesCommand, IReadOnlySet<int>>
 {
-    public async Task<Unit> HandleAsync(DeleteMediaFilesCommand command, CancellationToken ct = default)
+    public async Task<IReadOnlySet<int>> HandleAsync(DeleteMediaFilesCommand command, CancellationToken ct = default)
     {
         var videos = command.Items.Where(i => !i.IsScript).DistinctBy(i => i.Id).ToList();
         var scripts = command.Items.Where(i => i.IsScript).DistinctBy(i => i.Id).ToList();
+
+        // On a drive that is not connected a file only seems to be gone: it and its data stay.
+        var offline = await Task.Run(async () => (await rootRepo.GetAllAsync() ?? [])
+            .Where(root => !Directory.Exists(root.Path)).Select(root => root.Id).ToHashSet(), ct);
 
         // Snapshot pairings for scripts before deleting videos (DB cascade would hide still-linked rows).
         // When scripts are requested without any video, delete them directly as before.
@@ -42,10 +47,11 @@ public class DeleteMediaFilesHandler(
         var deletedVideoIds = new HashSet<int>();
         foreach (var video in videos)
         {
-            if (await TryDeleteItemAsync(video, deleteVideoPairings: true))
+            if (await TryDeleteItemAsync(video, offline, deleteVideoPairings: true))
                 deletedVideoIds.Add(video.Id);
         }
 
+        var deletedScriptIds = new HashSet<int>();
         foreach (var script in scripts)
         {
             if (videos.Count > 0)
@@ -62,16 +68,23 @@ public class DeleteMediaFilesHandler(
                 }
             }
 
-            await TryDeleteItemAsync(script, deleteVideoPairings: false);
+            if (await TryDeleteItemAsync(script, offline, deleteVideoPairings: false))
+                deletedScriptIds.Add(script.Id);
         }
 
-        return Unit.Value;
+        return deletedVideoIds.Concat(deletedScriptIds).ToHashSet();
     }
 
-    private async Task<bool> TryDeleteItemAsync(Models.MediaItem item, bool deleteVideoPairings)
+    private async Task<bool> TryDeleteItemAsync(Models.MediaItem item, HashSet<int> offline, bool deleteVideoPairings)
     {
         try
         {
+            if (offline.Contains(item.LibraryRootId))
+            {
+                logger.LogWarning("Not deleted, its library folder cannot be reached: {Path}", item.FullPath);
+                return false;
+            }
+
             // Delete the physical file first — if this fails (locked, permissions),
             // skip the DB cleanup so the entry stays consistent
             if (File.Exists(item.FullPath))

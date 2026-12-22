@@ -433,10 +433,10 @@ public partial class LibraryViewModel : ObservableObject
                     itemsToDelete.Add(script);
             }
 
-            await _dispatcher.SendAsync(new DeleteMediaFilesCommand(itemsToDelete));
+            var gone = await _dispatcher.SendAsync(new DeleteMediaFilesCommand(itemsToDelete));
 
             // Only remove from UI if the file was actually deleted
-            if (!File.Exists(item.MediaItem.FullPath))
+            if (gone.Contains(item.MediaItem.Id))
             {
                 var thumb = item.Thumbnail;
                 item.Thumbnail = null;
@@ -451,7 +451,7 @@ public partial class LibraryViewModel : ObservableObject
             }
             else
             {
-                StatusText = "Could not delete — file may be in use";
+                StatusText = "Could not delete. The file is in use, or its drive is not connected.";
             }
         }
         catch (Exception ex)
@@ -834,9 +834,9 @@ public partial class LibraryViewModel : ObservableObject
             if (ConfirmAction != null && !await ConfirmAction(message))
                 return;
 
-            await _dispatcher.SendAsync(new DeleteMediaFilesCommand(itemsToDelete));
+            var gone = await _dispatcher.SendAsync(new DeleteMediaFilesCommand(itemsToDelete));
 
-            var deleted = selected.Where(i => !File.Exists(i.MediaItem.FullPath)).ToList();
+            var deleted = selected.Where(i => gone.Contains(i.MediaItem.Id)).ToList();
             var failedCount = selected.Count - deleted.Count;
             foreach (var item in deleted)
             {
@@ -849,7 +849,7 @@ public partial class LibraryViewModel : ObservableObject
             }
 
             StatusText = failedCount > 0
-                ? $"Deleted {deleted.Count} items, {failedCount} could not be deleted (in use?)"
+                ? $"Deleted {deleted.Count} items, {failedCount} could not be deleted (in use, or the drive is not connected)"
                 : $"Deleted {deleted.Count} items";
             UpdateEmpty();
             UpdateSelectionState();

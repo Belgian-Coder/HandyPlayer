@@ -141,42 +141,34 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     [Fact]
     public void DeleteSelected_ConfirmsPairedScriptCount_AndReportsFailedCount()
     {
-        var dir = Directory.CreateTempSubdirectory("hp-vm-del-").FullName;
-        var lockedPath = Path.Combine(dir, "locked.mp4");
-        File.WriteAllText(lockedPath, "locked");
-        try
+        var dir = Path.Combine(Path.GetTempPath(), "not there"); // what is gone comes from the command, not from the disk
+        _avalonia.RunOnUiThread(() =>
         {
-            _avalonia.RunOnUiThread(() =>
+            var v1 = new MediaItem { Id = 1, FullPath = Path.Combine(dir, "gone.mp4"), Filename = "gone" };
+            var v2 = new MediaItem { Id = 2, FullPath = Path.Combine(dir, "locked.mp4"), Filename = "locked" };
+            var script = new MediaItem { Id = 3, FullPath = Path.Combine(dir, "s.funscript"), Filename = "s", IsScript = true };
+            var (vm, dispatcher, _, _) = CreateLibraryVm([v1, v2]);
+            vm.Items[0].IsSelected = true;
+            vm.Items[0].IsPaired = true;
+            vm.Items[1].IsSelected = true;
+            dispatcher.QueryAsync(Arg.Is<FindScriptsForVideosQuery>(q => q.VideoFileIds.Single() == 1))
+                .Returns(new Dictionary<int, MediaItem> { [1] = script });
+            dispatcher.SendAsync(Arg.Any<DeleteMediaFilesCommand>(), Arg.Any<CancellationToken>()).Returns(new HashSet<int> { 1, 3 });
+
+            string? confirmText = null;
+            vm.ConfirmAction = msg =>
             {
-                var v1 = new MediaItem { Id = 1, FullPath = Path.Combine(dir, "gone.mp4"), Filename = "gone" };
-                var v2 = new MediaItem { Id = 2, FullPath = lockedPath, Filename = "locked" };
-                var script = new MediaItem { Id = 3, FullPath = Path.Combine(dir, "s.funscript"), Filename = "s", IsScript = true };
-                var (vm, dispatcher, _, _) = CreateLibraryVm([v1, v2]);
-                vm.Items[0].IsSelected = true;
-                vm.Items[0].IsPaired = true;
-                vm.Items[1].IsSelected = true;
-                dispatcher.QueryAsync(Arg.Is<FindScriptsForVideosQuery>(q => q.VideoFileIds.Single() == 1))
-                    .Returns(new Dictionary<int, MediaItem> { [1] = script });
+                confirmText = msg;
+                return Task.FromResult(true);
+            };
 
-                string? confirmText = null;
-                vm.ConfirmAction = msg =>
-                {
-                    confirmText = msg;
-                    return Task.FromResult(true);
-                };
+            WaitFor(vm.DeleteSelectedCommand.ExecuteAsync(null));
 
-                WaitFor(vm.DeleteSelectedCommand.ExecuteAsync(null));
-
-                Assert.NotNull(confirmText);
-                Assert.Contains("2 items", confirmText);
-                Assert.Contains("1 paired script", confirmText);
-                Assert.Equal("Deleted 1 items, 1 could not be deleted (in use?)", vm.StatusText);
-            });
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
+            Assert.NotNull(confirmText);
+            Assert.Contains("2 items", confirmText);
+            Assert.Contains("1 paired script", confirmText);
+            Assert.Equal("Deleted 1 items, 1 could not be deleted (in use, or the drive is not connected)", vm.StatusText);
+        });
     }
 
     [Fact]

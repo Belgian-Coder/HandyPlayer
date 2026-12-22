@@ -288,7 +288,7 @@ public partial class App : Application
         services.AddCommandHandler<AddLibraryRootCommand, int, AddLibraryRootHandler>();
         services.AddCommandHandler<RemoveLibraryRootCommand, Unit, RemoveLibraryRootHandler>();
         services.AddCommandHandler<RunAutoPairingCommand, Unit, RunAutoPairingHandler>();
-        services.AddCommandHandler<DeleteMediaFilesCommand, Unit, DeleteMediaFilesHandler>();
+        services.AddCommandHandler<DeleteMediaFilesCommand, IReadOnlySet<int>, DeleteMediaFilesHandler>();
         services.AddCommandHandler<RemoveMediaFromLibraryCommand, Unit, RemoveMediaFromLibraryHandler>();
         services.AddCommandHandler<ToggleWatchedCommand, Unit, ToggleWatchedHandler>();
         services.AddCommandHandler<SaveVideoDurationCommand, Unit, SaveVideoDurationHandler>();
