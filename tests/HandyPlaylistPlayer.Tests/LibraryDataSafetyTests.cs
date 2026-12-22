@@ -447,6 +447,106 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Null(await _media.GetByIdAsync(id));
     }
 
+    /// <summary>
+    /// What a scan does with a video that it does not find. "Old" is a folder that did not change since the last scan:
+    /// then nobody deleted a file in it, and its drive is gone.
+    /// </summary>
+    [Theory]
+    // the library folder itself
+    [InlineData("a.mp4", ".DS_Store", true, "empty")]
+    [InlineData("a.mp4", "desktop.ini", true, "empty")]
+    [InlineData("a.mp4", "Thumbs.db", true, "empty")]
+    [InlineData("a.mp4", "readme.txt", false, "online")]
+    [InlineData("drive/a.mp4", "", true, "empty")]              // the drive is one folder lower
+    [InlineData("drive/a.mp4", "drive/.DS_Store", true, "empty")]
+    // a drive below it, beside other videos
+    [InlineData("drive/a.mp4", "b.mp4 old", true, "partial")]
+    [InlineData("drive/x/a.mp4", "b.mp4 old", true, "partial")]
+    [InlineData("drive/a.mp4", "b.mp4 drive/.DS_Store old", true, "partial")]
+    [InlineData("drive/a.mp4", "b.mp4 drive/readme.txt old", false, "online")]
+    [InlineData("drive/a.mp4", "b.mp4 drive/x/c.mp4 old", false, "online")]
+    // deleted by the user
+    [InlineData("a.mp4", "b.mp4", false, "online")]
+    [InlineData("drive/a.mp4", "b.mp4", false, "online")]
+    [InlineData("drive/a.mp4", "b.mp4 folder", false, "online")]
+    [InlineData("drive/x/a.mp4", "b.mp4 folder", false, "online")]
+    public async Task Scan_KeepsTheVideosOfADriveThatIsGone_AndOnlyThose(string video, string left, bool stays, string status)
+    {
+        var path = FilePath(["lib", .. video.Split('/')]);
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(rootId);
+        var id = (await _media.GetByPathAsync(path))!.Id;
+        var folder = Path.GetDirectoryName(path)!;
+
+        await Task.Delay(20);
+        File.Delete(path);
+        foreach (var file in left.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(f => f is not ("old" or "folder")))
+            FilePath(["lib", .. file.Split('/')]);
+        if (left.EndsWith("folder")) Directory.Delete(folder);
+        if (left.EndsWith("old")) Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow.AddDays(-1));
+
+        for (var scan = 0; scan < 2; scan++) // the second one knows no more than the first
+        {
+            await Scan(rootId);
+            Assert.Equal(stays, await _media.GetByIdAsync(id) != null);
+            Assert.Equal(status, Assert.Single(await _roots.GetAllAsync()).Status);
+        }
+        if (!stays) return;
+
+        FilePath(["lib", .. video.Split('/')]); // connected again
+        await Scan(rootId);
+        Assert.NotNull(await _media.GetByIdAsync(id));
+        Assert.Equal("online", Assert.Single(await _roots.GetAllAsync()).Status);
+    }
+
+    /// <summary>A share can show the old time of a folder for some seconds: the next scan still sees the change.</summary>
+    [Fact]
+    public async Task Scan_ThatSeesAChangeTooLate_RemovesTheVideoTheNextTime()
+    {
+        var path = FilePath("lib", "drive", "a.mp4");
+        FilePath("lib", "b.mp4");
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(rootId);
+        await Task.Delay(20);
+        File.Delete(path);
+        var changed = Directory.GetLastWriteTimeUtc(Path.GetDirectoryName(path)!);
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(path)!, changed.AddDays(-1));
+        await Scan(rootId);
+        Assert.NotNull(await _media.GetByPathAsync(path));
+
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(path)!, changed);
+        await Scan(rootId);
+        Assert.Null(await _media.GetByPathAsync(path));
+    }
+
+    /// <summary>On macOS a link to a drive that is gone looks like a file.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)] // its folder stays behind
+    [InlineData(false, false)]
+    public async Task Scan_KeepsTheVideosBehindALink_WhenTheirDriveIsGone(bool isFolderGone, bool hasOtherVideo)
+    {
+        FilePath("drive", "videos", "a.mp4");
+        if (hasOtherVideo) FilePath("lib", "b.mp4");
+        else Directory.CreateDirectory(Path.Combine(_dir, "lib"));
+        var link = Path.Combine(_dir, "lib", "link");
+        Link(link, Path.Combine(_dir, "drive"));
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(rootId);
+        var path = Path.Combine(link, "videos", "a.mp4");
+        Assert.NotNull(await _media.GetByPathAsync(path));
+
+        Directory.Delete(Path.Combine(_dir, "drive"), true);
+        if (!isFolderGone)
+        {
+            Directory.CreateDirectory(Path.Combine(_dir, "drive"));
+            Directory.SetLastWriteTimeUtc(Path.Combine(_dir, "drive"), DateTime.UtcNow.AddDays(-1));
+        }
+        await Scan(rootId);
+        Assert.NotNull(await _media.GetByPathAsync(path));
+    }
+
     /// <summary>Windows drops the messages of a large copy: without a new scan those files stayed away.</summary>
     [Fact]
     public async Task Watcher_ThatMissedChanges_ScansAgain()

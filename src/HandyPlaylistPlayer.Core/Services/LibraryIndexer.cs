@@ -56,6 +56,7 @@ public class LibraryIndexer(
         LibraryRoot root, List<LibraryRoot> roots, IProgress<ScanProgress>? progress, CancellationToken ct)
     {
         logger.LogInformation("Scanning library root: {Path}", root.Path);
+        var started = DateTime.UtcNow; // what changes during the scan is newer than the scan
         var discoveredPaths = new HashSet<string>();
         int processedCount = 0;
         int errorCount = 0;
@@ -72,13 +73,14 @@ public class LibraryIndexer(
             List<(string Path, string Extension)> mediaFiles;
             List<string> unreadableDirs;
             List<(string Dir, string ReadAs)> repeatedDirs;
+            HashSet<string> inUse;
             // Subfolders that are library folders of their own are left to their own scan.
             var otherRoots = roots.Where(r => r.IsEnabled && r.Id != root.Id)
                 .Select(r => FolderKey(r.Path))
                 .ToHashSet(PathComparer);
             try
             {
-                (mediaFiles, unreadableDirs, repeatedDirs) = EnumerateMediaFiles(root.Path, otherRoots, ct);
+                (mediaFiles, unreadableDirs, repeatedDirs, inUse) = EnumerateMediaFiles(root.Path, otherRoots, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) // a newer scan took over
             {
@@ -91,7 +93,7 @@ public class LibraryIndexer(
 
             // A drive or share that is not mounted leaves an empty folder. Without this check the scan would remove
             // every video of it, with its pairings, playlist entries, history and saved positions.
-            if (totalFiles == 0 && !fileSystem.Directory.EnumerateFileSystemEntries(root.Path).Any()
+            if (inUse.Count == 0 && unreadableDirs.Count == 0
                 && await mediaRepo.GetByLibraryRootAsync(root.Id) is { Count: > 0 })
             {
                 await rootRepo.UpdateStatusAsync(root.Id, "empty");
@@ -162,11 +164,13 @@ public class LibraryIndexer(
                 }
             }
 
-            await KeepDataOfOtherRowsAsync(root.Id, discoveredPaths, repeatedDirs, ct);
+            var isPartGone = await KeepDataOfOtherRowsAsync(root, discoveredPaths, repeatedDirs, inUse, ct);
 
             await mediaRepo.DeleteByRootAsync(root.Id, discoveredPaths);
 
-            await rootRepo.UpdateStatusAsync(root.Id, unreadableDirs.Any(IsForUsers) ? "partial" : "online", DateTime.UtcNow);
+            // The time stays that of the last scan that saw everything: later changes are compared with it.
+            await rootRepo.UpdateStatusAsync(root.Id, isPartGone || unreadableDirs.Any(IsForUsers) ? "partial" : "online",
+                isPartGone && root.LastScan != null ? null : started);
             logger.LogInformation("Scan complete for {Path}: {Count} files, {Errors} errors, {SkippedDirs} unreadable folders",
                 root.Path, processedCount, errorCount, unreadableDirs.Count);
         }
@@ -211,16 +215,18 @@ public class LibraryIndexer(
     /// <summary>
     /// Rows of files that this scan did not find under their path, but that are still there: the same file with other
     /// capitals or through a link. Their data goes to the row of the file; without such a row they stay.
+    /// Rows of a drive that is gone stay too: then it returns true.
     /// </summary>
-    private async Task KeepDataOfOtherRowsAsync(int rootId, HashSet<string> found, List<(string Dir, string ReadAs)> repeatedDirs,
-        CancellationToken ct)
+    private async Task<bool> KeepDataOfOtherRowsAsync(LibraryRoot root, HashSet<string> found,
+        List<(string Dir, string ReadAs)> repeatedDirs, HashSet<string> inUse, CancellationToken ct)
     {
-        var others = (await mediaRepo.GetByLibraryRootAsync(rootId)).Where(r => !found.Contains(r.FullPath))
+        var others = (await mediaRepo.GetByLibraryRootAsync(root.Id)).Where(r => !found.Contains(r.FullPath))
             .OrderByDescending(r => r.IsScript).ToList(); // scripts first, so a video finds the script it was paired with
-        if (others.Count == 0) return;
+        if (others.Count == 0) return false;
 
         var foundAnyCase = found.ToLookup(p => p, PathComparer);
         Dictionary<string, int>? ids = null;
+        var gone = new Dictionary<string, bool>();
         var folders = new Dictionary<string, bool>(); // a moved folder of thousands of videos is one question to a network share
         foreach (var row in others)
         {
@@ -241,7 +247,16 @@ public class LibraryIndexer(
             }
             else if (FolderExists(row.FullPath) && fileSystem.File.Exists(row.FullPath))
                 found.Add(row.FullPath); // in another library folder: the scan of that folder takes it over
+            else
+            {
+                var folder = fileSystem.Path.GetDirectoryName(row.FullPath) ?? "";
+                if (!gone.TryGetValue(folder, out var isGone)) gone[folder] = isGone = IsOnAGoneDrive(folder, root, inUse);
+                if (isGone) found.Add(row.FullPath);
+            }
         }
+        foreach (var folder in gone.Where(g => g.Value))
+            logger.LogWarning("Its drive seems to be gone, its videos stay in the library: {Dir}", folder.Key);
+        return gone.ContainsValue(true);
 
         bool FolderExists(string file)
         {
@@ -249,6 +264,29 @@ public class LibraryIndexer(
             if (!folders.TryGetValue(folder, out var exists)) folders[folder] = exists = fileSystem.Directory.Exists(folder);
             return exists;
         }
+    }
+
+    /// <summary>
+    /// A drive can be connected in a folder below the library folder, itself or through a link. When it is gone, an empty
+    /// folder or a link to nothing is left. When somebody deleted the files, the folder that held them changed after
+    /// the last scan.
+    /// </summary>
+    private bool IsOnAGoneDrive(string? folder, LibraryRoot root, HashSet<string> inUse)
+    {
+        try
+        {
+            while (folder != null && IsUnderAnyDirectory(folder, [root.Path]))
+            {
+                if (fileSystem.Directory.Exists(folder))
+                    return !inUse.Contains(FolderKey(folder))
+                        && (root.LastScan is not { } scan
+                            || fileSystem.DirectoryInfo.New(folder).LastWriteTimeUtc <= scan.ToUniversalTime());
+                if (fileSystem.DirectoryInfo.New(folder).LinkTarget != null) return true;
+                folder = fileSystem.Path.GetDirectoryName(folder);
+            }
+            return false; // the library folder is there
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 
     private static StringComparison PathComparison =>
@@ -274,11 +312,24 @@ public class LibraryIndexer(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>What the system leaves in an empty folder, such as .DS_Store. On a share they can have lost their attributes.</summary>
+    private bool IsSystemFile(string path)
+    {
+        var name = fileSystem.Path.GetFileName(path);
+        if (name.StartsWith('.') || name.ToLowerInvariant() is "desktop.ini" or "thumbs.db") return true;
+        try
+        {
+            var attributes = fileSystem.File.GetAttributes(path);
+            return (attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; } // also a link to nothing
+    }
+
     private string FolderKey(string path) => fileSystem.Path.GetFullPath(path)
         .TrimEnd(fileSystem.Path.DirectorySeparatorChar, fileSystem.Path.AltDirectorySeparatorChar);
 
-    private (List<(string Path, string Extension)> Files, List<string> UnreadableDirs, List<(string Dir, string ReadAs)> RepeatedDirs)
-        EnumerateMediaFiles(string rootPath, HashSet<string> otherRoots, CancellationToken ct)
+    private (List<(string Path, string Extension)> Files, List<string> UnreadableDirs, List<(string Dir, string ReadAs)> RepeatedDirs,
+        HashSet<string> InUse) EnumerateMediaFiles(string rootPath, HashSet<string> otherRoots, CancellationToken ct)
     {
         var options = new EnumerationOptions
         {
@@ -293,6 +344,14 @@ public class LibraryIndexer(
         var visited = new Dictionary<string, string>(PathComparer);
         var folders = new Stack<(string Dir, string Real)>();
         var links = new Queue<(string Dir, string Real)>(); // read last, so files keep their real path
+        // Folders with a file of the user in them or below them. The others can belong to a drive that is gone.
+        var inUse = new HashSet<string>(PathComparer);
+        void IsInUse(string? folder)
+        {
+            while (folder != null && inUse.Add(FolderKey(folder)) && FolderKey(folder) != FolderKey(rootPath))
+                folder = fileSystem.Path.GetDirectoryName(folder);
+        }
+
         folders.Push((rootPath, LinkTarget(rootPath, out var rootTarget) ? rootTarget ?? rootPath : rootPath));
 
         while (folders.Count > 0 || links.Count > 0)
@@ -302,16 +361,22 @@ public class LibraryIndexer(
             if (!visited.TryAdd(FolderKey(real), dir))
             {
                 repeatedDirs.Add((dir, visited[FolderKey(real)]));
+                IsInUse(dir);
                 continue;
             }
             try
             {
+                var hasFile = false;
                 foreach (var f in fileSystem.Directory.EnumerateFiles(dir, "*", options))
                 {
                     var ext = fileSystem.Path.GetExtension(f).ToLowerInvariant();
                     if (IsVideoFile(ext) || IsScriptFile(ext))
                         files.Add((f, ext));
+                    else if (hasFile || IsSystemFile(f))
+                        continue;
+                    hasFile = true;
                 }
+                if (hasFile) IsInUse(dir);
 
                 foreach (var info in fileSystem.DirectoryInfo.New(dir).EnumerateDirectories("*", options))
                 {
@@ -327,7 +392,10 @@ public class LibraryIndexer(
                     }
 
                     if (otherRoots.Contains(FolderKey(sub)))
+                    {
                         visited.TryAdd(FolderKey(target ?? subReal), sub);
+                        IsInUse(sub);
+                    }
                     else if (target == null)
                         folders.Push((sub, subReal));
                     else
@@ -343,7 +411,7 @@ public class LibraryIndexer(
             }
         }
 
-        return (files, unreadableDirs, repeatedDirs);
+        return (files, unreadableDirs, repeatedDirs, inUse);
     }
 
     /// <summary>Null when the file is gone or cannot be read: that must not end the scan.</summary>
