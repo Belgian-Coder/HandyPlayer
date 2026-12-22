@@ -145,6 +145,7 @@ public partial class App : Application
         // so Apply() / ApplyCustomColor() / AppThemes.Apply() can mutate Color in-place for instant updates.
         Themes.AccentColors.Initialize();
         Themes.AppThemes.Initialize();
+        Controls.AccessibleNames.Initialize();
 
         // Apply saved theme + accent synchronously so the window renders with the correct colors immediately.
         LoadAndApplyAppearance(Path.Combine(DataDir, "handy.db"));

@@ -68,6 +68,18 @@ public static class AccentColors
             res[key] = _primaryBrush;
         foreach (var key in (string[])["SliderThumbBackgroundPressed", "SliderTrackValueFillPressed"])
             res[key] = _darkBrush;
+        // And for what is chosen: a checked box, a button that is on, the open tab.
+        foreach (var control in (string[])["CheckBoxCheckBackgroundFill", "CheckBoxCheckBackgroundStroke", "ToggleButtonBackground"])
+        {
+            res[$"{control}Checked"] = res[$"{control}CheckedPointerOver"] = _primaryBrush;
+            res[$"{control}CheckedPressed"] = _darkBrush;
+        }
+        foreach (var control in (string[])["CheckBoxCheckGlyphForeground", "ToggleButtonForeground"])
+        {
+            res[$"{control}Checked"] = res[$"{control}CheckedPointerOver"] = _onPrimaryBrush;
+            res[$"{control}CheckedPressed"] = _onDarkBrush;
+        }
+        res["TabItemHeaderSelectedPipeFill"] = _primaryBrush;
     }
 
     public static AccentColorOption GetByName(string? name) =>
