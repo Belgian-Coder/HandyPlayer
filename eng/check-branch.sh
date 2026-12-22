@@ -19,7 +19,8 @@ fi
 [ -e "$copy" ] && { echo "$copy exists: this commit is being checked, or a check was stopped. Remove it with: git worktree remove --force $copy; git branch -D check/$name"; exit 2; }
 git worktree add -q -b "check/$name" "$copy" "$sha" || exit 2
 if [ -n "$old" ]; then
-  git -C "$copy" checkout -q "$old" -- "$@" && git -C "$copy" commit -qm "Temporary: old source to prove new tests" || exit 2
+  git -C "$copy" checkout -q "$old" -- "$@" && git -C "$copy" commit -qm "Temporary: old source to prove new tests" || {
+    git worktree remove --force "$copy"; git branch -qD "check/$name"; exit 2; }
 fi
 ( cd "$copy" && python -B eng/build.py validate ${target:+--target "$target"} ) 2>&1 | tee "$log"; code=${PIPESTATUS[0]}
 # The log that build.py names is empty on purpose; output/validation.log beside it has the errors and failed tests.

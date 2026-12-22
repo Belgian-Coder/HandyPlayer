@@ -24,7 +24,8 @@ def run(*argv, timeout=1800):
 
 
 def releases():
-    return json.loads(run("gh", "api", f"repos/{REPO}/releases?per_page=50"))
+    pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100"))
+    return [release for page in pages for release in page]
 
 
 def check(release, wanted):
