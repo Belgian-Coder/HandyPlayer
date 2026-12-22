@@ -14,6 +14,9 @@ the library, the queue and the keyboard do what you expect. It has no new depend
   for a new shortcut.
 - An old preset with a crossed range moves the device as before, and now shows it as "Invert".
 - "Reset" in the script settings no longer sends the offset 0 for a moment.
+- Closing the app waits for every attempt to stop a device that still moves.
+- A line in a script without a time or a position is left out. It sent the device all the way down.
+- The preset of a playlist ends with that playlist. The next one gets your own settings back.
 
 ## Playing
 
@@ -40,6 +43,12 @@ the library, the queue and the keyboard do what you expect. It has no new depend
   closes when nothing is missing.
 - "Fix Missing" keeps a file that is there again. When you moved a file and scanned it, removing the
   old one keeps its position, script and playlists.
+- Deleting a video that you opened with "Open Video" keeps a script that another video uses.
+- Another playlist no longer shows the videos of the one before while it loads.
+- "Session 180" no longer gets the script of "Session 360".
+- A network folder that does not answer no longer holds up the other library folders.
+- An M3U file with internet addresses or with "#" in a file name is read correctly.
+- A library that a newer HandyPlayer used is not opened by an older one, so nothing is damaged.
 - "Scan All" names the skipped files of every folder, and also the folders that were not there.
 - "Set Script Offset" says so when the video has no script.
 - The buttons for shuffle and repeat show clearly when they are on. An empty queue has a
