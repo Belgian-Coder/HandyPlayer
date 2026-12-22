@@ -475,6 +475,7 @@ public partial class PlayerViewModel : ObservableObject
             if (item != null)
             {
                 var paused = LoadNextItemPaused;
+                var stops = _coordinator.StopCount;
                 try
                 {
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
@@ -500,8 +501,8 @@ public partial class PlayerViewModel : ObservableObject
                         skipCount++;
                         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                             StatusText = "File not found — skipping");
-                        // A session that was closed paused must not start the next video by itself.
-                        LoadNextItemPaused = paused;
+                        // A session that was closed paused, or a stop meanwhile, must not start the next video by itself.
+                        LoadNextItemPaused = paused || _coordinator.StopCount != stops;
                         if (_queue.Next() == null)
                         {
                             LoadNextItemPaused = false;
@@ -529,6 +530,13 @@ public partial class PlayerViewModel : ObservableObject
         SafeFireAndForget(LoadSeekStepAsync());
     }
 
+    private bool _videoRemoved; // it is still in the video engine, but Play must not start it again
+
+    partial void OnCurrentVideoPathChanged(string value)
+    {
+        if (value.Length > 0) _videoRemoved = false;
+    }
+
     /// <summary>The video that played is no longer in the queue: stop it and the device, and forget it.</summary>
     private async Task CloseRemovedVideoAsync()
     {
@@ -539,8 +547,8 @@ public partial class PlayerViewModel : ObservableObject
         if (CurrentVideoPath.Length > 0)
         {
             // A pattern runs on its own script and goes on.
-            var pattern = _coordinator.State == PlaybackState.Playing
-                && !ReferenceEquals(_coordinator.CurrentScript, CurrentScript);
+            var pattern = _coordinator.IsPatternMode;
+            _videoRemoved = true;
             CurrentVideoPath = string.Empty;
             CurrentScriptPath = string.Empty;
             CurrentScript = null;
@@ -784,6 +792,11 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var isCurrentlyPlaying = _coordinator.State == PlaybackState.Playing;
+            if (!isCurrentlyPlaying && _videoRemoved && !_coordinator.IsPatternMode)
+            {
+                StatusText = "Open a video first";
+                return;
+            }
             await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
 
             // Sync button state with actual coordinator state after command completes,

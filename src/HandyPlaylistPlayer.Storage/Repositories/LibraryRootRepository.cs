@@ -105,7 +105,8 @@ public class LibraryRootRepository(DatabaseConfig config) : HandyPlaylistPlayer.
 
             var normalizedRoot = System.IO.Path.GetFullPath(rootPath)
                 .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
-            if (target.StartsWith(normalizedRoot + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            if (target.StartsWith(normalizedRoot + System.IO.Path.DirectorySeparatorChar,
+                    OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)
                 && normalizedRoot.Length > bestLen)
             {
                 bestLen = normalizedRoot.Length;

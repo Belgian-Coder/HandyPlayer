@@ -361,8 +361,17 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             UPDATE pairings SET offset_ms = (SELECT p.offset_ms FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id)
             WHERE video_file_id = @target AND offset_ms = 0
               AND EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id);
+            UPDATE pairings SET is_manual = 1, confidence = 1
+            WHERE video_file_id = @target AND NOT EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @target AND p.is_manual = 1)
+              AND EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id AND p.is_manual = 1);
             UPDATE OR IGNORE pairings SET video_file_id = @target
             WHERE video_file_id = @id AND NOT EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @target AND p.is_manual = 1);
+            UPDATE pairings SET offset_ms = (SELECT p.offset_ms FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id)
+            WHERE script_file_id = @target AND offset_ms = 0
+              AND EXISTS (SELECT 1 FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id);
+            UPDATE pairings SET is_manual = 1, confidence = 1
+            WHERE script_file_id = @target
+              AND EXISTS (SELECT 1 FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id AND p.is_manual = 1);
             UPDATE OR IGNORE pairings SET script_file_id = @target WHERE script_file_id = @id;
             DELETE FROM media_files WHERE id = @id;
             """;

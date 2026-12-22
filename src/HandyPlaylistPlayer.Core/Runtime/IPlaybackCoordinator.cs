@@ -12,6 +12,9 @@ public interface IPlaybackCoordinator
     TransformSettings TransformSettings { get; set; }
     bool IsStreamingMode { get; }
 
+    /// <summary>A pattern is loaded, also when it is paused or still on its way to the device.</summary>
+    bool IsPatternMode { get; }
+
     /// <summary>Speed of the video. In streaming mode the moves of the device take that much less or more time.</summary>
     double PlaybackRate { get; set; }
     FunscriptDocument? CurrentScript { get; }

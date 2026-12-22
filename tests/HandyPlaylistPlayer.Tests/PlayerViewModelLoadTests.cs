@@ -114,6 +114,12 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _media.Received(1).SaveLastPositionAsync(1, 123_000);
         await _media.DidNotReceive().SaveLastPositionAsync(1, 0);
         Assert.Empty(_player.CurrentVideoPath);
+
+        // The video engine still has it, but Play must not start it again
+        avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
+        await Pump();
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+        Assert.Equal("Open a video first", _player.StatusText);
     }
 
     [Fact]

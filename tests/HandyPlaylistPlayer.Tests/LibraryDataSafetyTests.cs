@@ -85,6 +85,36 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AutoPairing_FindsAScriptThatIsNamedAfterTheWholeVideoFile()
+    {
+        var rootId = await _roots.AddAsync(_dir);
+        var script = await Add(rootId, Path.Combine(_dir, "Video.mp4.funscript"));
+        var video = await Add(rootId, Path.Combine(_dir, "Video.mp4"));
+
+        await Pair();
+
+        Assert.Equal(script, (await _pairings.GetForVideoAsync(video))!.ScriptFileId);
+    }
+
+    /// <summary>Only the script was stored twice. The pairing with the second row was the one the user set.</summary>
+    [Fact]
+    public async Task MergingAScript_KeepsTheOffsetAndTheChoiceOfTheUser()
+    {
+        var rootId = await _roots.AddAsync(_dir);
+        var video = await Add(rootId, Path.Combine(_dir, "a.mp4"));
+        var kept = await Add(rootId, Path.Combine(_dir, "a.funscript"));
+        var second = await Add(rootId, Path.Combine(_dir, "again", "a.funscript"));
+        await _pairings.UpsertAsync(video, kept, isManual: false, confidence: 0.9);
+        await _pairings.UpsertAsync(video, second, isManual: true);
+        await _pairings.UpdateOffsetAsync(video, second, 40);
+
+        await _media.MergeIntoAsync(second, kept);
+
+        var pairing = await _pairings.GetForVideoAsync(video);
+        Assert.Equal((kept, 40, true), (pairing!.ScriptFileId, pairing.OffsetMs, pairing.IsManual));
+    }
+
+    [Fact]
     public async Task ManualPairing_ReplacesTheEarlierOne()
     {
         var rootId = await _roots.AddAsync(_dir);
@@ -141,6 +171,58 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Equal(90_000, row.LastPositionMs);
         var pairing = await _pairings.GetForVideoAsync(row.Id);
         Assert.Equal((scriptId, 40), (pairing!.ScriptFileId, pairing.OffsetMs));
+    }
+
+    /// <summary>Windows gives an error when it is asked where the link "X:\" goes to.</summary>
+    [Fact]
+    public async Task Scan_ReadsAWholeDrive()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        FilePath("drive", "sub", "one.mp4");
+        var letter = "ZYXWVUTSRQ".First(l => !Directory.Exists($"{l}:\\"));
+        Subst($"{letter}: \"{Path.Combine(_dir, "drive")}\"");
+        try
+        {
+            var rootId = await _roots.AddAsync($"{letter}:\\");
+            await Scan(rootId);
+            Assert.Equal($"{letter}:\\sub\\one.mp4", Assert.Single(await _media.GetAllAsync()).FullPath);
+        }
+        finally
+        {
+            Subst($"{letter}: /d");
+        }
+    }
+
+    private static void Subst(string arguments)
+    {
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("subst.exe", arguments) { CreateNoWindow = true })!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    /// <summary>Both the video and its script were stored twice, and the user set the pairing of the second pair.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Scan_KeepsThePairingOfASecondPair(bool videoFirst)
+    {
+        var video = FilePath("lib", "a", "one.mp4");
+        var script = FilePath("lib", "a", "one.funscript");
+        var lib = Path.Combine(_dir, "lib");
+        Link(Path.Combine(lib, "again"), Path.Combine(lib, "a"));
+        var rootId = await _roots.AddAsync(lib);
+        var (videoId, scriptId) = (await Add(rootId, video), await Add(rootId, script));
+        string[] again = [Path.Combine(lib, "again", "one.mp4"), Path.Combine(lib, "again", "one.funscript")];
+        var ids = new Dictionary<string, int>();
+        foreach (var path in videoFirst ? again : [.. again.Reverse()]) ids[path] = await Add(rootId, path);
+        await _pairings.UpsertAsync(videoId, scriptId, isManual: false, confidence: 0.9);
+        await _pairings.UpsertAsync(ids[again[0]], ids[again[1]], isManual: true);
+        await _pairings.UpdateOffsetAsync(ids[again[0]], ids[again[1]], 40);
+
+        await Scan(rootId);
+
+        var pairing = await _pairings.GetForVideoAsync(videoId);
+        Assert.Equal((scriptId, 40, true), (pairing!.ScriptFileId, pairing.OffsetMs, pairing.IsManual));
     }
 
     private void Link(string link, string target)

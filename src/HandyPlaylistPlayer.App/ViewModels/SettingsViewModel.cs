@@ -1323,7 +1323,7 @@ public partial class SettingsViewModel : ObservableObject
     private async Task RemoveLibraryRoot(LibraryRoot root)
     {
         var message = $"Remove library root '{root.Path}'?\n\n" +
-                      "All scanned media, pairings, playlist entries and playback history under this root are removed from the library.\n\n" +
+                      "All scanned media, pairings, playlist entries and playback history under this root are removed from the library, except files that another library folder also holds.\n\n" +
                       "Files on disk are not deleted.";
         if (ConfirmAction != null && !await ConfirmAction(message))
             return;

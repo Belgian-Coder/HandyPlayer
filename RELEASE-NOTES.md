@@ -16,7 +16,19 @@ dependencies.
 - New and removed folders are noticed while the app runs.
 - "Show.01" and "Show.02" are no longer paired with each other. A new script that you
   choose for a video replaces the earlier choice.
-- The app no longer waits for a network folder that is gone.
+- The window no longer waits for a network folder that is gone.
+
+## Playlists and queue
+
+- When the video that plays leaves the queue, the video and the device stop. Before, they
+  went on without a name on the screen.
+- A session that was closed while paused no longer starts to play when its first video is
+  missing, and it opens at the right video when others are gone.
+- "Play All" plays in order, also when shuffle was on. The shuffle button shows what is set.
+- Moving a video in a playlist after another one was removed now keeps the right order.
+- Folder and smart playlists no longer offer changes that they cannot keep.
+- "%" and "_" in the name filter of a smart playlist are ordinary characters.
+- A queue of thousands of videos opens faster, and watched marks in it stay right.
 
 ## Patterns and device
 
