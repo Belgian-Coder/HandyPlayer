@@ -50,6 +50,7 @@ public class LibraryIndexer(
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
             async (root, token) => { if (await ReadRootAsync(root, roots, progress, token) is { } read) scanned.Add(read); });
 
+        ct.ThrowIfCancellationRequested();
         // Only when every folder is read: a video can have moved from one library folder to another.
         foreach (var read in scanned.OrderBy(r => r.Root.Id)) await CleanUpRootAsync(read, known, ct);
     }
@@ -58,13 +59,17 @@ public class LibraryIndexer(
     private sealed record ScannedRoot(LibraryRoot Root, DateTime Started, HashSet<string> Found, List<string> UnreadableDirs,
         List<(string Dir, string ReadAs)> RepeatedDirs, HashSet<string> InUse);
 
+    /// <summary>Status of a folder whose new files are in the library, while the rows of the files that are gone are there too.</summary>
+    public const string Unfinished = "scanning";
+
     /// <summary>
     /// The library at the last scan that ended: a path that is not in it is a new file, or an old one with a new name.
     /// A scan that broke off, for example because the app closed, has added its new files already, but moved no data to them.
     /// </summary>
     private async Task<HashSet<string>> KnownPathsAsync(List<LibraryRoot> roots)
     {
-        var ends = roots.ToDictionary(r => r.Id, r => r.LastScan is { } scan ? Utc(scan).AddSeconds(-1) : DateTime.MinValue); // rows have whole seconds
+        // Only then: the time of the last scan is that of its start, so its own new files look new too.
+        var ends = roots.Where(r => r.Status == Unfinished).ToDictionary(r => r.Id, r => r.LastScan is { } scan ? Utc(scan).AddSeconds(-1) : DateTime.MinValue); // rows have whole seconds
         return (await mediaRepo.GetAllAsync() ?? [])
             .Where(m => !ends.TryGetValue(m.LibraryRootId, out var end) || Utc(m.CreatedAt) < end)
             .Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal);
@@ -124,6 +129,7 @@ public class LibraryIndexer(
                 return null;
             }
 
+            await rootRepo.UpdateStatusAsync(root.Id, Unfinished); // until the clean-up is done
             await RenameCaseChangesAsync(root.Id, mediaFiles.Select(f => f.Path).ToList());
 
             var errorFiles = new List<string>();

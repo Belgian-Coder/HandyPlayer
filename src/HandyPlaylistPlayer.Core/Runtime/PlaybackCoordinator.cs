@@ -471,10 +471,20 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private Task _moveDown = Task.CompletedTask;
 
+    public Task PauseAndMoveDownAsync()
+    {
+        _isEmergencyStopped = false; // the user asks for this move
+        return PauseAsync();
+    }
+
     public async Task PauseForSleepAsync(bool isBusy)
     {
-        // A play that still waits for its video counts too: else it starts when the computer is awake again.
-        if (!isBusy && !_playRequested && State is not (PlaybackState.Playing or PlaybackState.Buffering)) return;
+        // A play that still waits for its video or script counts too: else it starts when the computer is awake again.
+        if (!isBusy && !_playRequested && State is not (PlaybackState.Playing or PlaybackState.Buffering))
+        {
+            Interlocked.Increment(ref _stopCount); // whatever still opens stays paused; the device does not move for it
+            return;
+        }
         _logger.LogInformation("The computer goes to sleep: pause");
         await PauseAsync();
         await _moveDown; // half sent, the rest would come after the sleep

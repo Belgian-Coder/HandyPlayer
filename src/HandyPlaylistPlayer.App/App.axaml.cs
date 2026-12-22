@@ -158,7 +158,7 @@ public partial class App : Application
             };
 
             var player = provider.GetRequiredService<PlayerViewModel>();
-            _computerSleep = new ComputerSleep(provider.GetRequiredService<IPlaybackCoordinator>(), () => player.IsDeviceMoving || player.IsLoading
+            _computerSleep = new ComputerSleep(provider.GetRequiredService<IPlaybackCoordinator>(), () => player.IsDeviceMoving || player.IsOpeningVideoOrScript
                 || provider.GetRequiredService<SettingsViewModel>().IsCalibrationRunning); // every pause ends it
 
             desktop.MainWindow.Closing += (_, _) => ShutDown(provider);

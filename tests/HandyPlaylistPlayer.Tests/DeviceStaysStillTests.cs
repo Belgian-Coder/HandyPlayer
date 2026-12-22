@@ -124,6 +124,24 @@ public class DeviceStaysStillTests
         Assert.Equal(0, Moves);
     }
 
+    /// <summary>The button for it: a pause alone does not move the device after an emergency stop.</summary>
+    [Fact]
+    public async Task PauseAndMoveDown_AlsoMovesAfterAnEmergencyStop()
+    {
+        await _coordinator.LoadAsync("1.mp4", "1.funscript", Ct);
+        await _coordinator.EmergencyStopAsync();
+        _device.ClearReceivedCalls();
+        await _coordinator.PauseAndMoveDownAsync();
+        await Task.Delay(50, Ct);
+        await _device.Received(1).SendPositionAsync(0, Arg.Any<int>());
+
+        await _coordinator.EmergencyStopAsync();
+        _device.ClearReceivedCalls();
+        await _coordinator.PauseAsync();
+        await Task.Delay(50, Ct);
+        await _device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default);
+    }
+
     /// <summary>The lid of a laptop was closed: the video stopped, and the device played its script on, or began after the sleep.</summary>
     [Theory]
     [InlineData("nothing", 0)]
@@ -138,6 +156,7 @@ public class DeviceStaysStillTests
         var play = what is "plays" or "about to play" ? _coordinator.PlayAsync() : Task.CompletedTask;
         if (what == "plays") await play;
         _device.ClearReceivedCalls();
+        var before = _coordinator.StopCount; // what opens a video or script looks at it before it plays
         var move = new TaskCompletionSource();
         _device.SendPositionAsync(default, default).ReturnsForAnyArgs(move.Task);
 
@@ -147,6 +166,7 @@ public class DeviceStaysStillTests
         move.SetResult();
         await sleep;
         await _device.Received(stops).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        Assert.NotEqual(before, _coordinator.StopCount);
         slow.SetResult();
         await play;
         await _device.DidNotReceiveWithAnyArgs().StartPlaybackAsync(default, default);

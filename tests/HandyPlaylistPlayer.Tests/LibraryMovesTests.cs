@@ -117,10 +117,13 @@ public sealed class LibraryMovesTests : IAsyncLifetime
             File.Delete(At(from));
         }
         else File.Move(At(from), At(to));
-        if (how == "broken off") await _media.UpsertAsync(new MediaItem
+        if (how == "broken off")
         {
-            LibraryRootId = rootId, FullPath = At(to), Filename = "b", Extension = ".mp4", FileSize = new FileInfo(At(to)).Length, ModifiedAt = File.GetLastWriteTimeUtc(At(to)),
-        });
+            using var closing = new CancellationTokenSource();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Indexer.ScanAllAsync(new AtOnce(closing.Cancel), closing.Token));
+            Assert.NotNull(await Row(to)); // its new name is in the library already
+            Assert.NotNull(await Row(from));
+        }
         if (how == "time") File.SetLastWriteTimeUtc(At(to), _made.AddDays(3));
         await (how == "one folder" ? Indexer.ScanRootAsync(rootId) : Indexer.ScanAllAsync());
         await Pair();
@@ -128,6 +131,32 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         await AssertData(to, "one/chosen.funscript");
         Assert.Null(await Row(from));
         Assert.Null((await Row("one/other.mp4"))!.LastPositionMs);
+    }
+
+    private sealed class AtOnce(Action action) : IProgress<ScanProgress>
+    {
+        public void Report(ScanProgress value) => action();
+    }
+
+    /// <summary>Two copies in one first scan: neither of them is a new name of the other one.</summary>
+    [Fact]
+    public async Task ACopy_IsNotTakenForTheMovedVideo()
+    {
+        await Root("one");
+        Write("one/a.mp4");
+        Write("one/copy.mp4"); // the same size and time
+        Write("one/chosen.funscript", "{}");
+        await Indexer.ScanAllAsync();
+        await GiveData("one/a.mp4", "one/chosen.funscript");
+
+        File.Move(At("one/a.mp4"), At("one/c.mp4"));
+        await Indexer.ScanAllAsync();
+        await AssertData("one/c.mp4", "one/chosen.funscript");
+
+        File.Delete(At("one/c.mp4"));
+        await Indexer.ScanAllAsync();
+        Assert.Null((await Row("one/copy.mp4"))!.LastPositionMs);
+        Assert.Null(await _pairings.GetForVideoAsync((await Row("one/copy.mp4"))!.Id));
     }
 
     [Fact]

@@ -38,6 +38,8 @@ public partial class AutoPairingEngine(
 
             var newPairings = new List<Pairing>();
             var scriptIndex = new ScriptIndex(normalizer, scripts);
+            var videoNames = videos.SelectMany(v => new[] { v.Filename, v.Filename + v.Extension }
+                .Select(name => (Path.GetDirectoryName(v.FullPath) ?? "", name))).ToHashSet(DirectoryNameComparer.Instance);
 
             foreach (var video in videos)
             {
@@ -46,7 +48,7 @@ public partial class AutoPairingEngine(
                 if (existingPairings.TryGetValue(video.Id, out var existing) && existing.IsManual)
                     continue;
 
-                var match = FindBestScriptMatch(video, scriptIndex);
+                var match = FindBestScriptMatch(video, scriptIndex, videoNames);
                 if (match.HasValue)
                 {
                     savedOffsets.TryGetValue((video.Id, match.Value.Script.Id), out var savedOffset);
@@ -191,7 +193,7 @@ public partial class AutoPairingEngine(
             HashCode.Combine(LibraryIndexer.PathComparer.GetHashCode(obj.Dir), nameComparer.GetHashCode(obj.Name));
     }
 
-    private (MediaItem Script, double Confidence)? FindBestScriptMatch(MediaItem video, ScriptIndex scripts)
+    private (MediaItem Script, double Confidence)? FindBestScriptMatch(MediaItem video, ScriptIndex scripts, HashSet<(string Dir, string Name)> videoNames)
     {
         var videoDir = Path.GetDirectoryName(video.FullPath) ?? "";
 
@@ -204,12 +206,16 @@ public partial class AutoPairingEngine(
         // Rule 2: Same folder, normalized basename
         var normalizedVideo = normalizer.Normalize(video.Filename + video.Extension);
         var sameFolderNorm = scripts.FindNormalizedSameFolder(videoDir, normalizedVideo, video.Filename);
-        if (sameFolderNorm != null)
+        // "Movie.funscript" is for "Movie.mp4" when that is there too, and only then for "Movie.extended.mp4".
+        var isOfAnother = sameFolderNorm != null && videoNames.Contains((videoDir, sameFolderNorm.Filename));
+        if (sameFolderNorm != null && !isOfAnother)
             return (sameFolderNorm, 0.9);
 
         // The same name in another folder, for example a folder with all scripts
         if (scripts.FindSameNameAnywhere(video) is { } sameName)
             return (sameName, 0.7);
+        if (sameFolderNorm != null)
+            return (sameFolderNorm, 0.9);
 
         // Rule 3: Cross-folder, normalized
         var crossFolder = scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);
