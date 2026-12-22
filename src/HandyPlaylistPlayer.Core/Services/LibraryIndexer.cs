@@ -129,7 +129,7 @@ public class LibraryIndexer(
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     errorCount++;
-                    errorFiles.Add(fileSystem.Path.GetFileName(filePath));
+                    errorFiles.Add(filePath);
                     logger.LogWarning(ex, "Error reading file info: {Path}", filePath);
                 }
 
@@ -139,7 +139,7 @@ public class LibraryIndexer(
                     await mediaRepo.UpsertBatchAsync(batch);
                     processedCount += batch.Count;
                     batch.Clear();
-                    progress?.Report(new ScanProgress(totalFiles, processedCount + errorCount, errorCount, filePath, errorFiles));
+                    progress?.Report(new ScanProgress(totalFiles, processedCount + errorCount, errorCount, filePath, [.. errorFiles])); // a copy: the scan goes on
                 }
             }
 
@@ -148,8 +148,8 @@ public class LibraryIndexer(
             {
                 await mediaRepo.UpsertBatchAsync(batch);
                 processedCount += batch.Count;
-                progress?.Report(new ScanProgress(totalFiles, processedCount + errorCount, errorCount, null, errorFiles));
             }
+            progress?.Report(new ScanProgress(totalFiles, processedCount + errorCount, errorCount, null, errorFiles));
 
             // Preserve existing entries inside folders that could not be read.
             if (unreadableDirs.Count > 0)

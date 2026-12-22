@@ -12,6 +12,9 @@ public class RemoveMediaFromLibraryHandler(
     public async Task<Unit> HandleAsync(RemoveMediaFromLibraryCommand command, CancellationToken ct = default)
     {
         var item = command.Item;
+        // A scan or "Relocate" can have found the file elsewhere since the user saw it: its data must stay.
+        if (await mediaRepo.GetByIdAsync(item.Id) is { } now && now.FullPath != item.FullPath)
+            throw new InvalidOperationException($"the library found it at {now.FullPath}");
         if (!item.IsScript)
             await pairingRepo.DeleteForVideoAsync(item.Id);
 

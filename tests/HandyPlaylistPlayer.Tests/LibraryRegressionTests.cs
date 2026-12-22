@@ -101,6 +101,13 @@ public sealed class LibraryRegressionTests
             await pairingRepo.DidNotReceive().DeleteForVideoAsync(11);
             await mediaRepo.Received(1).DeleteByIdAsync(10);
             await mediaRepo.Received(1).DeleteByIdAsync(11);
+
+            // A scan found it elsewhere meanwhile: its data stays.
+            mediaRepo.GetByIdAsync(12).Returns(new MediaItem { Id = 12, FullPath = "/new/clip.mp4" });
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                handler.HandleAsync(new RemoveMediaFromLibraryCommand(new MediaItem { Id = 12, FullPath = "/old/clip.mp4" })));
+            await pairingRepo.DidNotReceive().DeleteForVideoAsync(12);
+            await mediaRepo.DidNotReceive().DeleteByIdAsync(12);
         }
         finally
         {
@@ -244,6 +251,40 @@ public sealed class LibraryRegressionTests
 
         await Task.WhenAll(t1, t2);
         Assert.Equal(1, maxConcurrent);
+    }
+
+    /// <summary>
+    /// The page reads the list while the scan goes on, so every report has its own. A file that fails after the last full
+    /// batch was in no report.
+    /// </summary>
+    [Fact]
+    public async Task LibraryIndexer_ReportsEverySkippedFile_InAListOfItsOwn()
+    {
+        var root = OperatingSystem.IsWindows() ? @"C:\lib" : "/lib";
+        var files = Enumerable.Range(0, 51).Select(i => Path.Combine(root, $"v{i:00}.mp4")).ToList();
+        var mock = new MockFileSystem(files.ToDictionary(f => f, _ => new MockFileData("video")));
+        var infos = Substitute.For<IFileInfoFactory>();
+        infos.New(Arg.Any<string>()).Returns(ci => ci.ArgAt<string>(0) == files[^1] ? throw new IOException("in use") : mock.FileInfo.New(ci.ArgAt<string>(0)));
+        var fs = CreateLockedFolderFileSystem(mock, Path.Combine(root, "none"));
+        fs.FileInfo.Returns(infos);
+        var roots = Substitute.For<ILibraryRootRepository>();
+        roots.GetAllAsync().Returns([new LibraryRoot { Id = 1, Path = root, IsEnabled = true }]);
+        var media = Substitute.For<IMediaFileRepository>();
+        media.GetAllAsync().Returns([]);
+        media.GetByLibraryRootAsync(1).Returns([]);
+        var reports = new Reports();
+
+        await new LibraryIndexer(fs, roots, media, NullLogger<LibraryIndexer>.Instance).ScanRootAsync(1, reports);
+
+        Assert.Equal(2, reports.All.Count);
+        Assert.Empty(reports.All[0].ErrorFiles!);
+        Assert.Equal([files[^1]], reports.All[1].ErrorFiles!);
+    }
+
+    private sealed class Reports : IProgress<ScanProgress>
+    {
+        public List<ScanProgress> All { get; } = [];
+        public void Report(ScanProgress value) => All.Add(value);
     }
 
     [Fact]
