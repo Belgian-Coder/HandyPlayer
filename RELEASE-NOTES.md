@@ -1,25 +1,52 @@
 # HandyPlayer 1.1.14
 
-This patch keeps the data of videos whose drive is not connected, and makes the pause of the device
-surer. It has no new dependencies.
-
-## The library
-
-- A scan no longer removes the videos of a drive that is not connected, with their pairs, history,
-  saved places and playlists. This also works when the drive is a folder or a link inside the
-  library folder, and when only a file such as .DS_Store or desktop.ini is left.
-- A video whose file you deleted still leaves the library. When you emptied the whole library
-  folder, remove that folder in Settings.
-- A network folder or drive that was away is watched again when it is back. New videos stayed away
-  until the next start.
-- Names with accents are found in every spelling, also in playlists of other programs.
+This version came out of a review of the whole app. A video keeps its data wherever its file goes, the
+device stays still after an emergency stop, and a pattern goes back to your video. It has no new dependencies.
 
 ## The device
 
+- After an emergency stop nothing moves the device until you press Play. Before, another video, a pause or
+  a stop could still send it down.
+- Escape always stops while something moves, also with another key for Emergency Stop. Fullscreen has a
+  Stop button. Space on the Emergency Stop button no longer plays.
+- On the other pages a key no longer starts a video that you do not see.
+- The device pauses with the video when the computer goes to sleep.
+- On a slow connection the device follows the video, and is not stopped and started again and again.
+- A low speed limit no longer keeps the device down with a dense script.
+- When a stop does not arrive, the app keeps warning you until it does.
+- The range, the speed limit and the other script settings are there again after a restart.
+- An offset that you changed by hand stays when the connection comes back.
 - Emergency Stop or Play just after a pause is never followed by the move down of that pause.
-- On a slow network the device no longer stays up after a pause, a stop or the calibration.
+
+## Patterns
+
+- A pattern lies over your video: when it ends or you stop it, the video is there again at its place, with
+  its script.
+
+## The library
+
+- A video keeps its pair, offset, history, saved place and playlists when you rename it, move it to another
+  folder of the library, or remove one of two library folders that hold it.
+- A scan no longer removes the videos of a drive that is not connected. This also works when the drive is a
+  folder or a link inside the library folder, or when another drive has its letter now.
+- Deleting only deletes what you chose: not a file that has the same name now, and not a script that
+  belongs to another video. A deleted video also leaves the queue.
+- A video whose file you deleted still leaves the library. When you emptied the whole library folder,
+  remove that folder in Settings.
+- Scripts are matched better: "Scene (1)" no longer gets the script of "Scene (2)".
+- A network folder or drive that was away is watched again when it is back.
+- Names with accents are found in every spelling, also in playlists of other programs.
 
 ## The app
 
-- Picture settings below zero and the default offset are saved right in every language.
-- "3 minutes ago" is right in every time zone.
+- A drive that is pulled out is no longer the end of a video: its place stays, and the next one does not start.
+- Open Video uses what the library knows: your script, offset and saved place.
+- Play starts a queue that you filled in the library. Removing a paused video does not play the next one.
+- The queue is there again after a crash, and a queue that you emptied does not come back.
+- An import scans its new folders and also sets back settings to their standard values.
+- Large libraries are quicker: marking, shuffling and playlists no longer stop the window.
+- The screen of a Mac stays on during a video.
+- The log no longer holds the internet addresses of your scripts.
+- Picture settings below zero and the default offset are saved right in every language, and "3 minutes ago"
+  is right in every time zone.
+- Screen readers read messages and errors out.
