@@ -14,6 +14,10 @@ public class Preset
     public bool Invert { get; set; }
     public bool IsExpert { get; set; }
 
+    /// <summary>Edging, with the units of <see cref="TransformSettings"/>. Null: off, or saved before 1.1.9.</summary>
+    public double? EdgeThreshold { get; set; }
+    public double? EdgeReduction { get; set; }
+
     // Advanced fields (stored in DB but previously not mapped)
     public double SmoothingFactor { get; set; } = 0.3;
     public double CurveGamma { get; set; } = 1.0;

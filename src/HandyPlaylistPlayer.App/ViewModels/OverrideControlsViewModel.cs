@@ -83,6 +83,8 @@ public partial class OverrideControlsViewModel : ObservableObject
         SpeedLimit = value.SpeedLimit ?? 0;
         Intensity = (value.Intensity ?? 1.0) * 100;
         Invert = value.Invert;
+        EdgeThreshold = value.EdgeThreshold ?? 0;
+        EdgeReduction = (value.EdgeReduction ?? 0.5) * 100;
         _suppressApply = false;
         ApplyToCoordinator();
     }
@@ -140,6 +142,12 @@ public partial class OverrideControlsViewModel : ObservableObject
         ApplyToCoordinator();
     }
 
+    // Playlists can be added, renamed or removed while the panel is closed.
+    partial void OnIsPanelVisibleChanged(bool value)
+    {
+        if (value) _ = LoadPlaylistsAsync();
+    }
+
     private async Task LoadPlaylistsAsync()
     {
         try
@@ -147,8 +155,10 @@ public partial class OverrideControlsViewModel : ObservableObject
             var playlists = await _dispatcher.QueryAsync(new GetAllPlaylistsQuery());
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
+                var chosen = SelectedPlaylistForPreset?.Id;
                 AvailablePlaylists.Clear();
                 foreach (var p in playlists) AvailablePlaylists.Add(p);
+                SelectedPlaylistForPreset = playlists.FirstOrDefault(p => p.Id == chosen);
             });
         }
         catch (Exception ex)
@@ -172,6 +182,8 @@ public partial class OverrideControlsViewModel : ObservableObject
                 SpeedLimit = SpeedLimit > 0 ? SpeedLimit : null,
                 Intensity = Intensity != 100 ? Intensity / 100.0 : null,
                 Invert = Invert,
+                EdgeThreshold = EdgeThreshold > 0 ? EdgeThreshold : null,
+                EdgeReduction = EdgeThreshold > 0 ? EdgeReduction / 100.0 : null,
                 IsExpert = IsExpertMode,
                 PlaylistId = SelectedPlaylistForPreset?.Id
             };

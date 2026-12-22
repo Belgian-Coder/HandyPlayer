@@ -43,6 +43,17 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public FunscriptDocument? CurrentScript => _currentScript;
     public int StopCount => Volatile.Read(ref _stopCount);
 
+    private double _playbackRate = 1.0;
+    public double PlaybackRate
+    {
+        get => Volatile.Read(ref _playbackRate);
+        set
+        {
+            Volatile.Write(ref _playbackRate, value);
+            if (!_isPatternMode) _tickEngine?.UpdatePlaybackRate(value); // a pattern has its own clock
+        }
+    }
+
     public TransformSettings TransformSettings
     {
         get => _pipeline.Settings;
@@ -706,6 +717,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _tickEngine = new StreamingTickEngine(
                 clockSource, _deviceBackend, _currentScript, _pipeline, _logger, tickRateMs: 10);
             _tickEngine.UpdateOffset(TransformSettings.OffsetMs);
+            _tickEngine.UpdatePlaybackRate(_isPatternMode ? 1.0 : PlaybackRate);
             _ = _tickEngine.StartAsync();
             _logger.LogInformation("Started streaming tick engine");
         }

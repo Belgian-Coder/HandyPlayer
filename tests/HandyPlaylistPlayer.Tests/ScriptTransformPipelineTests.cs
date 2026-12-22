@@ -82,6 +82,26 @@ public class ScriptTransformPipelineTests
     }
 
     [Fact]
+    public void SpeedLimit_LooksAtTheMoveItself_NotAtTheOneBefore()
+    {
+        // A slow rise, a fast drop and a slow rise: only the drop is above 100 per second.
+        var pipeline = new ScriptTransformPipeline { Settings = new TransformSettings { SpeedLimit = 100 } };
+        pipeline.Transform(0, 0, 1000);
+        Assert.Equal(100, pipeline.Transform(100, 1, 1000));
+        Assert.Equal(80, pipeline.Transform(0, 1000, 200));
+        Assert.Equal(100, pipeline.Transform(100, 1200, 1000));
+    }
+
+    [Fact]
+    public void EdgeThreshold_LooksAtTheMoveItself()
+    {
+        var pipeline = new ScriptTransformPipeline { Settings = new TransformSettings { EdgeThreshold = 200, EdgeReduction = 0.5 } };
+        pipeline.Transform(0, 0, 1000);
+        Assert.Equal(100, pipeline.Transform(100, 1, 1000));
+        Assert.Equal(50, pipeline.Transform(0, 1000, 200));
+    }
+
+    [Fact]
     public void Transform_SpeedLimit_AllowsSmallMoves()
     {
         var pipeline = new ScriptTransformPipeline

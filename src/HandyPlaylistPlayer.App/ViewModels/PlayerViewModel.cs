@@ -135,6 +135,7 @@ public partial class PlayerViewModel : ObservableObject
     partial void OnPlaybackSpeedChanged(double value)
     {
         _mpvAdapter.SetLiveProperty("speed", value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+        _coordinator.PlaybackRate = value;
         // Sync playback rate to device (HSSP uses server-side rate control)
         _ = _handyClient.SetPlaybackRateAsync(value);
     }
@@ -1163,6 +1164,13 @@ public partial class PlayerViewModel : ObservableObject
                         pairing.OffsetMs, item.Video.Id);
                     return;
                 }
+            }
+
+            // A chosen preset comes next, also one that belongs to the playlist.
+            if (OverrideControls.SelectedPreset is { OffsetMs: not 0 } preset)
+            {
+                ApplyOffset(preset.OffsetMs, pinned: true);
+                return;
             }
 
             // No saved offset for this pairing — fall back to default, then auto (RTT/2).

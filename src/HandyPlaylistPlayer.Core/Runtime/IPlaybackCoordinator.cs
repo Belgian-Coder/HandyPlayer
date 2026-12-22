@@ -11,6 +11,9 @@ public interface IPlaybackCoordinator
     DeviceConnectionState DeviceState { get; }
     TransformSettings TransformSettings { get; set; }
     bool IsStreamingMode { get; }
+
+    /// <summary>Speed of the video. In streaming mode the moves of the device take that much less or more time.</summary>
+    double PlaybackRate { get; set; }
     FunscriptDocument? CurrentScript { get; }
 
     /// <summary>

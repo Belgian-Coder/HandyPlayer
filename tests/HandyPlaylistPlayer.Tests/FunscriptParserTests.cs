@@ -1,4 +1,5 @@
 using System.Text;
+using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Services;
 using Xunit;
 
@@ -90,6 +91,24 @@ public class FunscriptParserTests
         Assert.Equal("1.0", doc.Version);
         Assert.False(doc.Inverted);
         Assert.Equal(100, doc.Range);
+    }
+
+    [Fact]
+    public async Task InvertedScript_TurnsThePositionsAround()
+    {
+        var json = """{"inverted":true,"actions":[{"at":0,"pos":0},{"at":100,"pos":70},{"at":200,"pos":100}]}""";
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var doc = await _parser.ParseAsync(stream, TestContext.Current.CancellationToken);
+        Assert.Equal([100, 30, 0], doc.Actions.Select(a => a.Pos));
+    }
+
+    [Fact]
+    public async Task HugeNumbers_DoNotBecomeZero()
+    {
+        var json = """{"actions":[{"at":100,"pos":1e20},{"at":1e20,"pos":50}]}""";
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var doc = await _parser.ParseAsync(stream, TestContext.Current.CancellationToken);
+        Assert.Equal([new FunscriptAction(100, 100)], doc.Actions);
     }
 
     [Fact]

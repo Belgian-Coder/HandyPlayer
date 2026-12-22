@@ -17,7 +17,7 @@ public class FunscriptHeatmap : Control
         AvaloniaProperty.Register<FunscriptHeatmap, double>(nameof(Position));
 
     public static readonly StyledProperty<double> MaximumProperty =
-        AvaloniaProperty.Register<FunscriptHeatmap, double>(nameof(Maximum), 100);
+        AvaloniaProperty.Register<FunscriptHeatmap, double>(nameof(Maximum));
 
     public static readonly StyledProperty<long?> LoopStartProperty =
         AvaloniaProperty.Register<FunscriptHeatmap, long?>(nameof(LoopStart));
@@ -58,6 +58,7 @@ public class FunscriptHeatmap : Control
     private WriteableBitmap? _cachedBars; // one pixel high, stretched when it is drawn
     private int _cachedWidth;
     private FunscriptDocument? _cachedScript;
+    private long _cachedDuration;
 
     private static readonly IPen PositionPen = new Pen(Brushes.White, 2).ToImmutable();
     private static readonly IPen LoopMarkerPen = new Pen(new SolidColorBrush(Color.FromRgb(255, 200, 0)), 3).ToImmutable();
@@ -98,12 +99,15 @@ public class FunscriptHeatmap : Control
         }
         else
         {
-            if (_cachedBars == null || _cachedWidth != width || _cachedScript != script)
+            // With a video, the bars stand below the same time on the seek bar: a script can end before the video.
+            var duration = Maximum >= 1000 ? (long)Maximum : script.DurationMs; // less than a second: no video yet
+            if (_cachedBars == null || _cachedWidth != width || _cachedScript != script || _cachedDuration != duration)
             {
                 _cachedBars?.Dispose();
-                _cachedBars = DrawBars(ComputeIntensity(script, width));
+                _cachedBars = DrawBars(ComputeIntensity(script, width, duration));
                 _cachedWidth = width;
                 _cachedScript = script;
+                _cachedDuration = duration;
             }
             using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.None }))
                 context.DrawImage(_cachedBars, new Rect(0, 0, width, 1), new Rect(0, 0, width, height));
@@ -188,12 +192,11 @@ public class FunscriptHeatmap : Control
         return bitmap;
     }
 
-    private static byte[] ComputeIntensity(FunscriptDocument script, int width)
+    internal static byte[] ComputeIntensity(FunscriptDocument script, int width, long duration)
     {
         var result = new byte[width];
         if (script.Actions.Count < 2 || width < 1) return result;
 
-        long duration = script.DurationMs;
         if (duration <= 0) return result;
 
         double msPerPixel = (double)duration / width;

@@ -75,6 +75,23 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
     }
 
     [Fact]
+    public async Task PresetOfAPlaylist_StaysWithIt()
+    {
+        var vm = Create();
+        _playlists.GetAllAsync().Returns(new List<Playlist> { new() { Id = 7, Name = "Have", Type = "static" } });
+        _playlists.CreateAsync("New", "static", null).Returns(8);
+
+        await vm.ImportJsonAsync("""
+            {"Version":3,"Playlists":[{"Name":"Have"},{"Name":"New"}],
+             "Presets":[{"Name":"A","Playlist":0},{"Name":"B","Playlist":1,"EdgeThreshold":200,"EdgeReduction":0.3},{"Name":"C","Playlist":-1},{"Name":"D"}]}
+            """);
+
+        await _presets.Received(1).CreateAsync(Arg.Is<Preset>(p => p.Name == "A" && p.PlaylistId == 7));
+        await _presets.Received(1).CreateAsync(Arg.Is<Preset>(p => p.Name == "B" && p.PlaylistId == 8 && p.EdgeThreshold == 200 && p.EdgeReduction == 0.3));
+        await _presets.Received(2).CreateAsync(Arg.Is<Preset>(p => p.PlaylistId == null));
+    }
+
+    [Fact]
     public async Task GoodFile_AddsOnlyWhatIsNew()
     {
         var vm = Create();

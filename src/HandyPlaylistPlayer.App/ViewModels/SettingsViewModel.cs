@@ -1430,7 +1430,9 @@ public partial class SettingsViewModel : ObservableObject
                 Presets = presets.Select(p => new
                 {
                     p.Name, p.RangeMin, p.RangeMax, p.OffsetMs, p.SpeedLimit,
-                    p.Intensity, p.Invert, p.IsExpert, p.SmoothingFactor, p.CurveGamma, p.TickRateMs
+                    p.Intensity, p.Invert, p.IsExpert, p.SmoothingFactor, p.CurveGamma, p.TickRateMs,
+                    p.EdgeThreshold, p.EdgeReduction,
+                    Playlist = p.PlaylistId == null ? -1 : playlists.FindIndex(l => l.Id == p.PlaylistId) // place in Playlists above
                 })
             };
 
@@ -1611,20 +1613,28 @@ public partial class SettingsViewModel : ObservableObject
         }
 
         // ── Playlists ────────────────────────────────────────────────────
+        var playlistIds = new List<int?>(); // in the order of the file, known once the steps have run
         if (root.TryGetProperty("Playlists", out var playlists))
         {
-            var existing = (await _playlistRepo.GetAllAsync()).Select(x => (x.Name, x.Type, x.FolderPath, x.FilterJson)).ToHashSet();
+            var known = new Dictionary<(string, string, string?, string?), int>();
+            foreach (var x in await _playlistRepo.GetAllAsync()) known.TryAdd((x.Name, x.Type, x.FolderPath, x.FilterJson), x.Id);
             foreach (var p in playlists.EnumerateArray())
             {
                 var name = p.GetProperty("Name").GetString() ?? "Imported";
                 var type = p.TryGetProperty("Type", out var t) ? t.GetString() ?? PlaylistTypes.Static : PlaylistTypes.Static;
                 var folder = p.TryGetProperty("FolderPath", out var f) && f.ValueKind != JsonValueKind.Null ? f.GetString() : null;
                 var filter = p.TryGetProperty("FilterJson", out var fj) && fj.ValueKind != JsonValueKind.Null ? fj.GetString() : null;
-                if (!existing.Add((name, type, folder, filter))) continue; // importing twice must not double the playlists
+                var key = (name, type, folder, filter);
+                var place = playlistIds.Count;
+                playlistIds.Add(null);
                 steps.Add(async () =>
                 {
-                    var createdId = await _playlistRepo.CreateAsync(name, type, folder);
-                    if (filter != null) await _playlistRepo.UpdateFilterAsync(createdId, filter);
+                    if (!known.TryGetValue(key, out var id)) // importing twice must not double the playlists
+                    {
+                        known[key] = id = await _playlistRepo.CreateAsync(name, type, folder);
+                        if (filter != null) await _playlistRepo.UpdateFilterAsync(id, filter);
+                    }
+                    playlistIds[place] = id;
                 });
             }
         }
@@ -1647,9 +1657,17 @@ public partial class SettingsViewModel : ObservableObject
                     IsExpert = p.TryGetProperty("IsExpert", out var exp) && exp.GetBoolean(),
                     SmoothingFactor = p.TryGetProperty("SmoothingFactor", out var sf) ? sf.GetDouble() : 0.3,
                     CurveGamma = p.TryGetProperty("CurveGamma", out var cg) ? cg.GetDouble() : 1.0,
-                    TickRateMs = p.TryGetProperty("TickRateMs", out var tr) ? tr.GetInt32() : 50
+                    TickRateMs = p.TryGetProperty("TickRateMs", out var tr) ? tr.GetInt32() : 50,
+                    EdgeThreshold = p.TryGetProperty("EdgeThreshold", out var et) && et.ValueKind != JsonValueKind.Null ? et.GetDouble() : null,
+                    EdgeReduction = p.TryGetProperty("EdgeReduction", out var er) && er.ValueKind != JsonValueKind.Null ? er.GetDouble() : null
                 };
-                if (existing.Add(PresetKey(preset))) steps.Add(() => _presetRepo.CreateAsync(preset));
+                var linked = p.TryGetProperty("Playlist", out var pl) ? pl.GetInt32() : -1;
+                if (!existing.Add(PresetKey(preset))) continue;
+                steps.Add(() =>
+                {
+                    preset.PlaylistId = playlistIds.ElementAtOrDefault(linked);
+                    return _presetRepo.CreateAsync(preset);
+                });
             }
         }
 
@@ -1658,7 +1676,7 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     private static object PresetKey(Preset p) => (p.Name, p.RangeMin, p.RangeMax, p.OffsetMs, p.SpeedLimit, p.Intensity,
-        (p.Invert, p.IsExpert, p.SmoothingFactor, p.CurveGamma, p.TickRateMs));
+        (p.Invert, p.IsExpert, p.SmoothingFactor, p.CurveGamma, p.TickRateMs, p.EdgeThreshold, p.EdgeReduction));
 
     public static string AppVersionText { get; } =
         $"HandyPlayer {typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3)}";

@@ -193,6 +193,16 @@ public sealed class StorageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Preset_KeepsItsEdging()
+    {
+        var presets = new PresetRepository(_config);
+        await presets.CreateAsync(new Preset { Name = "edge", EdgeThreshold = 200, EdgeReduction = 0.3 });
+        await presets.CreateAsync(new Preset { Name = "none" });
+
+        Assert.Equal([(200, 0.3), (null, null)], (await presets.GetAllAsync()).Select(p => (p.EdgeThreshold, p.EdgeReduction)));
+    }
+
+    [Fact]
     public async Task FindScriptsForVideos_ReturnsTheBestScriptOfEveryVideo()
     {
         var (rootId, media) = await SeedRootAsync();

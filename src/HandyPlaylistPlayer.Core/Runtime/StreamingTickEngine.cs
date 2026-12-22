@@ -19,6 +19,7 @@ public class StreamingTickEngine : IDisposable
     private Task? _tickTask;
     private volatile int _tickRateMs;
     private volatile int _offsetMs;
+    private double _playbackRate = 1.0;
     private volatile bool _isRunning;
     private StreamWriter? _traceWriter;
     private readonly StringBuilder _traceSb = new(256);
@@ -42,6 +43,7 @@ public class StreamingTickEngine : IDisposable
     }
 
     public void UpdateOffset(int offsetMs) => _offsetMs = offsetMs;
+    public void UpdatePlaybackRate(double rate) => Volatile.Write(ref _playbackRate, Math.Clamp(rate, 0.1, 10));
     public void UpdateTickRate(int tickRateMs) => _tickRateMs = Math.Max(10, tickRateMs);
 
     public Task StartAsync(CancellationToken ct = default)
@@ -133,7 +135,7 @@ public class StreamingTickEngine : IDisposable
                 }
 
                 var mediaTimeMs = vlcTimeMs + _offsetMs;
-                var decision = planner.Plan(mediaTimeMs, CollectionsMarshal.AsSpan(actions));
+                var decision = planner.Plan(mediaTimeMs, CollectionsMarshal.AsSpan(actions), Volatile.Read(ref _playbackRate));
 
                 switch (decision.Outcome)
                 {
@@ -158,7 +160,7 @@ public class StreamingTickEngine : IDisposable
 
                 var targetAction = actions[decision.Index];
                 var durationMs = decision.DurationMs;
-                var transformedPos = _pipeline.Transform(targetAction.Pos, mediaTimeMs);
+                var transformedPos = _pipeline.Transform(decision.Position, mediaTimeMs, durationMs);
 
                 string sendResult;
                 try
@@ -175,7 +177,7 @@ public class StreamingTickEngine : IDisposable
                 }
 
                 WriteTrace(tickCount, wallMs, vlcState, vlcTimeMs, mediaTimeMs,
-                    decision.Index, targetAction.At, targetAction.Pos,
+                    decision.Index, targetAction.At, decision.Position,
                     transformedPos, durationMs, sendResult);
 
                 tickCount++;

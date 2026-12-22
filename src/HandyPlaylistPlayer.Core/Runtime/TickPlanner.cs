@@ -15,7 +15,8 @@ public enum TickOutcome
     SkipWait,
 }
 
-public readonly record struct TickDecision(TickOutcome Outcome, int Index = -1, int DurationMs = 0, bool Resynced = false);
+/// <param name="Position">The position to move to: the one of the keyframe, or one on the way there for a very long move.</param>
+public readonly record struct TickDecision(TickOutcome Outcome, int Index = -1, int DurationMs = 0, bool Resynced = false, int Position = 0);
 
 /// <summary>
 /// Pure per-tick decision logic for <see cref="StreamingTickEngine"/>: given the media time, which keyframe
@@ -27,6 +28,7 @@ public readonly record struct TickDecision(TickOutcome Outcome, int Index = -1, 
 /// <see cref="CatchUpWindowMs"/>, it resynchronises to the segment the media is in instead of replaying
 /// every missed keyframe.
 /// </para>
+/// <para>A move longer than <see cref="MaxDurationMs"/> is sent in parts, so the device keeps the speed of the script.</para>
 /// </summary>
 public sealed class TickPlanner
 {
@@ -36,16 +38,29 @@ public sealed class TickPlanner
     public const int MaxDurationMs = 5000;
 
     private int _lastSentIndex = -1;
+    private Part? _planned, _sent; // a part of a long move
+
+    /// <summary>The device is on its way to keyframe <see cref="Index"/> while the media is between these times.</summary>
+    private readonly record struct Part(int Index, long FromMs, long UntilMs);
 
     /// <summary>Index of the last keyframe confirmed sent, or -1.</summary>
     public int LastSentIndex => _lastSentIndex;
 
     /// <summary>Record that the keyframe from the last <see cref="TickOutcome.Send"/> decision reached the device.</summary>
-    public void MarkSent(int index) => _lastSentIndex = index;
+    public void MarkSent(int index)
+    {
+        _sent = _planned is { } part && part.Index == index ? part : null;
+        _lastSentIndex = _sent == null ? index : index - 1;
+    }
 
-    public void Reset() => _lastSentIndex = -1;
+    public void Reset()
+    {
+        _lastSentIndex = -1;
+        _planned = _sent = null;
+    }
 
-    public TickDecision Plan(long mediaTimeMs, ReadOnlySpan<FunscriptAction> actions)
+    /// <param name="playbackRate">Speed of the video: at 2 the media reaches the next keyframe in half the time.</param>
+    public TickDecision Plan(long mediaTimeMs, ReadOnlySpan<FunscriptAction> actions, double playbackRate = 1.0)
     {
         // Last keyframe whose timestamp <= media time: the media is in segment [mediaIndex, mediaIndex + 1].
         var mediaIndex = FunscriptInterpolator.FindCurrentIndexCore(mediaTimeMs, actions);
@@ -73,14 +88,28 @@ public sealed class TickPlanner
         if (sendIdx > 0 && mediaTimeMs < actions[sendIdx - 1].At)
             return new TickDecision(TickOutcome.SkipWait);
 
+        var goesOn = _sent is { } sent && sent.Index == sendIdx && !resynced;
+        if (goesOn && mediaTimeMs >= _sent!.Value.FromMs && mediaTimeMs < _sent.Value.UntilMs)
+            return new TickDecision(TickOutcome.SkipWait);
+
         var target = actions[sendIdx];
-        // Steady state: the script's inter-keyframe gap (MultiFunPlayer semantics). After a resync the device
-        // joins mid-segment, so use the time left until the target instead.
-        var durationMs = resynced
+        // Steady state: the script's inter-keyframe gap (MultiFunPlayer semantics). After a resync, or for the next part
+        // of a long move, the device joins mid-segment, so use the time left until the target instead.
+        var mediaMs = resynced || goesOn
             ? target.At - mediaTimeMs
             : target.At - (sendIdx > 0 ? actions[sendIdx - 1].At : target.At);
 
+        var position = target.Pos;
+        var longest = (long)(MaxDurationMs * playbackRate);
+        _planned = null;
+        if (mediaMs > longest)
+        {
+            mediaMs = longest;
+            _planned = new Part(sendIdx, mediaTimeMs, mediaTimeMs + longest);
+            position = FunscriptInterpolator.GetPositionAtTimeCore(mediaTimeMs + longest, actions);
+        }
+
         return new TickDecision(TickOutcome.Send, sendIdx,
-            (int)Math.Clamp(durationMs, MinDurationMs, MaxDurationMs), resynced);
+            (int)Math.Clamp(mediaMs / playbackRate, MinDurationMs, MaxDurationMs), resynced, position);
     }
 }

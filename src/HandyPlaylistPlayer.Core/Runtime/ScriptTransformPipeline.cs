@@ -9,7 +9,8 @@ public class ScriptTransformPipeline
     private long _previousOutput = 50;
     private long _previousTimeMs;
 
-    public int Transform(int rawPosition, long currentTimeMs)
+    /// <param name="moveMs">How long the device takes for this move. Without it, the time since the previous call counts.</param>
+    public int Transform(int rawPosition, long currentTimeMs, int? moveMs = null)
     {
         // Read the settings object once: one consistent snapshot per call (and one property read instead of ~15).
         var settings = Settings;
@@ -35,9 +36,9 @@ public class ScriptTransformPipeline
         // 5. Edging throttle — reduce movement when speed exceeds threshold
         var prevTime = Interlocked.Read(ref _previousTimeMs);
         var prevOutput = (int)Interlocked.Read(ref _previousOutput);
-        if (settings.EdgeThreshold.HasValue && prevTime > 0)
+        var dt = moveMs ?? (prevTime > 0 ? currentTimeMs - prevTime : 0);
+        if (settings.EdgeThreshold.HasValue)
         {
-            var dt = currentTimeMs - prevTime;
             if (dt > 0)
             {
                 var speed = Math.Abs(pos - prevOutput) / dt * 1000.0; // positions/sec
@@ -50,12 +51,11 @@ public class ScriptTransformPipeline
         }
 
         // 6. Speed limit
-        if (settings.SpeedLimit.HasValue && prevTime > 0)
+        if (settings.SpeedLimit.HasValue)
         {
-            var deltaTime = currentTimeMs - prevTime;
-            if (deltaTime > 0)
+            if (dt > 0)
             {
-                var maxDelta = settings.SpeedLimit.Value * deltaTime / 1000.0;
+                var maxDelta = settings.SpeedLimit.Value * dt / 1000.0;
                 var actualDelta = pos - prevOutput;
                 if (Math.Abs(actualDelta) > maxDelta)
                     pos = prevOutput + Math.Sign(actualDelta) * maxDelta;

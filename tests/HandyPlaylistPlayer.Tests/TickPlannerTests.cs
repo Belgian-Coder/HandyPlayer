@@ -146,6 +146,55 @@ public class TickPlannerTests
         Assert.Equal(expected, planner.Plan(0, actions).DurationMs);
     }
 
+    [Theory]
+    [InlineData(1.0, 1000)]
+    [InlineData(2.0, 500)]
+    [InlineData(0.5, 2000)]
+    public void Duration_FollowsTheSpeedOfTheVideo(double rate, int expected)
+    {
+        var planner = new TickPlanner();
+        planner.MarkSent(0);
+
+        Assert.Equal(expected, planner.Plan(0, Strokes, rate).DurationMs);
+    }
+
+    [Theory]
+    [InlineData(1.0, new[] { 0, 5000, 10000 }, new[] { 42, 83, 100 }, new[] { 5000, 5000, 2000 })]
+    [InlineData(2.0, new[] { 0, 10000 }, new[] { 83, 100 }, new[] { 5000, 1000 })]
+    public void VeryLongMove_IsSentInParts_AtTheSpeedOfTheScript(double rate, int[] times, int[] positions, int[] durations)
+    {
+        FunscriptAction[] slow = [new(0, 0), new(12_000, 100), new(13_000, 0)];
+        var planner = new TickPlanner();
+        planner.MarkSent(0);
+        var sent = new List<(long Time, TickDecision Decision)>();
+        for (long t = 0; t < 12_000; t += 10)
+        {
+            var d = planner.Plan(t, slow, rate);
+            if (d.Outcome != TickOutcome.Send) continue;
+            planner.MarkSent(d.Index);
+            sent.Add((t, d));
+        }
+
+        Assert.Equal(times, sent.Select(s => (int)s.Time));
+        Assert.Equal(positions, sent.Select(s => s.Decision.Position));
+        Assert.Equal(durations, sent.Select(s => s.Decision.DurationMs));
+        Assert.Equal(2, planner.Plan(12_000, slow, rate).Index); // and then the next keyframe
+    }
+
+    [Fact]
+    public void SeekBackInsideAVeryLongMove_PlansItAgain()
+    {
+        FunscriptAction[] slow = [new(0, 0), new(20_000, 100)];
+        var planner = new TickPlanner();
+        planner.MarkSent(0);
+        planner.MarkSent(planner.Plan(12_000, slow).Index);
+        Assert.Equal(TickOutcome.SkipWait, planner.Plan(12_500, slow).Outcome);
+
+        var back = planner.Plan(2_000, slow);
+
+        Assert.Equal((TickOutcome.Send, 35), (back.Outcome, back.Position));
+    }
+
     [Fact]
     public void RealScript_EveryKeyframeSentOnceWithScriptedTargets()
     {

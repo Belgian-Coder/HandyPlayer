@@ -28,8 +28,9 @@ public class PresetRepository(DatabaseConfig config) : IPresetRepository
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO presets (name, device_profile_id, playlist_id, range_min, range_max, offset_ms,
-                speed_limit, intensity, invert, is_expert, smoothing_factor, curve_gamma, tick_rate_ms)
-            VALUES (@name, @dpid, @plid, @rmin, @rmax, @off, @spd, @int, @inv, @exp, @sf, @cg, @tr)
+                speed_limit, intensity, invert, is_expert, smoothing_factor, curve_gamma, tick_rate_ms,
+                edge_threshold, edge_reduction)
+            VALUES (@name, @dpid, @plid, @rmin, @rmax, @off, @spd, @int, @inv, @exp, @sf, @cg, @tr, @et, @er)
             RETURNING id
             """;
         AddPresetParams(cmd, preset);
@@ -44,7 +45,8 @@ public class PresetRepository(DatabaseConfig config) : IPresetRepository
         cmd.CommandText = """
             UPDATE presets SET name=@name, device_profile_id=@dpid, playlist_id=@plid,
                 range_min=@rmin, range_max=@rmax, offset_ms=@off, speed_limit=@spd, intensity=@int,
-                invert=@inv, is_expert=@exp, smoothing_factor=@sf, curve_gamma=@cg, tick_rate_ms=@tr
+                invert=@inv, is_expert=@exp, smoothing_factor=@sf, curve_gamma=@cg, tick_rate_ms=@tr,
+                edge_threshold=@et, edge_reduction=@er
             WHERE id = @id
             """;
         cmd.Parameters.AddWithValue("@id", preset.Id);
@@ -77,6 +79,8 @@ public class PresetRepository(DatabaseConfig config) : IPresetRepository
         cmd.Parameters.AddWithValue("@sf", p.SmoothingFactor);
         cmd.Parameters.AddWithValue("@cg", p.CurveGamma);
         cmd.Parameters.AddWithValue("@tr", p.TickRateMs);
+        cmd.Parameters.AddWithValue("@et", p.EdgeThreshold.HasValue ? p.EdgeThreshold.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@er", p.EdgeReduction.HasValue ? p.EdgeReduction.Value : DBNull.Value);
     }
 
     private static Preset ReadPreset(SqliteDataReader r) => new()
@@ -95,5 +99,7 @@ public class PresetRepository(DatabaseConfig config) : IPresetRepository
         SmoothingFactor = r.GetDouble(r.GetOrdinal("smoothing_factor")),
         CurveGamma = r.GetDouble(r.GetOrdinal("curve_gamma")),
         TickRateMs = r.GetInt32(r.GetOrdinal("tick_rate_ms")),
+        EdgeThreshold = r.IsDBNull(r.GetOrdinal("edge_threshold")) ? null : r.GetDouble(r.GetOrdinal("edge_threshold")),
+        EdgeReduction = r.IsDBNull(r.GetOrdinal("edge_reduction")) ? null : r.GetDouble(r.GetOrdinal("edge_reduction")),
     };
 }

@@ -20,9 +20,10 @@ public class FunscriptParser : IFunscriptParser
             long previousAt = long.MinValue;
             foreach (var a in rawActions)
             {
-                if (a.At < 0) continue; // negative timestamps are dropped (NaN is not representable in JSON)
+                if (a.At is < 0 or > int.MaxValue) continue; // no place in a video (NaN is not representable in JSON)
 
-                var action = FunscriptAction.Clamped((long)Math.Round(a.At), (int)Math.Round(a.Pos));
+                var pos = (int)Math.Round(Math.Clamp(a.Pos, 0, 100)); // clamped first: a huge number does not fit in an int
+                var action = FunscriptAction.Clamped((long)Math.Round(a.At), raw.Inverted ? 100 - pos : pos);
                 if (action.At < previousAt) sorted = false;
                 previousAt = action.At;
                 actions.Add(action);
