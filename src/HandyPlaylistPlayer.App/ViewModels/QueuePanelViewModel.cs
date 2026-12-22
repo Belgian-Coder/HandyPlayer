@@ -347,6 +347,9 @@ public partial class QueuePanelViewModel : ObservableObject
     /// <summary>Updates the watched indicator on queue items matching the given media file ID.</summary>
     public void MarkWatched(int mediaFileId)
     {
+        // The video itself too: sorting and every rebuild of the list read it from there.
+        foreach (var queued in _queue.Items.Where(q => q.Video.Id == mediaFileId))
+            queued.Video.WatchedAt ??= DateTime.UtcNow;
         foreach (var item in Items)
         {
             if (item.QueueItem.Video.Id == mediaFileId)
@@ -357,6 +360,8 @@ public partial class QueuePanelViewModel : ObservableObject
     /// <summary>Clears the watched indicator on queue items matching the given media file ID.</summary>
     public void MarkUnwatched(int mediaFileId)
     {
+        foreach (var queued in _queue.Items.Where(q => q.Video.Id == mediaFileId))
+            queued.Video.WatchedAt = null;
         foreach (var item in Items)
         {
             if (item.QueueItem.Video.Id == mediaFileId)
@@ -364,12 +369,31 @@ public partial class QueuePanelViewModel : ObservableObject
         }
     }
 
+    private bool _syncWaits;
+    private NotifyCollectionChangedEventArgs? _change;
+
+    /// <summary>
+    /// Changes that come together, such as a playlist of 5,000 videos, are shown with one rebuild. A single change
+    /// is applied on its own.
+    /// </summary>
     private void OnQueueCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        _change = _syncWaits ? null : e;
+        if (_syncWaits) return;
+        _syncWaits = true;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            SyncItems(e);
+            _syncWaits = false;
+            SyncItems(_change);
+            NotifyShuffleMode();
         });
+    }
+
+    /// <summary>The queue also changes its shuffle mode by itself, and so does playing a playlist.</summary>
+    private void NotifyShuffleMode()
+    {
+        OnPropertyChanged(nameof(ShuffleModeText));
+        OnPropertyChanged(nameof(IsShuffleActive));
     }
 
     private bool _headerWaits;
@@ -392,6 +416,7 @@ public partial class QueuePanelViewModel : ObservableObject
         {
             CurrentIndex = _queue.CurrentIndex;
             UpdateCurrentHighlight();
+            NotifyShuffleMode();
         });
     }
 
@@ -419,7 +444,10 @@ public partial class QueuePanelViewModel : ObservableObject
         }
 
         if (e is { Action: NotifyCollectionChangedAction.Remove, OldStartingIndex: >= 0, OldItems.Count: > 0 }
-            && e.OldStartingIndex < Items.Count)
+            // Not when the list already shows the queue as it is now: that would remove another video.
+            && e.OldStartingIndex + e.OldItems.Count <= Items.Count
+            && Items.Count - e.OldItems.Count == _queue.Items.Count
+            && ReferenceEquals(Items[e.OldStartingIndex].QueueItem, e.OldItems[0]))
         {
             for (int i = e.OldItems.Count - 1; i >= 0; i--)
             {

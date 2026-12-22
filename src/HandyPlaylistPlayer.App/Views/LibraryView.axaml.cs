@@ -7,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.Core;
 
 namespace HandyPlaylistPlayer.App.Views;
 
@@ -178,7 +179,8 @@ public partial class LibraryView : UserControl
     {
         menuItem.Items.Clear();
 
-        foreach (var playlist in vm.Playlists)
+        // Folder and smart playlists make their list themselves, so nothing can be added to them.
+        foreach (var playlist in vm.Playlists.Where(p => p.Type == PlaylistTypes.Static))
         {
             menuItem.Items.Add(new MenuItem
             {
@@ -188,7 +190,7 @@ public partial class LibraryView : UserControl
             });
         }
 
-        if (vm.Playlists.Count > 0)
+        if (menuItem.Items.Count > 0)
             menuItem.Items.Add(new Separator());
 
         menuItem.Items.Add(new MenuItem

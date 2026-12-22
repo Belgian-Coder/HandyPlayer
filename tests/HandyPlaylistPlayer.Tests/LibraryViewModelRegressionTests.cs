@@ -1,6 +1,14 @@
+using System.Collections.Specialized;
 using System.Diagnostics;
+using System.Reflection;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.App.Views;
+using HandyPlaylistPlayer.Core;
+using HandyPlaylistPlayer.Core.Features.Playlists.DeletePlaylist;
+using HandyPlaylistPlayer.Core.Features.Playlists.RemovePlaylistItem;
+using HandyPlaylistPlayer.Core.Services;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryItems;
@@ -80,6 +88,260 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             dispatcher, playlistRepo, queue ?? new QueueService(), overrides, coordinator, NullLogger<PlaylistListViewModel>.Instance);
         Dispatcher.UIThread.RunJobs();
         return (vm, dispatcher, playlistRepo);
+    }
+
+    private static QueueItem Queued(int id) => new() { Video = new MediaItem { Id = id, Filename = $"{id}.mp4" } };
+
+    private static (PlaylistListViewModel Vm, IDispatcher Dispatcher, IPlaylistRepository PlaylistRepo) SelectPlaylist(
+        string type, params Playlist[] others)
+    {
+        var playlist = new Playlist { Id = 1, Name = "A", Type = type };
+        var created = CreatePlaylistVm([playlist, .. others]);
+        created.Dispatcher.QueryAsync(Arg.Any<GetPlaylistItemsQuery>()).Returns(_ => Task.FromResult(
+            new List<MediaItem> { new() { Id = 10, Filename = "a" }, new() { Id = 11, Filename = "b" }, new() { Id = 12, Filename = "c" } }));
+        created.Vm.SelectedPlaylist = playlist;
+        Dispatcher.UIThread.RunJobs();
+        return created;
+    }
+
+    [Fact]
+    public void Queue_ReplacedByALargeList_IsRebuiltOnce()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            queue.Enqueue([Queued(1)]);
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+            var rebuilds = 0;
+            var added = 0;
+            panel.Items.CollectionChanged += (_, e) =>
+            {
+                if (e.Action == NotifyCollectionChangedAction.Reset) rebuilds++;
+                else added++;
+            };
+
+            queue.Clear();
+            queue.Enqueue(Enumerable.Range(1, 5000).Select(Queued).ToList());
+            queue.Shuffle();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, rebuilds);
+            Assert.Equal(5000, added);
+            Assert.Equal(queue.Items, panel.Items.Select(i => i.QueueItem));
+        });
+    }
+
+    [Fact]
+    public void Queue_ChangedAgainBeforeTheScreenUpdates_ShowsWhatIsQueued()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+
+            queue.Clear();
+            queue.Enqueue([Queued(1), Queued(2)]);
+            queue.Remove(0);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal([2], panel.Items.Select(i => i.QueueItem.Video.Id));
+
+            queue.Enqueue([Queued(3)]);
+            Dispatcher.UIThread.RunJobs();
+            queue.Remove(0); // not shown yet when the next command rebuilds the list
+            panel.SortQueueCommand.Execute("Title");
+            queue.Enqueue([Queued(4)]);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal([3, 4], panel.Items.Select(i => i.QueueItem.Video.Id));
+        });
+    }
+
+    [Fact]
+    public void Queue_WatchedMarks_StayAfterSorting()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            queue.Enqueue([Queued(1), Queued(2)]);
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+
+            panel.MarkWatched(1);
+            panel.SortQueueCommand.Execute("Unwatched");
+
+            Assert.Equal([2, 1], panel.Items.Select(i => i.QueueItem.Video.Id));
+            Assert.Equal([false, true], panel.Items.Select(i => i.IsWatched));
+
+            panel.MarkUnwatched(1);
+            panel.SortQueueCommand.Execute("Title");
+
+            Assert.All(panel.Items, i => Assert.False(i.IsWatched));
+        });
+    }
+
+    [Fact]
+    public void ShuffleButton_FollowsTheQueue()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            queue.Enqueue([Queued(1), Queued(2)]);
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+            var shown = panel.IsShuffleActive;
+            panel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(panel.IsShuffleActive)) shown = panel.IsShuffleActive; };
+
+            panel.CycleShuffleModeCommand.Execute(null);
+            queue.JumpTo(1);
+            queue.Next(); // the end: shuffled once more, then in order
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shown);
+
+            var (vm, _, _) = CreatePlaylistVm(null, null, queue);
+            vm.SelectedPlaylistItems.Add(new MediaItem { Id = 1, Filename = "a" });
+            WaitFor(vm.ShufflePlayCommand.ExecuteAsync(null));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shown);
+
+            WaitFor(vm.PlayAllCommand.ExecuteAsync(null));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shown);
+            Assert.Equal(ShuffleMode.Off, queue.ShuffleMode);
+        });
+    }
+
+    [Fact]
+    public void DeleteSelected_WhenAnotherPlaylistIsChosenMeanwhile_RemovesOnlyFromTheFirst()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var other = new Playlist { Id = 2, Name = "B" };
+            var (vm, dispatcher, _) = SelectPlaylist(PlaylistTypes.Static, other);
+            var first = new TaskCompletionSource<Unit>();
+            var removed = new List<int>();
+            dispatcher.SendAsync(Arg.Any<RemovePlaylistItemCommand>(), Arg.Any<CancellationToken>()).Returns(ci =>
+            {
+                removed.Add(((RemovePlaylistItemCommand)ci[0]).PlaylistId);
+                return first.Task;
+            });
+
+            var deleting = vm.DeleteSelectedItemsCommand.ExecuteAsync(vm.SelectedPlaylistItems.ToList());
+            vm.SelectedPlaylist = other;
+            Dispatcher.UIThread.RunJobs();
+            first.SetResult(Unit.Value);
+            WaitFor(deleting);
+
+            Assert.Equal([1, 1, 1], removed);
+            Assert.Equal(3, vm.SelectedPlaylistItems.Count);
+        });
+    }
+
+    [Fact]
+    public void MoveUpAndDown_AfterARemoval_SaveTheShownOrder()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, _, repo) = SelectPlaylist(PlaylistTypes.Static);
+            var saved = new List<int>();
+            repo.ReorderItemsAsync(1, Arg.Do<IReadOnlyList<int>>(ids => saved = ids.ToList())).Returns(Task.CompletedTask);
+            WaitFor(vm.RemovePlaylistItemCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]));
+
+            WaitFor(vm.MoveItemUpCommand.ExecuteAsync(vm.SelectedPlaylistItems[1]));
+            Assert.Equal([12, 11], saved);
+
+            WaitFor(vm.MoveItemDownCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]));
+            Assert.Equal([11, 12], saved);
+        });
+    }
+
+    [Fact]
+    public void Playlist_FailedMoveOrDelete_IsShown()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, repo) = SelectPlaylist(PlaylistTypes.Static);
+            var locked = new InvalidOperationException("db locked");
+            repo.ReorderItemsAsync(Arg.Any<int>(), Arg.Any<IReadOnlyList<int>>()).Returns(Task.FromException(locked));
+            repo.UpdateItemPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>()).Returns(Task.FromException(locked));
+            dispatcher.SendAsync(Arg.Any<DeletePlaylistCommand>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromException<Unit>(locked));
+
+            WaitFor(vm.MoveItemUpCommand.ExecuteAsync(vm.SelectedPlaylistItems[1]));
+            Assert.Contains("db locked", vm.StatusText);
+
+            vm.StatusText = "";
+            WaitFor(vm.MoveItemDownCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]));
+            Assert.Contains("db locked", vm.StatusText);
+
+            vm.StatusText = "";
+            WaitFor(vm.DeletePlaylistCommand.ExecuteAsync(vm.SelectedPlaylist!));
+            Assert.Contains("db locked", vm.StatusText);
+        });
+    }
+
+    [Theory]
+    [InlineData(PlaylistTypes.Smart)]
+    [InlineData(PlaylistTypes.Folder)]
+    public void SelfMadePlaylist_CannotBeEdited(string type)
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, repo) = SelectPlaylist(type);
+            var items = vm.SelectedPlaylistItems.ToList();
+
+            WaitFor(vm.RemovePlaylistItemCommand.ExecuteAsync(items[0]));
+            WaitFor(vm.DeleteSelectedItemsCommand.ExecuteAsync(items));
+            WaitFor(vm.MoveItemUpCommand.ExecuteAsync(items[1]));
+            WaitFor(vm.MoveItemDownCommand.ExecuteAsync(items[1]));
+
+            Assert.Equal(items, vm.SelectedPlaylistItems);
+            dispatcher.DidNotReceive().SendAsync(Arg.Any<RemovePlaylistItemCommand>(), Arg.Any<CancellationToken>());
+            repo.DidNotReceive().ReorderItemsAsync(Arg.Any<int>(), Arg.Any<IReadOnlyList<int>>());
+            repo.DidNotReceive().UpdateItemPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
+        });
+    }
+
+    [Fact]
+    public void AddToPlaylistMenu_ListsOnlyPlaylistsThatCanBeEdited()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, _, _, _) = CreateLibraryVm();
+            vm.Playlists.Clear();
+            vm.Playlists.Add(new Playlist { Id = 1, Name = "Mine", Type = PlaylistTypes.Static });
+            vm.Playlists.Add(new Playlist { Id = 2, Name = "Smart", Type = PlaylistTypes.Smart });
+            vm.Playlists.Add(new Playlist { Id = 3, Name = "Folder", Type = PlaylistTypes.Folder });
+            var menu = new MenuItem();
+
+            typeof(LibraryView).GetMethod("PopulatePlaylistSubmenu", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [menu, vm]);
+
+            Assert.Equal(["Mine", "New Playlist..."], menu.Items.OfType<MenuItem>().Select(i => i.Header));
+        });
+    }
+
+    [Fact]
+    public void RestoredQueue_OpensTheSameVideo_WhenEarlierOnesAreGone()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>
+            {
+                [SettingKeys.RestoreQueueOnStartup] = "true",
+                [SettingKeys.QueueState] = """{"VideoIds":[1,2,3,4],"CurrentIndex":2,"WasPlaying":true}""",
+            });
+            var media = Substitute.For<IMediaFileRepository>();
+            media.GetByIdsAsync(default!).ReturnsForAnyArgs([Queued(3).Video, Queued(4).Video]);
+            var queue = new QueueService();
+            var main = new MainViewModel(
+                ViewModelTestHelpers.CreatePlayer(dispatcher, ViewModelTestHelpers.CreateHandy()),
+                CreateLibraryVm().Vm, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher, media, queue,
+                new LibraryWatcher(Substitute.For<ILibraryRootRepository>(), dispatcher, NullLogger<LibraryWatcher>.Instance),
+                Substitute.For<IPlaybackCoordinator>(), NullLogger<MainViewModel>.Instance);
+
+            WaitFor(main.RestoreQueueOnStartupAsync(0));
+
+            Assert.Equal(3, queue.CurrentItem?.Video.Id);
+        });
     }
 
     [Theory]

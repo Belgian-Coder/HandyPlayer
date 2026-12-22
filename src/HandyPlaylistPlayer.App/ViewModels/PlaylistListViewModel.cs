@@ -33,7 +33,9 @@ public partial class PlaylistListViewModel : ObservableObject
 
     [ObservableProperty] private string _statusText = "Playlists";
     [ObservableProperty] private string _newPlaylistName = string.Empty;
-    [ObservableProperty] private Playlist? _selectedPlaylist;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStaticPlaylist))]
+    private Playlist? _selectedPlaylist;
     [ObservableProperty] private MediaItem? _selectedPlaylistItem;
     [ObservableProperty] private bool _isRenaming;
     [ObservableProperty] private string _renameText = string.Empty;
@@ -46,6 +48,9 @@ public partial class PlaylistListViewModel : ObservableObject
     public Func<string, Task<string?>>? SaveFileAction { get; set; }
     public Func<Task<string?>>? OpenFileAction { get; set; }
     public Func<string, string, Task<string?>>? PromptAction { get; set; }
+
+    /// <summary>Folder and smart playlists make their list themselves, so it cannot be edited.</summary>
+    public bool IsStaticPlaylist => SelectedPlaylist?.Type == PlaylistTypes.Static;
 
     public PlaylistListViewModel(
         IDispatcher dispatcher,
@@ -113,13 +118,21 @@ public partial class PlaylistListViewModel : ObservableObject
     private async Task DeletePlaylist(Playlist playlist)
     {
         if (playlist == null) return;
-        await _dispatcher.SendAsync(new DeletePlaylistCommand(playlist.Id));
-        if (SelectedPlaylist?.Id == playlist.Id)
+        try
         {
-            SelectedPlaylist = null;
-            SelectedPlaylistItems.Clear();
+            await _dispatcher.SendAsync(new DeletePlaylistCommand(playlist.Id));
+            if (SelectedPlaylist?.Id == playlist.Id)
+            {
+                SelectedPlaylist = null;
+                SelectedPlaylistItems.Clear();
+            }
+            await LoadAsync();
         }
-        await LoadAsync();
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to delete playlist");
+            StatusText = $"Delete failed: {ex.Message}";
+        }
     }
 
     partial void OnSelectedPlaylistChanged(Playlist? value)
@@ -205,7 +218,7 @@ public partial class PlaylistListViewModel : ObservableObject
     [RelayCommand]
     private async Task RemovePlaylistItem(MediaItem? item)
     {
-        if (item == null || SelectedPlaylist == null) return;
+        if (item == null || SelectedPlaylist == null || !IsStaticPlaylist) return;
         try
         {
             await _dispatcher.SendAsync(new RemovePlaylistItemCommand(SelectedPlaylist.Id, item.Id));
@@ -221,13 +234,14 @@ public partial class PlaylistListViewModel : ObservableObject
     [RelayCommand]
     private async Task DeleteSelectedItems(List<MediaItem>? items)
     {
-        if (items == null || items.Count == 0 || SelectedPlaylist == null) return;
+        if (items == null || items.Count == 0 || SelectedPlaylist == null || !IsStaticPlaylist) return;
+        var playlistId = SelectedPlaylist.Id; // another one can be selected while this runs
         foreach (var item in items)
         {
             try
             {
-                await _dispatcher.SendAsync(new RemovePlaylistItemCommand(SelectedPlaylist.Id, item.Id));
-                SelectedPlaylistItems.Remove(item);
+                await _dispatcher.SendAsync(new RemovePlaylistItemCommand(playlistId, item.Id));
+                if (SelectedPlaylist?.Id == playlistId) SelectedPlaylistItems.Remove(item);
             }
             catch (Exception ex)
             {
@@ -237,10 +251,11 @@ public partial class PlaylistListViewModel : ObservableObject
         ApplyFilter();
     }
 
-    public async void MoveItem(int oldIndex, int newIndex)
+    public async void MoveItem(int oldIndex, int newIndex) => await MoveItemAsync(oldIndex, newIndex);
+
+    private async Task MoveItemAsync(int oldIndex, int newIndex)
     {
-        if (SelectedPlaylist == null) return;
-        if (SelectedPlaylist.Type != PlaylistTypes.Static) return;
+        if (SelectedPlaylist == null || !IsStaticPlaylist) return;
         if (oldIndex == newIndex) return;
         if (oldIndex < 0 || oldIndex >= SelectedPlaylistItems.Count) return;
         if (newIndex < 0 || newIndex >= SelectedPlaylistItems.Count) return;
@@ -248,40 +263,30 @@ public partial class PlaylistListViewModel : ObservableObject
         SelectedPlaylistItems.Move(oldIndex, newIndex);
         ApplyFilter();
 
+        // All positions are written: removed items leave gaps, so a list index is not a position.
         var ids = SelectedPlaylistItems.Select(i => i.Id).ToList();
         try { await _playlistRepo.ReorderItemsAsync(SelectedPlaylist.Id, ids); }
-        catch (Exception ex) { _logger.LogError(ex, "Failed to persist playlist reorder"); }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to persist playlist reorder");
+            StatusText = $"Move failed: {ex.Message}";
+        }
     }
 
     [RelayCommand]
     private async Task MoveItemUp(MediaItem? item)
     {
-        if (item == null || SelectedPlaylist == null) return;
+        if (item == null) return;
         var index = SelectedPlaylistItems.IndexOf(item);
-        if (index <= 0) return;
-
-        // Swap positions in DB
-        var other = SelectedPlaylistItems[index - 1];
-        await _playlistRepo.UpdateItemPositionAsync(SelectedPlaylist.Id, item.Id, index - 1);
-        await _playlistRepo.UpdateItemPositionAsync(SelectedPlaylist.Id, other.Id, index);
-
-        SelectedPlaylistItems.Move(index, index - 1);
-        ApplyFilter();
+        if (index > 0) await MoveItemAsync(index, index - 1);
     }
 
     [RelayCommand]
     private async Task MoveItemDown(MediaItem? item)
     {
-        if (item == null || SelectedPlaylist == null) return;
+        if (item == null) return;
         var index = SelectedPlaylistItems.IndexOf(item);
-        if (index < 0 || index >= SelectedPlaylistItems.Count - 1) return;
-
-        var other = SelectedPlaylistItems[index + 1];
-        await _playlistRepo.UpdateItemPositionAsync(SelectedPlaylist.Id, item.Id, index + 1);
-        await _playlistRepo.UpdateItemPositionAsync(SelectedPlaylist.Id, other.Id, index);
-
-        SelectedPlaylistItems.Move(index, index + 1);
-        ApplyFilter();
+        if (index >= 0) await MoveItemAsync(index, index + 1);
     }
 
     [RelayCommand]
@@ -304,13 +309,11 @@ public partial class PlaylistListViewModel : ObservableObject
         var items = await BuildQueueItemsAsync(SelectedPlaylistItems);
         if (_coordinator.StopCount != stops) return; // stopped meanwhile
         ApplyPreset(playlist);
+        // Play All plays in order, also when shuffle was on.
+        _queue.ShuffleMode = shuffle ? ShuffleMode.ShuffleOnce : ShuffleMode.Off;
         _queue.Clear();
         _queue.Enqueue(items);
-        if (shuffle)
-        {
-            _queue.ShuffleMode = ShuffleMode.ShuffleOnce;
-            _queue.Shuffle();
-        }
+        if (shuffle) _queue.Shuffle();
         _queue.Next();
         OnPlaybackStarted?.Invoke();
     }
