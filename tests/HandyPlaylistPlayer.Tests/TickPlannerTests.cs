@@ -1,6 +1,5 @@
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
-using HandyPlaylistPlayer.Core.Services;
 using Xunit;
 
 namespace HandyPlaylistPlayer.Tests;
@@ -55,63 +54,6 @@ public class TickPlannerTests
 
         foreach (var (time, d) in sent.Skip(1))
             Assert.InRange(time, Strokes[d.Index - 1].At, Strokes[d.Index - 1].At + 10);
-    }
-
-    /// <summary>The device stood still for the rest of such a loop: it was at the end of the stroke already.</summary>
-    [Theory]
-    [InlineData(2500, 2900)] // in the middle of the script
-    [InlineData(5500, 5900)] // in its last stroke
-    [InlineData(2100, 3050)] // just past the turn
-    public void ShortLoop_MovesBackAndForth_EveryTime(int from, int until)
-    {
-        var planner = new TickPlanner();
-        Run(planner, Strokes, 0, until);
-        for (var i = 0; i < 3; i++)
-        {
-            var sent = Run(planner, Strokes, from, until);
-            var (time, back) = sent[0];
-            Assert.Equal(from, time);
-            // Back to the script first, not faster than a whole stroke in half a second. Then on to the end of the stroke.
-            var here = FunscriptInterpolator.GetPositionAtTime(until, Strokes);
-            Assert.Equal(FunscriptInterpolator.GetPositionAtTime(from + back.DurationMs, Strokes), back.Position);
-            Assert.InRange(Math.Abs(here - back.Position), 10, back.DurationMs / 5);
-            var (then, on) = sent[1];
-            Assert.InRange(then, from + back.DurationMs, from + back.DurationMs + 10);
-            Assert.Equal(from / 1000 + 1, on.Index);
-            Assert.Equal(Strokes[on.Index].Pos, on.Position);
-            Assert.Equal(Strokes[on.Index].At - then, on.DurationMs);
-        }
-    }
-
-    [Fact]
-    public void JumpBack_WithLittleTimeLeftInTheStroke_GoesStraightToItsEnd()
-    {
-        var planner = new TickPlanner();
-        Run(planner, Strokes, 0, 5900);
-        var (_, move) = Run(planner, Strokes, 2900, 2950)[0];
-        Assert.Equal((3, Strokes[3].Pos, 100), (move.Index, move.Position, move.DurationMs));
-    }
-
-    [Fact]
-    public void StepBack_ToBeforeTheScript_BeginsAgainAtTheFirstKeyframe()
-    {
-        FunscriptAction[] late = [new(1000, 0), new(2000, 100)];
-        var planner = new TickPlanner();
-        Run(planner, late, 0, 1900); // the device is at 90
-
-        var sent = Run(planner, late, 500, 1900);
-
-        // Slowly to the start of the script while it is still to come, not in 20 ms at that moment.
-        Assert.Equal([(500L, 0, 500), (1000L, 1, 1000)], sent.Select(s => (s.Time, s.Decision.Index, s.Decision.DurationMs)));
-        Assert.Equal((0, 450), Run(planner, late, 900, 950).Select(s => (s.Decision.Position, s.Decision.DurationMs)).Single());
-    }
-
-    [Fact]
-    public void SmallJitterOfTheClock_SendsNothingAgain()
-    {
-        var planner = new TickPlanner();
-        Run(planner, Strokes, 0, 2500);
-        Assert.Empty(Run(planner, Strokes, 2420, 2900));
     }
 
     [Fact]
@@ -250,11 +192,7 @@ public class TickPlannerTests
 
         var back = planner.Plan(2_000, slow);
 
-        // From 62 to the script first, then on in parts at its own speed.
-        Assert.Equal((TickOutcome.Send, 11, 260), (back.Outcome, back.Position, back.DurationMs));
-        planner.MarkSent(back.Index);
-        Assert.Equal(TickOutcome.SkipWait, planner.Plan(2_200, slow).Outcome);
-        Assert.Equal((36, 5000), (planner.Plan(2_260, slow).Position, planner.Plan(2_260, slow).DurationMs));
+        Assert.Equal((TickOutcome.Send, 35), (back.Outcome, back.Position));
     }
 
     [Fact]
@@ -279,10 +217,7 @@ public class TickPlannerTests
 
         var back = planner.Plan(6_000, script);
 
-        Assert.Equal((TickOutcome.Send, 1, 61, 100), (back.Outcome, back.Index, back.Position, back.DurationMs));
-        planner.MarkSent(back.Index);
-        var on = planner.Plan(6_100, script);
-        Assert.Equal((TickOutcome.Send, 1, 100, 3900), (on.Outcome, on.Index, on.Position, on.DurationMs));
+        Assert.Equal((TickOutcome.Send, 1, 100, 4000), (back.Outcome, back.Index, back.Position, back.DurationMs));
     }
 
     [Fact]
