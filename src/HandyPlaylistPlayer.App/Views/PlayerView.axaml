@@ -309,7 +309,6 @@
                         <TextBlock Text="{Binding TimeDisplay}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                         <WrapPanel LineSpacing="2">
-                          <StackPanel Orientation="Horizontal">
                             <!-- Speed control: [−] 1× [+] -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
                                         Spacing="1" Margin="6,0,4,0"
@@ -324,6 +323,7 @@
                                         Command="{Binding IncreaseSpeedCommand}"
                                         ToolTip.Tip="Increase Speed" />
                             </StackPanel>
+                          <StackPanel Orientation="Horizontal">
                             <!-- Queue toggle -->
                             <Button Padding="8,6" Margin="0,0,2,0"
                                     Command="{Binding QueuePanel.TogglePanelCommand}"
