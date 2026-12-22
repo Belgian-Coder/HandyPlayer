@@ -97,9 +97,6 @@ public class AutoPairingEngine(
         // Rule 2/3 are built lazily (only needed when some video has no exact match)
         private Dictionary<(string Dir, string Name), MediaItem>? _normalizedSameFolder;
         private Dictionary<string, MediaItem>? _normalizedAny;
-        // Scripts named "Scene 180", under "scene". Null when "Scene 360" is there too: nobody knows which one is meant.
-        private readonly Dictionary<(string Dir, string Name), MediaItem?> _withNumberSameFolder = new(DirectoryNameComparer.Normalized);
-        private readonly Dictionary<string, MediaItem?> _withNumberAny = new(StringComparer.Ordinal);
 
         public ScriptIndex(IFilenameNormalizer normalizer, List<MediaItem> scripts)
         {
@@ -133,20 +130,6 @@ public class AutoPairingEngine(
             return _normalizedAny!.GetValueOrDefault(normalizedVideo);
         }
 
-        /// <summary>180 and 360 can be a VR format that only one of the two names has. Two different numbers are two videos.</summary>
-        public MediaItem? FindWithOrWithoutNumber(string? videoDir, string normalizedVideo)
-        {
-            var name = WithoutNumber(normalizedVideo);
-            if (name.Length == 0) return null;
-            if (name != normalizedVideo)
-                return videoDir != null ? FindNormalizedSameFolder(videoDir, name) : FindNormalizedAnywhere(name);
-            return videoDir != null ? _withNumberSameFolder.GetValueOrDefault((videoDir, name)) : _withNumberAny.GetValueOrDefault(name);
-        }
-
-        private static string WithoutNumber(string name) =>
-            name.Contains("180", StringComparison.Ordinal) || name.Contains("360", StringComparison.Ordinal)
-                ? string.Join(' ', name.Split(' ').Where(word => word is not ("180" or "360"))) : name;
-
         private void BuildNormalizedIndexes()
         {
             var sameFolder = new Dictionary<(string Dir, string Name), MediaItem>(_scripts.Count, DirectoryNameComparer.Normalized);
@@ -163,13 +146,6 @@ public class AutoPairingEngine(
                 var dir = Path.GetDirectoryName(s.FullPath);
                 if (dir != null)
                     sameFolder.TryAdd((dir, normalized), s);
-
-                var name = WithoutNumber(normalized);
-                if (name == normalized || name.Length == 0) continue;
-                // A second script with the same number is no other video.
-                if (!_withNumberAny.TryAdd(name, s) && _withNumberAny[name] != any[normalized]) _withNumberAny[name] = null;
-                if (dir != null && !_withNumberSameFolder.TryAdd((dir, name), s)
-                    && _withNumberSameFolder[(dir, name)] != sameFolder[(dir, normalized)]) _withNumberSameFolder[(dir, name)] = null;
             }
 
             _normalizedSameFolder = sameFolder;
@@ -206,15 +182,10 @@ public class AutoPairingEngine(
         if (sameFolderNorm != null)
             return (sameFolderNorm, 0.9);
 
-        if (scripts.FindWithOrWithoutNumber(videoDir, normalizedVideo) is { } sameFolderNumber)
-            return (sameFolderNumber, 0.8);
-
         // Rule 3: Cross-folder, normalized
         var crossFolder = scripts.FindNormalizedAnywhere(normalizedVideo);
         if (crossFolder != null)
             return (crossFolder, 0.7);
-        if (scripts.FindWithOrWithoutNumber(null, normalizedVideo) is { } crossFolderNumber)
-            return (crossFolderNumber, 0.6);
 
         return null;
     }

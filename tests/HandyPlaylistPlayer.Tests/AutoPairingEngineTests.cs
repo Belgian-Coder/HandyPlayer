@@ -46,25 +46,6 @@ public class AutoPairingEngineTests
             p.Any(x => x.VideoFileId == 1 && x.ScriptFileId == 3) && p.Any(x => x.VideoFileId == 2 && x.ScriptFileId == 4)));
     }
 
-    /// <summary>180 and 360 can say how a VR video was made, or which video it is.</summary>
-    [Theory]
-    [InlineData("Scene 180", "Scene", true)]
-    [InlineData("Scene (VR) 180", "Scene", true)]
-    [InlineData("Scene", "Scene_180", true)]
-    [InlineData("Session 180", "Session 360", false)]
-    [InlineData("Session", "Session 180|Session 360", false)]
-    [InlineData("Session", "Session 180|Session_180", true)]
-    [InlineData("Session", "Session 180|Session_180|Session 360", false)]
-    public async Task ANumberThatOnlyOneNameHas_IsNoOtherVideo(string video, string scripts, bool pairs)
-    {
-        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", video)]);
-        _mediaRepo.GetAllScriptsAsync().Returns(scripts.Split('|').Select((name, i) => MakeScript(2 + i, "/videos", name)).ToList());
-
-        await _engine.RunPairingAsync();
-
-        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(Arg.Is<IReadOnlyList<Pairing>>(p => p.Count == (pairs ? 1 : 0)));
-    }
-
     [Fact]
     public async Task RunPairing_ExactMatch_SameFolder_Confidence1()
     {

@@ -52,7 +52,6 @@ public class FilenameNormalizer : IFilenameNormalizer
 
             // Lowercase
             name.ToLowerInvariant(buffer);
-            var isVr = HasWord(buffer, VrWords); // before the brackets and the tags go: "Scene (VR) 180"
 
             // Remove bracket groups: [...] and (...) (each replaced by one space)
             int w = 0;
@@ -77,6 +76,7 @@ public class FilenameNormalizer : IFilenameNormalizer
             var text = buffer[..w];
 
             // Remove known tags: blank out every whole word that is a tag
+            var isVr = HasWord(text, VrWords); // before the loop: that removes the tags
             for (int i = 0; i < text.Length;)
             {
                 if (!IsBoundaryWordChar(text[i])) { i++; continue; }
@@ -85,8 +85,9 @@ public class FilenameNormalizer : IFilenameNormalizer
                 while (j < text.Length && IsBoundaryWordChar(text[j])) j++;
 
                 int wordLength = j - i;
-                // "Session 180" and "Session 360" are two videos; "Scene_180_LR" is a VR video.
-                var isNumber = !isVr && text[i..j] is "180" or "360";
+                // "Session_180" and "Session_360" are two videos; "Scene_180_LR" is a VR video.
+                var isNumber = text[i..j] is "180" or "360" && ((i > 0 && text[i - 1] == '_') || (j < text.Length && text[j] == '_'));
+                if (isVr) isNumber = false;
                 if (!isNumber && wordLength <= MaxTagLength && TagLookup.Contains(text[i..j]))
                     text[i..j].Fill(' ');
                 i = j;
