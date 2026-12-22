@@ -513,6 +513,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to seek device playback");
+            if (DeviceShouldPlay && !IsStreamingMode && IsDeviceReady) _ = StartDeviceSync(); // it may have lost the script
         }
         finally
         {
@@ -533,7 +534,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await StopStreamingEngineAsync(); // the protocol can change with this connect
             await _deviceBackend.ConnectAsync(ct);
             _logger.LogInformation("ConnectDeviceAsync: device state after connect = {State}", _deviceBackend.ConnectionState);
-            await StartDeviceSync(ct);
+            _ = StartDeviceSync(ct); // can take as long as the video when the script does not arrive
         }
         finally
         {

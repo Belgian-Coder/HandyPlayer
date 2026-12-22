@@ -117,6 +117,7 @@ public class HandyApiClient : IDeviceBackend
             CancelReconnect();
             if (_deviceMayMove && _httpClient is { } oldDevice)
             {
+                _movingKey = old;
                 _ = KeepStoppingAsync(oldDevice, () => _connectionKey != old, disposeClient: true, CancellationToken.None);
                 _httpClient = null;
             }
@@ -124,6 +125,8 @@ public class HandyApiClient : IDeviceBackend
             _deviceMayMove = false;
             _lastStopFailed = false;
             _reconnectsForStop = 0;
+            // Back to a device that never got its stop: a connect sends it, and a failed connect keeps trying.
+            if (key == _movingKey) _deviceMayMove = _lastStopFailed = true;
         }
         _connectionKey = key;
         PauseReconnect(); // it would keep retrying on the client disposed below
@@ -524,6 +527,7 @@ public class HandyApiClient : IDeviceBackend
     {
         _lastStopFailed = false;
         if (stillWanted()) _deviceMayMove = false; // not when a newer play is on its way
+        if (_movingKey == _connectionKey) _movingKey = null;
         _reconnectsForStop = 0;
     }
 
@@ -545,6 +549,7 @@ public class HandyApiClient : IDeviceBackend
     internal TimeSpan LateStopDelay { get; set; } = TimeSpan.FromSeconds(5);
     private const int LateStopTries = 120; // 10 minutes
     private CancellationTokenSource? _lateStopCts;
+    private volatile string? _movingKey; // the device of this key did not get its last stop
 
     private void CancelLateStop() => Interlocked.Exchange(ref _lateStopCts, null)?.Cancel();
 
@@ -572,7 +577,8 @@ public class HandyApiClient : IDeviceBackend
                     using var response = await client.PutAsync("hssp/stop", null, timeout.Token);
                     if (HandyApiException.FromResponse(response, await response.Content.ReadAsStringAsync(timeout.Token)) != null) continue;
                     _logger.LogInformation("The late HSSP stop arrived");
-                    if (!disposeClient && !ct.IsCancellationRequested) StopArrived(() => true);
+                    if (disposeClient) _movingKey = null;
+                    else if (!ct.IsCancellationRequested) StopArrived(() => true);
                     return;
                 }
                 catch (Exception ex) when (ex is not ObjectDisposedException && !ct.IsCancellationRequested)

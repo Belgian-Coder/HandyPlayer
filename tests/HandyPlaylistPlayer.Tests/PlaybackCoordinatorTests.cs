@@ -477,6 +477,35 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public async Task Seek_ThatTheDeviceRefuses_SetsUpTheScriptAgain()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+        _backend.SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("no script")));
+
+        await _coordinator.SeekAsync(500);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        await _backend.Received(1).SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>());
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Connect_DoesNotWaitForAScriptThatDoesNotArrive()
+    {
+        await LoadScriptAsync();
+        _coordinator.SyncRetryDelay = TimeSpan.FromMinutes(1);
+        await _coordinator.PlayAsync();
+        _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new HttpRequestException("hosting is down")));
+
+        await _coordinator.ConnectDeviceAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await _coordinator.StopAsync();
+    }
+
+    [Fact]
     public async Task Sync_GoesOnWhileTheVideoPlays_AndEndsAfterAPause()
     {
         await LoadScriptAsync();

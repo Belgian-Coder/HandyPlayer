@@ -390,6 +390,25 @@ public class DeviceSafetyTests
     }
 
     [Fact]
+    public async Task BackToAKeyWhoseDeviceNeverGotItsStop_KeepsTryingToStopIt()
+    {
+        var offline = false;
+        var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+        client.SetConnectionKey("another-key");
+        client.SetConnectionKey("test-key");
+        api.Commands.Clear();
+
+        await client.StopPlaybackAsync(Ct);
+
+        Assert.Equal("stop stop stop", api.Order);
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
     public async Task StopThatTheDeviceRefuses_LeavesTheScriptMode_WithoutAReconnect()
     {
         var api = new FakeApi(command => Task.FromResult(command == "stop" ? """{"error":{"code":3000,"message":"refused","connected":true}}""" : Ok));
