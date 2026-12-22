@@ -32,6 +32,12 @@ public sealed class AvaloniaTestFixture : IDisposable
         new(() => HeadlessUnitTestSession.StartNew(typeof(HeadlessTestApp), AvaloniaTestIsolationLevel.PerAssembly));
 
     /// <summary>
+    /// Starts Avalonia before the first test of the class. The first brush or control that a test makes on its own
+    /// thread would otherwise take the place of the UI thread, and then every test with a window fails.
+    /// </summary>
+    public AvaloniaTestFixture() => RunOnUiThread(() => { });
+
+    /// <summary>
     /// Runs <paramref name="action"/> synchronously on the Avalonia UI thread.
     /// Exceptions (including failed assertions) are rethrown to the caller.
     /// </summary>

@@ -11,6 +11,7 @@ using Xunit;
 
 namespace HandyPlaylistPlayer.Tests;
 
+[Collection("Avalonia")]
 public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFixture<AvaloniaTestFixture>
 {
     [Fact]
