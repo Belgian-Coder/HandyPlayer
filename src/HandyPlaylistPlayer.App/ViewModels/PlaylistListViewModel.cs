@@ -157,14 +157,11 @@ public partial class PlaylistListViewModel : ObservableObject
         if (_reloading) return;
         IsRenaming = false; // the name in the box belongs to the playlist before
         PlaylistItemFilter = string.Empty;
-        if (value != null)
-            _ = LoadPlaylistItemsAsync(value);
-        else
-        {
-            Interlocked.Increment(ref _loadItemsVersion);
-            SelectedPlaylistItems.Clear();
-            FilteredPlaylistItems.Clear();
-        }
+        // At once: until the new list is there, the buttons would act on the videos of the other playlist.
+        Interlocked.Increment(ref _loadItemsVersion);
+        SelectedPlaylistItems.Clear();
+        FilteredPlaylistItems.Clear();
+        if (value != null) _ = LoadPlaylistItemsAsync(value);
     }
 
     partial void OnPlaylistItemFilterChanged(string value) => ApplyFilter();
@@ -202,6 +199,7 @@ public partial class PlaylistListViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load playlist items for playlist {Id}", playlist.Id);
+            if (version == Volatile.Read(ref _loadItemsVersion)) StatusText = $"Cannot load '{playlist.Name}': {ex.Message}";
         }
     }
 
@@ -438,7 +436,7 @@ public partial class PlaylistListViewModel : ObservableObject
             {
                 var dur = item.DurationMs.HasValue
                     ? ((int)(item.DurationMs.Value / 1000)).ToString() : "-1";
-                sb.AppendLine($"#EXTINF:{dur},{Path.GetFileNameWithoutExtension(item.Filename)}");
+                sb.AppendLine($"#EXTINF:{dur},{item.Filename}"); // it has no extension: another dot belongs to the name
                 sb.AppendLine(item.FullPath);
             }
             await File.WriteAllTextAsync(path, sb.ToString());
@@ -481,11 +479,7 @@ public partial class PlaylistListViewModel : ObservableObject
 
     private void ApplyPreset(Playlist? playlist)
     {
-        if (playlist == null) return;
-        var preset = _overrideControls.Presets
-            .FirstOrDefault(p => p.PlaylistId == playlist.Id);
-        if (preset != null)
-            _overrideControls.SelectedPreset = preset;
+        if (playlist != null) _overrideControls.ApplyPlaylistPreset(playlist.Id);
     }
 
     private async Task<List<QueueItem>> BuildQueueItemsAsync(IEnumerable<MediaItem> items)

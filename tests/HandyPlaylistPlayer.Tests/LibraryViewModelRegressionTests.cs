@@ -106,6 +106,58 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         return created;
     }
 
+    /// <summary>"Play All" and "Delete Selected" acted on the videos of the playlist before.</summary>
+    [Fact]
+    public void AnotherPlaylist_ShowsNoVideosOfTheOneBefore_AlsoWhenItCannotBeLoaded()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var other = new Playlist { Id = 2, Name = "B" };
+            var (vm, dispatcher, _) = SelectPlaylist(PlaylistTypes.Static, other);
+            Assert.Equal(3, vm.FilteredPlaylistItems.Count);
+            var slow = new TaskCompletionSource<List<MediaItem>>();
+            dispatcher.QueryAsync(Arg.Any<GetPlaylistItemsQuery>()).Returns(slow.Task);
+
+            vm.SelectedPlaylist = other;
+
+            Assert.Empty(vm.SelectedPlaylistItems);
+            Assert.Empty(vm.FilteredPlaylistItems);
+            slow.SetException(new IOException("disk"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(vm.FilteredPlaylistItems);
+            Assert.Contains("'B'", vm.StatusText, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>The next playlist kept the range, limit and intensity of the playlist before.</summary>
+    [Fact]
+    public void ThePresetOfAPlaylist_EndsWithThatPlaylist()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var overrides = new OverrideControlsViewModel(Substitute.For<IPlaybackCoordinator>(),
+                ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>()), NullLogger<OverrideControlsViewModel>.Instance);
+            var mine = new Preset { Id = 1, RangeMin = 20, RangeMax = 60, Intensity = 0.7 };
+            overrides.Presets.Add(mine);
+            overrides.Presets.Add(new Preset { Id = 2, PlaylistId = 5, RangeMax = 90, SpeedLimit = 300, Intensity = 1.5 });
+            overrides.Presets.Add(new Preset { Id = 3, PlaylistId = 6, RangeMax = 80 });
+            overrides.SelectedPreset = mine;
+            overrides.SpeedLimit = 150; // changed since
+            (int, int, double, double) Now() => (overrides.RangeMin, overrides.RangeMax, overrides.SpeedLimit, Math.Round(overrides.Intensity));
+
+            overrides.ApplyPlaylistPreset(5);
+            Assert.Equal((0, 90, 300, 150), Now());
+            overrides.ApplyPlaylistPreset(6);
+            Assert.Equal((0, 80, 0, 100), Now());
+            overrides.ApplyPlaylistPreset(7);
+
+            Assert.Equal((20, 60, 150, 70), Now());
+            overrides.RangeMax = 50;
+            overrides.ApplyPlaylistPreset(8);
+            Assert.Equal((20, 50, 150, 70), Now());
+        });
+    }
+
     /// <summary>The box kept the name of the first playlist, and Enter gave it to the second.</summary>
     [Fact]
     public void Rename_Ends_WhenAnotherPlaylistIsChosen()

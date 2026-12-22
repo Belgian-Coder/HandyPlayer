@@ -38,7 +38,7 @@
                         <Grid ColumnDefinitions="*,Auto,Auto">
                             <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}"
                                        VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{Binding ItemCount, StringFormat='({0})'}"
+                            <TextBlock Grid.Column="1" Text="{Binding ItemCount, StringFormat='({0})'}" IsVisible="{Binding HasFixedItems}"
                                        FontSize="10" Opacity="0.6"
                                        VerticalAlignment="Center" Margin="6,0,4,0" />
                             <TextBlock Grid.Column="2" Text="{Binding Type}"

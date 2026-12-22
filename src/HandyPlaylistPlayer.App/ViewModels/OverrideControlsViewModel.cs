@@ -157,6 +157,38 @@ public partial class OverrideControlsViewModel : ObservableObject
             OffsetMs = Math.Clamp(OffsetMs + delta, -500, 500);
     }
 
+    private Preset? _beforePlaylist; // the settings of the user, while the preset of a playlist replaces them
+
+    /// <summary>A playlist can have its own preset. The next playlist without one gets the settings back that were there before.</summary>
+    public void ApplyPlaylistPreset(int playlistId)
+    {
+        if (SelectedPreset?.PlaylistId == null) _beforePlaylist = null; // the user chose something else since
+        if (Presets.FirstOrDefault(p => p.PlaylistId == playlistId) is { } preset)
+        {
+            _beforePlaylist ??= SelectedPreset?.PlaylistId != null ? null : new Preset
+            {
+                Id = SelectedPreset?.Id ?? 0,
+                RangeMin = RangeMin,
+                RangeMax = RangeMax,
+                SpeedLimit = SpeedLimit,
+                Intensity = Intensity / 100,
+                Invert = Invert,
+                EdgeThreshold = EdgeThreshold,
+                EdgeReduction = EdgeReduction / 100,
+            };
+            SelectedPreset = preset;
+        }
+        else if (_beforePlaylist is { } before)
+        {
+            _beforePlaylist = null;
+            _reloading = true; // only show the name: the values follow
+            try { SelectedPreset = Presets.FirstOrDefault(p => p.Id == before.Id); }
+            finally { _reloading = false; }
+            before.OffsetMs = SelectedPreset?.OffsetMs ?? 0;
+            OnSelectedPresetChanged(before);
+        }
+    }
+
     [RelayCommand]
     private void TogglePanel() => IsPanelVisible = !IsPanelVisible;
 
