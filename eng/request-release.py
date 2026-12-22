@@ -42,6 +42,10 @@ LOAD_LIMITS = {"cpu": 70.0, "freeGiB": 8.0}
 # When every allowed host is over LOAD_LIMITS, wait up to this long (--load-wait-seconds)
 # for one to calm down before starting on the least loaded one anyway.
 LOAD_WAIT_SECONDS = 1800
+# The workstation VM is by far the slowest executor (19 minutes instead of 2 for the same
+# suite), so "auto" first waits this long for a faster host that is only busy for now.
+SLOWEST_HOST = "windows11-vm"
+FASTER_WAIT_SECONDS = 900
 MAX_JOBS = 16
 MAX_JSON = 1024 * 1024
 MAX_RESULT = 8 * 1024 * 1024
@@ -105,6 +109,10 @@ class HostBusy(HostUnavailable):
 
 class HostLoaded(Exception):
     """Every allowed host is over LOAD_LIMITS; waiting a while may give a calmer host."""
+
+
+class FasterHostBusy(HostLoaded):
+    """Only the slowest host is free; a faster one is reachable but loaded or busy for now."""
 
 
 def busy_refusal(message):
@@ -363,8 +371,9 @@ def check_source_history(root, commit):
 def check_pinned_ignores(root, commit, manifest):
     # check-ignore must use pinned .gitignore files, not global excludes or the
     # remote editable checkout. An alternate work tree does not change any index.
-    with tempfile.TemporaryDirectory(prefix="ignore-check-", dir=root) as scratch:
-        shadow = Path(scratch)
+    # Outside the checkout: a second request at the same moment would see it as unclean.
+    with tempfile.TemporaryDirectory(prefix="ignore-check-") as scratch:
+        shadow = Path(scratch).resolve()
         names = git(root, "ls-tree", "-r", "--name-only", "-z", commit).stdout.split(b"\0")
         for encoded in names:
             if not encoded:
@@ -673,8 +682,25 @@ def ownership(path, identity, create=False):
         require(json.loads(marker.read_text("utf-8")) == expected, f"Unrelated ownership marker: {path}")
     else:
         require(create, f"Unknown existing workspace/state: {path}; no adoption/reset performed")
-        with marker.open("x", encoding="utf-8") as stream:
-            json.dump(expected, stream, sort_keys=True)
+        # Complete before it is visible: a parallel request may read it at once.
+        fresh = marker.with_name(f"{marker.name}.{os.getpid()}-{time.monotonic_ns()}")
+        fresh.write_text(json.dumps(expected, sort_keys=True), encoding="utf-8")
+        os.replace(fresh, marker)
+
+
+def own_state(state, project):
+    """Create the project's state folder, or accept the one that is already ours."""
+    created = not state.exists()
+    if created:
+        try:
+            state.mkdir(parents=True)
+        except FileExistsError:
+            created = False
+    # A parallel request may have just made the folder and not yet its marker.
+    deadline = time.monotonic() + 5
+    while not created and not (state / ".request-release-owner.json").exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    ownership(state, {"project": project}, create=created)
 
 
 def exclude_owner_marker(path):
@@ -977,10 +1003,7 @@ def remote_main():
             ownership(root, {"project": manifest["project"]})
         ensure_ignored(root, manifest)
     state = within(root, root / manifest["stateDirectory"])
-    new_state = not state.exists()
-    if new_state:
-        state.mkdir(parents=True)
-    ownership(state, {"project": manifest["project"]}, create=new_state)
+    own_state(state, manifest["project"])
     # Lanes are per executing host OS/architecture, so cross-OS targets never share state.
     lane = within(root, state / (request["target"] + "-" + native_os + "-" + native_arch))
     lane.mkdir(exist_ok=True)
@@ -1230,10 +1253,7 @@ def dispatch(root, args, plan):
     state = within(root, root / plan["manifest"]["stateDirectory"])
     ensure_ignored(root, plan["manifest"])
     check_pinned_ignores(root, plan["commit"], plan["manifest"])
-    new_state = not state.exists()
-    if new_state:
-        state.mkdir(parents=True)
-    ownership(state, {"project": plan["manifest"]["project"]}, create=new_state)
+    own_state(state, plan["manifest"]["project"])
     with tempfile.TemporaryDirectory(prefix="transport-", dir=state) as scratch:
         within(state, Path(scratch))
         bundle = Path(scratch) / "source.bundle"
@@ -1352,6 +1372,10 @@ def overloaded(load):
     return load is not None and (load["cpu"] >= LOAD_LIMITS["cpu"] or load["freeGiB"] < LOAD_LIMITS["freeGiB"])
 
 
+def faster_wait_active(args):
+    return load_wait_active(args) and not getattr(args, "faster_wait_over", False)
+
+
 def load_wait_active(args):
     return (getattr(args, "load_wait_seconds", 0) or 0) > 0 and not getattr(args, "load_wait_over", False)
 
@@ -1362,10 +1386,22 @@ def queued(run_once, args, label):
     start = time.monotonic()
     deadline = start + max(0, getattr(args, "queue_seconds", 0) or 0)
     load_deadline = start + max(0, getattr(args, "load_wait_seconds", 0) or 0)
-    announced = load_announced = False
+    faster_deadline = min(load_deadline, start + FASTER_WAIT_SECONDS)
+    if deadline > start:
+        faster_deadline = min(faster_deadline, deadline)
+    announced = load_announced = faster_announced = False
     while True:
         try:
             return run_once()
+        except FasterHostBusy as exc:
+            if time.monotonic() + QUEUE_POLL_SECONDS > faster_deadline:
+                args.faster_wait_over = True
+                print(json.dumps({"fasterWaitOver": label, "reason": str(exc)}), file=sys.stderr)
+                continue
+            if not faster_announced:
+                print(json.dumps({"waitingForFasterHost": label, "reason": str(exc), "pollSeconds": QUEUE_POLL_SECONDS}), file=sys.stderr)
+                faster_announced = True
+            time.sleep(QUEUE_POLL_SECONDS)
         except HostLoaded as exc:
             if time.monotonic() + QUEUE_POLL_SECONDS > load_deadline:
                 args.load_wait_over = True
@@ -1409,6 +1445,11 @@ def dispatch_auto_once(root, args, plan):
     for host, load in busy:
         print(json.dumps({"autoDeprioritized": host, "load": load}), file=sys.stderr)
     for host in order:
+        waiting = [h for h, _ in busy if h != SLOWEST_HOST] + [a["host"] for a in attempts if a["status"] == "busy"]
+        # After an unclear start on another host, trying again could run the same build twice there.
+        unclear = any(a["status"] == "unavailable" for a in attempts)
+        if host == SLOWEST_HOST and waiting and not unclear and faster_wait_active(args):
+            raise FasterHostBusy(f"{', '.join(waiting)} is only busy for now: " + json.dumps({"load": loads, "attempts": attempts}))
         host_plan = resolve_plan(root, args, host_override=host)
         try:
             result = dispatch(root, args, host_plan)
