@@ -115,6 +115,7 @@ public class HandyApiClientTests
     {
         var reply = new TaskCompletionSource();
         var plays = new List<string>();
+        var sent = new TaskCompletionSource();
         var syncs = 0;
         var http = new ScriptedHandler(async (request, ct) =>
         {
@@ -122,6 +123,7 @@ public class HandyApiClientTests
             if (path.EndsWith("/hssp/play", StringComparison.Ordinal))
             {
                 plays.Add(await request.Content!.ReadAsStringAsync(ct));
+                sent.TrySetResult();
                 await reply.Task;
             }
             if (path.EndsWith("/hssp/synctime", StringComparison.Ordinal)) syncs++;
@@ -133,6 +135,7 @@ public class HandyApiClientTests
         client.SetProtocol(HandyProtocol.HSSP);
 
         var start = client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+        await sent.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         client.ResyncSoon();
         await client.SetPlaybackRateAsync(0.5);
         reply.SetResult();

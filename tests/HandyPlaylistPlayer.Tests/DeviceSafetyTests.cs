@@ -825,6 +825,37 @@ public class DeviceSafetyTests
         await client.DisconnectAsync();
     }
 
+    /// <summary>The play is answered, and its own stop is still on its way: an older stop that arrives now says nothing.</summary>
+    [Fact]
+    public async Task Hssp_AnOlderStop_DoesNotCount_ForThePlayThatWasAnsweredAfterIt()
+    {
+        var play = new TaskCompletionSource<string>();
+        var stops = new[] { new TaskCompletionSource<string>(), new TaskCompletionSource<string>() };
+        var count = -1;
+        var api = new FakeApi(command => command switch
+        {
+            "play" => play.Task,
+            "stop" => stops[Interlocked.Increment(ref count)].Task,
+            _ => Task.FromResult(Ok),
+        });
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        var started = client.StartPlaybackAsync(0, Ct);
+        await WaitFor(() => api.Count("play") == 1, "the play");
+        var stopped = client.StopPlaybackAsync(Ct);
+        await WaitFor(() => api.Count("stop") == 1, "the first stop");
+
+        play.SetResult(Ok);
+        await WaitFor(() => api.Count("stop") == 2, "the stop of the play itself");
+        stops[0].SetResult(Ok);
+        await stopped;
+        Assert.True(client.IsStopMissing);
+
+        stops[1].SetResult(Ok);
+        await started;
+        Assert.False(client.IsStopMissing);
+    }
+
     /// <summary>A thread that never gets to what is posted to it.</summary>
     private sealed class BusyContext : SynchronizationContext
     {

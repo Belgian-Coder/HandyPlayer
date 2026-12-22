@@ -125,6 +125,7 @@ public class HandyApiClient : IDeviceBackend
                 _httpClient = null;
             }
             BeginStop();
+            _playsInFlight = new int[1];
             _deviceMayMove = false;
             _lastStopFailed = false;
             _reconnectsForStop = 0;
@@ -435,7 +436,7 @@ public class HandyApiClient : IDeviceBackend
     private volatile bool _lastStopFailed;
     private volatile bool _deviceMayMove; // a play was sent and no stop has arrived since
 
-    private int _playsInFlight;
+    private int[] _playsInFlight = new int[1]; // of this connection key: a play for another device says nothing here
 
     /// <summary>The last stop did not arrive, or a play is still on its way, so the device can still move.</summary>
     public bool IsStopMissing
@@ -487,6 +488,7 @@ public class HandyApiClient : IDeviceBackend
         ExceptionDispatchInfo? failure = null;
         var key = _connectionKey;
         var sent = false;
+        var inFlight = _playsInFlight;
         var rate = _playbackRate;
         try
         {
@@ -498,10 +500,13 @@ public class HandyApiClient : IDeviceBackend
             }
             await RetryAsync(async () =>
             {
-                if (!IsCurrent(epoch)) throw new SupersededException();
                 rate = _playbackRate;
-                if (!sent) Interlocked.Increment(ref _playsInFlight);
-                _deviceMayMove = sent = true;
+                lock (_hsspStateLock) // a stop comes before this, or it knows about this play
+                {
+                    if (epoch != _hsspEpoch) throw new SupersededException();
+                    if (!sent) inFlight[0]++;
+                    _deviceMayMove = sent = true;
+                }
                 return await client.PutAsJsonAsync("hssp/play",
                     new HandyHsspPlayRequest
                     {
@@ -518,11 +523,9 @@ public class HandyApiClient : IDeviceBackend
             // The device may still handle a play that timed out here, so the check below runs in this case too.
             failure = ExceptionDispatchInfo.Capture(ex);
         }
-        finally
-        {
-            if (sent) Interlocked.Decrement(ref _playsInFlight);
-        }
 
+        // It stays "on its way" until its own stop has arrived too: an older stop must not say that all is still.
+        using var done = new PlayDone(() => { if (sent) lock (_hsspStateLock) inFlight[0]--; });
         bool stopAgain;
         lock (_hsspStateLock)
         {
@@ -544,9 +547,14 @@ public class HandyApiClient : IDeviceBackend
         {
             _logger.LogInformation("HSSP play was overtaken by a stop — stopping again");
             _deviceMayMove = true; // whatever that stop said: this play can have arrived after it
-            await SendHsspStopAsync(client, () => { lock (_hsspStateLock) return !_hsspWanted; }, CancellationToken.None);
+            await SendHsspStopAsync(client, () => { lock (_hsspStateLock) return !_hsspWanted; }, CancellationToken.None, ofPlay: true);
         }
         failure?.Throw();
+    }
+
+    private readonly struct PlayDone(Action end) : IDisposable
+    {
+        public void Dispose() => end();
     }
 
     /// <summary>
@@ -554,7 +562,7 @@ public class HandyApiClient : IDeviceBackend
     /// for as long as <paramref name="stillWanted"/> holds.
     /// </summary>
     private async Task SendHsspStopAsync(HttpClient client, Func<bool> stillWanted, CancellationToken ct,
-        int attempts = StopAttempts)
+        int attempts = StopAttempts, bool ofPlay = false)
     {
         for (var attempt = 1; attempt <= attempts && stillWanted(); attempt++)
         {
@@ -568,7 +576,7 @@ public class HandyApiClient : IDeviceBackend
                 var error = HandyApiException.FromResponse(response, body);
                 if (error == null)
                 {
-                    StopArrived(stillWanted);
+                    StopArrived(stillWanted, ofPlay);
                     return;
                 }
                 refused = !error.IsDeviceOffline; // the server answers, so the mode switch can still get through
@@ -585,7 +593,7 @@ public class HandyApiClient : IDeviceBackend
             {
                 if (refused && stillWanted() && await StopByModeSwitchAsync(client, ct))
                 {
-                    StopArrived(stillWanted);
+                    StopArrived(stillWanted, ofPlay);
                     return;
                 }
                 _lastStopFailed = true;
@@ -600,12 +608,14 @@ public class HandyApiClient : IDeviceBackend
         }
     }
 
-    private void StopArrived(Func<bool> stillWanted)
+    /// <param name="ofPlay">The stop that a play sends itself, after its answer.</param>
+    private void StopArrived(Func<bool> stillWanted, bool ofPlay = false)
     {
         _lastStopFailed = false;
         // Not when a newer play is on its way, or an older one that the server can still handle after this stop:
         // that one is stopped again when its answer comes.
-        if (stillWanted() && Volatile.Read(ref _playsInFlight) == 0) _deviceMayMove = false;
+        lock (_hsspStateLock)
+            if (stillWanted() && _playsInFlight[0] == (ofPlay ? 1 : 0)) _deviceMayMove = false;
         if (_connectionKey != null) _movingKeys.TryRemove(_connectionKey, out _);
         _reconnectsForStop = 0;
     }
