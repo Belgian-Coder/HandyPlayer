@@ -12,8 +12,10 @@ public class GeneratePatternHandler(IPlaybackCoordinator coordinator)
         var doc = PatternGenerator.Generate(
             cmd.Pattern, cmd.FrequencyHz, cmd.AmplitudeMin,
             cmd.AmplitudeMax, cmd.DurationMs, cmd.Seed);
+        var stops = coordinator.StopCount;
         await coordinator.LoadPatternAsync(doc, ct);
-        await coordinator.PlayAsync();
+        if (coordinator.StopCount == stops)
+            await coordinator.PlayAsync();
         return Unit.Value;
     }
 }

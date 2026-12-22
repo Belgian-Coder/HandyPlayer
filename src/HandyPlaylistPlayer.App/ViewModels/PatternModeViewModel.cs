@@ -1,8 +1,11 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HandyPlaylistPlayer.Core.Dispatching;
+using IDispatcher = HandyPlaylistPlayer.Core.Dispatching.IDispatcher;
 using HandyPlaylistPlayer.Core.Features.PatternMode.GeneratePattern;
 using HandyPlaylistPlayer.Core.Features.Playback.Stop;
+using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Core.Services;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +14,10 @@ namespace HandyPlaylistPlayer.App.ViewModels;
 public partial class PatternModeViewModel : ObservableObject
 {
     private readonly IDispatcher _dispatcher;
+    private readonly IPlaybackCoordinator _coordinator;
     private readonly ILogger<PatternModeViewModel> _logger;
+    private FunscriptDocument? _pattern;
+    private string _playingText = string.Empty;
 
     [ObservableProperty] private string _statusText = "Pattern Mode";
     [ObservableProperty] private PatternType _selectedPattern = PatternType.Sine;
@@ -26,10 +32,28 @@ public partial class PatternModeViewModel : ObservableObject
 
     public PatternModeViewModel(
         IDispatcher dispatcher,
+        IPlaybackCoordinator coordinator,
         ILogger<PatternModeViewModel> logger)
     {
         _dispatcher = dispatcher;
+        _coordinator = coordinator;
         _logger = logger;
+
+        // The pattern also stops when it ends, on an emergency stop, or when a video is started.
+        _coordinator.PlaybackStateChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_pattern == null || IsPlaying == IsPatternPlaying) return;
+            ShowState();
+        });
+    }
+
+    private bool IsPatternPlaying =>
+        _coordinator.State == PlaybackState.Playing && ReferenceEquals(_coordinator.CurrentScript, _pattern);
+
+    private void ShowState()
+    {
+        IsPlaying = IsPatternPlaying;
+        StatusText = IsPlaying ? _playingText : "Pattern stopped";
     }
 
     [RelayCommand]
@@ -40,8 +64,9 @@ public partial class PatternModeViewModel : ObservableObject
             int? seed = int.TryParse(SeedText, out var s) ? s : null;
             await _dispatcher.SendAsync(new GeneratePatternCommand(
                 SelectedPattern, Frequency, AmplitudeMin, AmplitudeMax, DurationSeconds * 1000, seed));
-            IsPlaying = true;
-            StatusText = $"Playing {SelectedPattern} at {Frequency:F1} Hz";
+            _pattern = _coordinator.CurrentScript;
+            _playingText = $"Playing {SelectedPattern} at {Frequency:F1} Hz";
+            ShowState();
         }
         catch (ValidationException ex)
         {

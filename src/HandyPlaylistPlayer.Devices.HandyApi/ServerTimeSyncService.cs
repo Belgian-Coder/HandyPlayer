@@ -31,7 +31,9 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
                 var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 using var resp = await client.GetAsync("hstp/time", ct);
                 var end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                rtds.Add(end - start);
+                // An error reply never reached the device, so its round trip is not a measurement.
+                if (HandyApiException.FromResponse(resp, await resp.Content.ReadAsStringAsync(ct)) == null)
+                    rtds.Add(end - start);
             }
             catch { /* skip failed round */ }
         }
@@ -62,7 +64,12 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
                 using var rawResponse = await client.GetAsync("hstp/time", ct);
                 var rawBody = await rawResponse.Content.ReadAsStringAsync(ct);
                 var response = System.Text.Json.JsonSerializer.Deserialize(rawBody, HandyApiJsonContext.Default.HandyServerTimeResponse);
-                if (response == null) continue;
+                // Errors arrive as HTTP 200 without a time; counting them as 0 would shift the clock by 56 years.
+                if (response is not { ServerTime: > 0 })
+                {
+                    logger.LogWarning("Time sync round {Round}: no usable time in HTTP {Status} reply", i, (int)rawResponse.StatusCode);
+                    continue;
+                }
 
                 var receiveTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var rtd = receiveTime - sendTime;

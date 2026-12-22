@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,12 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private readonly Lock _engineLock = new();
     private readonly SemaphoreSlim _loadLock = new(1, 1);
     private volatile bool _isSeeking;
+
+    // Every play, pause, stop, load and emergency stop is a new intent. Work that awaited something checks that
+    // its intent is still the latest before it moves the device, so a late play can never undo a stop.
+    private int _intent;
+    private volatile bool _playRequested;
+    private int _stopCount;
     private IMediaPlayer? _mediaPlayer;
     private IDeviceBackend? _deviceBackend;
     private FunscriptDocument? _currentScript;
@@ -29,6 +36,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public DeviceConnectionState DeviceState => _deviceBackend?.ConnectionState ?? DeviceConnectionState.Disconnected;
     public bool IsStreamingMode => _deviceBackend?.IsStreamingMode ?? false;
     public FunscriptDocument? CurrentScript => _currentScript;
+    public int StopCount => Volatile.Read(ref _stopCount);
 
     public TransformSettings TransformSettings
     {
@@ -92,10 +100,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         await _loadLock.WaitAsync(ct);
         try
         {
-            await StopAsync();
+            await StopCoreAsync();
             _isPatternMode = false;
             _patternClock?.Dispose();
             _patternClock = null;
+            _currentScript = null; // if loading fails, the previous script must not drive the device
             _pipeline.Reset();
 
             await _mediaPlayer.LoadAsync(videoPath);
@@ -202,7 +211,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         await _loadLock.WaitAsync(ct);
         try
         {
-            await StopAsync();
+            await StopCoreAsync();
             _pipeline.Reset();
             _currentScript = pattern;
             _isPatternMode = true;
@@ -238,15 +247,26 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         if (_mediaPlayer == null && !IsPatternOnlyMode()) return;
 
+        var intent = NewIntent(play: true);
+
+        // Play pressed while a video is still loading takes effect once it is loaded.
+        await _loadLock.WaitAsync();
+        _loadLock.Release();
+        if (!IsLatest(intent)) return;
+
         if (_isPatternMode)
         {
             _patternClock ??= new PatternClockMediaPlayer(_currentScript?.DurationMs ?? 0);
             await _patternClock.PlayAsync();
+            _ = StopWhenPatternEndsAsync(_patternClock, intent);
         }
         else if (_mediaPlayer != null)
         {
             await _mediaPlayer.PlayAsync();
+            // A pause or stop that ran just before this call must win.
+            if (!_playRequested) await _mediaPlayer.PauseAsync();
         }
+        if (!IsLatest(intent)) return;
 
         if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected && _currentScript != null)
         {
@@ -255,7 +275,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 if (IsStreamingMode)
                 {
                     _logger.LogInformation("Starting streaming tick engine (HDSP mode)");
-                    StartStreamingEngine();
+                    StartStreamingEngine(intent);
                 }
                 else
                 {
@@ -275,22 +295,28 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 _deviceBackend?.ConnectionState, _currentScript != null);
         }
 
-        SetState(PlaybackState.Playing);
+        if (IsLatest(intent))
+            SetState(PlaybackState.Playing);
     }
 
     public async Task PauseAsync()
     {
         _logger.LogInformation("PauseAsync called: isStreaming={IsStream}", IsStreamingMode);
+        Interlocked.Increment(ref _stopCount);
+        var intent = NewIntent(play: false);
 
-        if (_isPatternMode)
+        var mediaError = await CatchAsync(async () =>
         {
-            if (_patternClock != null)
-                await _patternClock.PauseAsync();
-        }
-        else if (_mediaPlayer != null)
-        {
-            await _mediaPlayer.PauseAsync();
-        }
+            if (_isPatternMode)
+            {
+                if (_patternClock != null)
+                    await _patternClock.PauseAsync();
+            }
+            else if (_mediaPlayer != null)
+            {
+                await _mediaPlayer.PauseAsync();
+            }
+        });
 
         await StopStreamingEngineAsync();
 
@@ -306,27 +332,39 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
-        SetState(PlaybackState.Paused);
+        if (IsLatest(intent))
+            SetState(PlaybackState.Paused);
+        mediaError?.Throw();
     }
 
-    public async Task StopAsync()
+    public Task StopAsync()
+    {
+        Interlocked.Increment(ref _stopCount);
+        return StopCoreAsync();
+    }
+
+    private async Task StopCoreAsync()
     {
         _logger.LogInformation("StopAsync called: isStreaming={IsStream}", IsStreamingMode);
+        var intent = NewIntent(play: false);
 
         // Pause + seek to 0 instead of stop — keeps the first frame visible instead of going to black
-        if (_isPatternMode)
+        var mediaError = await CatchAsync(async () =>
         {
-            if (_patternClock != null)
+            if (_isPatternMode)
             {
-                await _patternClock.PauseAsync();
-                await _patternClock.SeekAsync(0);
+                if (_patternClock != null)
+                {
+                    await _patternClock.PauseAsync();
+                    await _patternClock.SeekAsync(0);
+                }
             }
-        }
-        else if (_mediaPlayer != null)
-        {
-            await _mediaPlayer.PauseAsync();
-            await _mediaPlayer.SeekAsync(0);
-        }
+            else if (_mediaPlayer != null)
+            {
+                await _mediaPlayer.PauseAsync();
+                await _mediaPlayer.SeekAsync(0);
+            }
+        });
 
         await StopStreamingEngineAsync();
 
@@ -335,8 +373,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             try
             {
                 await _deviceBackend.StopPlaybackAsync();
-                // Send device to bottom position on stop
-                await _deviceBackend.SendPositionAsync(0, 500);
+                // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
+                if (IsLatest(intent))
+                    await _deviceBackend.SendPositionAsync(0, 500);
             }
             catch (Exception ex)
             {
@@ -344,13 +383,19 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
-        _pipeline.Reset();
-        SetState(PlaybackState.Stopped);
+        if (IsLatest(intent))
+        {
+            _pipeline.Reset();
+            SetState(PlaybackState.Stopped);
+        }
+        mediaError?.Throw();
     }
 
     public async Task EmergencyStopAsync()
     {
         _logger.LogWarning("Emergency stop triggered on coordinator");
+        Interlocked.Increment(ref _stopCount);
+        NewIntent(play: false);
 
         // Device first: stopping physical motion is the point of an emergency stop, so neither the tick engine
         // nor the media player may prevent it. Every step is isolated; one failure never skips the next.
@@ -365,18 +410,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         // Use device-level emergency stop (more aggressive than normal stop). Also attempted while the
         // connection is still being established or in error: the device may be moving either way.
+        // Not awaited yet: on a dead network it can take seconds, and the video must stop at once.
         var device = _deviceBackend;
-        if (device != null && device.ConnectionState != DeviceConnectionState.Disconnected)
-        {
-            try
-            {
-                await device.EmergencyStopAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to emergency stop device");
-            }
-        }
+        var deviceStop = device != null && device.ConnectionState != DeviceConnectionState.Disconnected
+            ? CatchAsync(device.EmergencyStopAsync)
+            : null;
 
         if (_patternClock != null)
         {
@@ -404,6 +442,41 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         _pipeline.Reset();
         SetState(PlaybackState.Stopped);
+
+        if (deviceStop != null && await deviceStop is { } deviceError)
+            _logger.LogError(deviceError.SourceException, "Failed to emergency stop device");
+    }
+
+    /// <summary>The pattern clock has no end event, so playback would stay "playing" with a silent device.</summary>
+    private async Task StopWhenPatternEndsAsync(PatternClockMediaPlayer clock, int intent)
+    {
+        if (clock.DurationMs <= 0) return;
+        try
+        {
+            while (IsLatest(intent) && clock.PositionMs < clock.DurationMs)
+                await Task.Delay((int)Math.Clamp(clock.DurationMs - clock.PositionMs, 10, 1000));
+            if (IsLatest(intent))
+                await StopCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to stop at the end of the pattern");
+        }
+    }
+
+    private int NewIntent(bool play)
+    {
+        _playRequested = play;
+        return Interlocked.Increment(ref _intent);
+    }
+
+    private bool IsLatest(int intent) => Volatile.Read(ref _intent) == intent;
+
+    /// <summary>Runs a step that may fail without skipping the steps after it; the caller handles the error.</summary>
+    private static async Task<ExceptionDispatchInfo?> CatchAsync(Func<Task> step)
+    {
+        try { await step(); return null; }
+        catch (Exception ex) { return ExceptionDispatchInfo.Capture(ex); }
     }
 
     public async Task SeekAsync(long positionMs)
@@ -426,7 +499,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
             // Only sync device seek when playback is active — seeking while paused/stopped
             // should only update the video frame, not start the device
-            if (State == PlaybackState.Playing && !IsStreamingMode
+            if (_playRequested && State == PlaybackState.Playing && !IsStreamingMode
                 && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected && _currentScript != null)
             {
                 await _deviceBackend.SeekPlaybackAsync(Math.Max(0, positionMs + TransformSettings.OffsetMs));
@@ -463,12 +536,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 _logger.LogInformation("Script auto-setup on device connect");
 
                 // If playback is already active, start device playback at current position
-                if (State == PlaybackState.Playing && (_mediaPlayer != null || IsPatternOnlyMode()))
+                var intent = Volatile.Read(ref _intent);
+                if (_playRequested && State == PlaybackState.Playing && (_mediaPlayer != null || IsPatternOnlyMode()))
                 {
                     if (IsStreamingMode)
                     {
                         _logger.LogInformation("Starting streaming engine after connect (HDSP)");
-                        StartStreamingEngine();
+                        StartStreamingEngine(intent);
                     }
                     else
                     {
@@ -493,10 +567,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await _deviceBackend.DisconnectAsync();
     }
 
-    private void StartStreamingEngine()
+    private void StartStreamingEngine(int intent)
     {
         lock (_engineLock)
         {
+            // Checked under the lock that StopStreamingEngineAsync takes: a stop either sees this engine or prevents it.
+            if (!IsLatest(intent)) return;
+
             if (_tickEngine != null)
             {
                 _tickEngine.Stop();
@@ -570,6 +647,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         if (_isPatternMode) return;
 
+        var intent = Volatile.Read(ref _intent);
         await StopStreamingEngineAsync();
 
         if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
@@ -580,7 +658,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 if (!IsStreamingMode)
                     await _deviceBackend.StopPlaybackAsync();
                 // Send device to bottom position
-                await _deviceBackend.SendPositionAsync(0, 500);
+                if (IsLatest(intent))
+                    await _deviceBackend.SendPositionAsync(0, 500);
             }
             catch (Exception ex)
             {
@@ -588,6 +667,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
+        // The user already started, stopped or loaded something else: don't stop that or skip a queue item.
+        if (!IsLatest(intent)) return;
+
+        _playRequested = false;
         SetState(PlaybackState.Stopped);
         MediaEnded?.Invoke(this, EventArgs.Empty);
     }

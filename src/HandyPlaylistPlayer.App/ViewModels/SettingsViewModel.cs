@@ -18,6 +18,7 @@ using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
 using HandyPlaylistPlayer.Core.Features.Settings.GetSetting;
 using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using HandyPlaylistPlayer.Core.Interfaces;
+using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Devices.HandyApi;
 using HandyPlaylistPlayer.Media.Mpv;
@@ -38,6 +39,7 @@ public partial class SettingsViewModel : ObservableObject
     private readonly DatabaseConfig _dbConfig;
     private readonly IPlaylistRepository _playlistRepo;
     private readonly IPresetRepository _presetRepo;
+    private readonly IPlaybackCoordinator _coordinator;
     private readonly ILogger<SettingsViewModel> _logger;
 
     [ObservableProperty] private string _statusText = "Settings";
@@ -57,7 +59,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _isDeviceConnected;
 
     // Default sync offset (ms) for HDSP latency compensation
-    [ObservableProperty] private int _defaultOffsetMs = -50;
+    [ObservableProperty] private int _defaultOffsetMs; // 0 = automatic, from the network delay
 
     // Arrow key seek step in seconds
     [ObservableProperty] private int _seekStepSeconds = 15;
@@ -69,6 +71,7 @@ public partial class SettingsViewModel : ObservableObject
     private DispatcherTimer? _calibrationTimer;
     private Stopwatch? _calibrationStopwatch;
     private bool _calibrationGoingUp;
+    private int _calibrationStopCount;
     private const int CalibrationCycleMs = 3000; // 3s per full up-down cycle
     private const int CalibrationHalfCycleMs = CalibrationCycleMs / 2;
 
@@ -409,6 +412,7 @@ public partial class SettingsViewModel : ObservableObject
         DatabaseConfig dbConfig,
         IPlaylistRepository playlistRepo,
         IPresetRepository presetRepo,
+        IPlaybackCoordinator coordinator,
         ILogger<SettingsViewModel> logger)
     {
         _dispatcher = dispatcher;
@@ -418,6 +422,7 @@ public partial class SettingsViewModel : ObservableObject
         _dbConfig = dbConfig;
         _playlistRepo = playlistRepo;
         _presetRepo = presetRepo;
+        _coordinator = coordinator;
         _logger = logger;
 
         // Show detected hardware decoder
@@ -496,9 +501,17 @@ public partial class SettingsViewModel : ObservableObject
 
                 if (savedKey != null) ConnectionKey = savedKey;
                 if (savedUrl != null) IntifaceUrl = savedUrl;
-                if (savedBackend == BackendTypes.Intiface) SelectedBackendIndex = 1;
-                if (savedProtocol == ProtocolNames.HSSP) SelectedProtocolIndex = 1;
-                if (int.TryParse(savedOffset, out var offset)) DefaultOffsetMs = offset;
+                SelectedBackendIndex = savedBackend == BackendTypes.Intiface ? 1 : 0;
+                SelectedProtocolIndex = savedProtocol == ProtocolNames.HSSP ? 1 : 0;
+                if (int.TryParse(savedOffset, out var offset))
+                {
+                    // Backing field: the setter would count as a change by the user and switch off the
+                    // automatic offset (or replace the offset saved for the current video).
+#pragma warning disable MVVMTK0034
+                    _defaultOffsetMs = offset;
+#pragma warning restore MVVMTK0034
+                    OnPropertyChanged(nameof(DefaultOffsetMs));
+                }
                 if (int.TryParse(savedSeekStep, out var seekStep) && seekStep > 0) SeekStepSeconds = seekStep;
                 // Theme palette — assign the backing field directly: the property setter would run
                 // OnSelectedThemeIndexChanged, which wipes the saved custom colors/accent to disk
@@ -637,6 +650,8 @@ public partial class SettingsViewModel : ObservableObject
     {
         var protocol = value == 1 ? HandyProtocol.HSSP : HandyProtocol.HDSP;
         _handyClient.SetProtocol(protocol);
+        if (_handyClient.Protocol != protocol)
+            StatusText = "The new protocol is used the next time you connect.";
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.HandyProtocol, value == 1 ? ProtocolNames.HSSP : ProtocolNames.HDSP));
     }
 
@@ -644,7 +659,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.DefaultOffsetMs, value.ToString()));
         // Also update live playback immediately
-        _playerViewModel.OverrideControls.OffsetMs = value;
+        _playerViewModel.ApplyDefaultOffset(value);
     }
 
     partial void OnSeekStepSecondsChanged(int value)
@@ -884,6 +899,9 @@ public partial class SettingsViewModel : ObservableObject
         _mpvAdapter.SetLiveProperty("demuxer-max-bytes", (value * 1024L * 1024L).ToString());
     }
 
+    private static string ScaleName(int index) => index switch
+        { 1 => "bilinear", 2 => "lanczos", 3 => "ewa_lanczossharp", 4 => "mitchell", _ => "spline36" };
+
     partial void OnMpvScaleIndexChanged(int value)
     {
         if (value == 5) // AI mode selected
@@ -896,7 +914,7 @@ public partial class SettingsViewModel : ObservableObject
 
         // Standard filter selected
         _lastStandardScaleIndex = value;
-        var scale = value switch { 1 => "bilinear", 2 => "lanczos", 3 => "ewa_lanczossharp", 4 => "mitchell", _ => "spline36" };
+        var scale = ScaleName(value);
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvScale, scale));
         _mpvAdapter.UpdateScale(scale);
 
@@ -1078,6 +1096,11 @@ public partial class SettingsViewModel : ObservableObject
             CalibrationStatusText = "Device not connected.";
             return;
         }
+        if (_coordinator.State == Core.Models.PlaybackState.Playing)
+        {
+            CalibrationStatusText = "Pause playback first.";
+            return;
+        }
 
         // Stop any existing calibration before starting a new one
         if (_calibrationTimer != null)
@@ -1088,6 +1111,7 @@ public partial class SettingsViewModel : ObservableObject
         }
 
         _calibrationGoingUp = true;
+        _calibrationStopCount = _coordinator.StopCount;
         _calibrationStopwatch = Stopwatch.StartNew();
 
         // Send first movement: go to 100 over half-cycle duration
@@ -1103,6 +1127,14 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private void StopCalibration()
     {
+        EndCalibration();
+        CalibrationStatusText = $"Saved offset: {DefaultOffsetMs}ms";
+    }
+
+    /// <summary>Ends a running calibration. After an emergency stop the device must not get a new movement.</summary>
+    public void EndCalibration(bool moveToBottom = true)
+    {
+        if (!IsCalibrationRunning) return;
         if (_calibrationTimer != null)
         {
             _calibrationTimer.Stop();
@@ -1113,10 +1145,9 @@ public partial class SettingsViewModel : ObservableObject
         IsCalibrationRunning = false;
         CalibrationIndicatorTop = 90;
 
-        // Send device to bottom
-        _ = _handyClient.SendPositionAsync(0, 500);
-
-        CalibrationStatusText = $"Saved offset: {DefaultOffsetMs}ms";
+        if (moveToBottom)
+            _ = _handyClient.SendPositionAsync(0, 500);
+        CalibrationStatusText = "Calibration stopped.";
     }
 
     [RelayCommand]
@@ -1126,9 +1157,18 @@ public partial class SettingsViewModel : ObservableObject
             DefaultOffsetMs += delta;
     }
 
-    private void OnCalibrationTick(object? sender, EventArgs e)
+    internal void OnCalibrationTick(object? sender, EventArgs e)
     {
         if (_calibrationStopwatch == null) return;
+
+        // Emergency stop, a lost connection or a started video ends the calibration without a new movement.
+        if (_coordinator.StopCount != _calibrationStopCount
+            || _coordinator.State == Core.Models.PlaybackState.Playing
+            || _handyClient.ConnectionState != Core.Models.DeviceConnectionState.Connected)
+        {
+            EndCalibration(moveToBottom: false);
+            return;
+        }
 
         var elapsedMs = _calibrationStopwatch.ElapsedMilliseconds;
 
@@ -1412,49 +1452,22 @@ public partial class SettingsViewModel : ObservableObject
                 var hlText     = appearance.TryGetProperty("CustomHighlightText", out var hl)  ? hl.GetString()  : null;
                 var btnColor   = appearance.TryGetProperty("CustomButtonColor",   out var btn) ? btn.GetString() : null;
 
+                async Task SaveAppearance(string key, string? value)
+                {
+                    // A theme replaces the custom colors, so a color missing from the file goes back to the theme's own.
+                    if (!string.IsNullOrEmpty(value) || !string.IsNullOrEmpty(themeName))
+                        await _dispatcher.SendAsync(new SaveSettingCommand(key, value ?? ""));
+                }
+
+                // Only saved here, in this order; LoadSettingsAsync below applies everything.
                 if (!string.IsNullOrEmpty(themeName))
-                {
-                    var theme = AppThemes.GetByName(themeName);
-                    AppThemes.Apply(theme);
-                    SelectedThemeIndex = (int)theme;
-                    _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.AppTheme, themeName));
-                }
-
+                    await SaveAppearance(SettingKeys.AppTheme, AppThemes.GetByName(themeName).ToString());
                 if (!string.IsNullOrEmpty(accentVal))
-                {
-                    if (accentVal.StartsWith('#') && Color.TryParse(accentVal, out var customAccent))
-                    {
-                        AccentColors.ApplyCustomColor(customAccent);
-                        CustomAccentHex = accentVal; // triggers PickerAccentColor sync
-                    }
-                    else
-                    {
-                        var accent = AccentColors.GetByName(accentVal);
-                        AccentColors.Apply(accent);
-                        CustomAccentHex = $"#{accent.Primary.R:X2}{accent.Primary.G:X2}{accent.Primary.B:X2}";
-                    }
-                    _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.AccentColor, accentVal));
-                }
-
-                Color? importBg = null, importFg = null, importHl = null;
-                if (!string.IsNullOrEmpty(bgColor)   && Color.TryParse(bgColor,   out var bc)) importBg = bc;
-                if (!string.IsNullOrEmpty(textColor)  && Color.TryParse(textColor,  out var tc)) importFg = tc;
-                if (!string.IsNullOrEmpty(hlText)     && Color.TryParse(hlText,     out var hc)) importHl = hc;
-
-                if (importBg.HasValue || importFg.HasValue || importHl.HasValue)
-                {
-                    AppThemes.ApplyCustomColors(importBg, importFg, importHl);
-                    var (curBg, curFg, curHt) = AppThemes.GetCurrentColors();
-                    CustomBgHex            = curBg; // triggers PickerBgColor sync
-                    CustomTextHex          = curFg;
-                    CustomHighlightTextHex = curHt;
-                    _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomBgColor,            curBg));
-                    _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomTextColor,          curFg));
-                    _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomHighlightTextColor, curHt));
-                }
-
-                if (!string.IsNullOrEmpty(btnColor))
-                    await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomButtonColor, btnColor));
+                    await SaveAppearance(SettingKeys.AccentColor, accentVal);
+                await SaveAppearance(SettingKeys.CustomBgColor, bgColor);
+                await SaveAppearance(SettingKeys.CustomTextColor, textColor);
+                await SaveAppearance(SettingKeys.CustomHighlightTextColor, hlText);
+                await SaveAppearance(SettingKeys.CustomButtonColor, btnColor);
             }
 
             // ── MPV Settings (V3) ────────────────────────────────────────────
@@ -1541,16 +1554,10 @@ public partial class SettingsViewModel : ObservableObject
                     var name = p.GetProperty("Name").GetString() ?? "Imported";
                     var type = p.TryGetProperty("Type", out var t) ? t.GetString() ?? PlaylistTypes.Static : PlaylistTypes.Static;
                     var folder = p.TryGetProperty("FolderPath", out var f) && f.ValueKind != JsonValueKind.Null ? f.GetString() : null;
-                    await _playlistRepo.CreateAsync(name, type, folder);
+                    var createdId = await _playlistRepo.CreateAsync(name, type, folder);
 
                     if (p.TryGetProperty("FilterJson", out var fj) && fj.ValueKind != JsonValueKind.Null)
-                    {
-                        // Update filter on the newly created playlist
-                        var allPlaylists = await _playlistRepo.GetAllAsync();
-                        var created = allPlaylists.LastOrDefault(pl => pl.Name == name);
-                        if (created != null)
-                            await _playlistRepo.UpdateFilterAsync(created.Id, fj.GetString());
-                    }
+                        await _playlistRepo.UpdateFilterAsync(createdId, fj.GetString());
                     imported++;
                 }
             }
@@ -1579,7 +1586,16 @@ public partial class SettingsViewModel : ObservableObject
                 }
             }
 
-            StatusText = $"Imported successfully.";
+            // Show and apply the imported settings now instead of after a restart.
+            await LoadSettingsAsync();
+            // These three are only shown by LoadSettingsAsync, because at startup the player reads them itself.
+            await _playerViewModel.ApplyDefaultSettingsOnConnect();
+            _mpvAdapter.UpdateScale(ScaleName(_lastStandardScaleIndex));
+            _mpvAdapter.UpdateShadersLive((GlslShaderPreset)MpvShaderPresetIndex);
+            if (GetWindow?.Invoke() is Views.MainWindow mainWindow)
+                mainWindow.ReloadKeybindings(_keybindingMap);
+
+            StatusText = "Imported successfully.";
         }
         catch (Exception ex)
         {

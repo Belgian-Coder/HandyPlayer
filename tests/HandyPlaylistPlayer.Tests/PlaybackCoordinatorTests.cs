@@ -292,4 +292,129 @@ public class PlaybackCoordinatorTests
 
         await _coordinator.StopAsync();
     }
+
+    private FunscriptDocument UseScript(string path = "a.funscript")
+    {
+        var script = new FunscriptDocument { Actions = [new FunscriptAction(0, 0), new FunscriptAction(1000, 100)] };
+        _parser.ParseFileAsync(path, Arg.Any<CancellationToken>()).Returns(script);
+        return script;
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("pause")]
+    [InlineData("emergency")]
+    public async Task PlayDuringLoad_IsDroppedWhenStopFollows(string how)
+    {
+        UseScript();
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        var loading = new TaskCompletionSource();
+        _player.LoadAsync("a.mp4").Returns(loading.Task);
+
+        var load = _coordinator.LoadAsync("a.mp4", "a.funscript");
+        var play = _coordinator.PlayAsync();
+        await (how switch
+        {
+            "stop" => _coordinator.StopAsync(),
+            "pause" => _coordinator.PauseAsync(),
+            _ => _coordinator.EmergencyStopAsync(),
+        });
+        loading.SetResult();
+        await load;
+        await play;
+
+        await _player.DidNotReceive().PlayAsync();
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        Assert.NotEqual(PlaybackState.Playing, _coordinator.State);
+        Assert.Equal(1, _coordinator.StopCount);
+    }
+
+    [Fact]
+    public async Task PlayDuringLoad_StartsOnceLoaded()
+    {
+        UseScript();
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        var loading = new TaskCompletionSource();
+        _player.LoadAsync("a.mp4").Returns(loading.Task);
+
+        var load = _coordinator.LoadAsync("a.mp4", "a.funscript");
+        var play = _coordinator.PlayAsync();
+        await _player.DidNotReceive().PlayAsync();
+        loading.SetResult();
+        await load;
+        await play;
+
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        Assert.Equal(PlaybackState.Playing, _coordinator.State);
+    }
+
+    [Fact]
+    public async Task Pause_MediaPlayerThrows_StillStopsDevice()
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        _player.PauseAsync().Returns(Task.FromException(new IOException("mpv gone")));
+
+        await Assert.ThrowsAsync<IOException>(_coordinator.PauseAsync);
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        Assert.Equal(PlaybackState.Paused, _coordinator.State);
+    }
+
+    [Fact]
+    public async Task FailedLoad_DoesNotKeepThePreviousScript()
+    {
+        UseScript();
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadAsync("a.mp4", "a.funscript");
+        _player.LoadAsync("missing.mp4").Returns(Task.FromException(new FileNotFoundException()));
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => _coordinator.LoadAsync("missing.mp4", null));
+        await _coordinator.PlayAsync();
+
+        Assert.Null(_coordinator.CurrentScript);
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task MediaEnded_AfterTheUserStartedSomethingElse_IsNotReported()
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.PlayAsync();
+        var stopping = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(stopping.Task);
+        var ended = 0;
+        _coordinator.MediaEnded += (_, _) => ended++;
+
+        _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty);
+        await _coordinator.PlayAsync();
+        stopping.SetResult();
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, ended);
+        Assert.Equal(PlaybackState.Playing, _coordinator.State);
+    }
+
+    [Fact]
+    public async Task PatternMode_StopsAtTheEndOfThePattern()
+    {
+        _backend.IsStreamingMode.Returns(true);
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadPatternAsync(new FunscriptDocument
+        {
+            Actions = [new FunscriptAction(0, 0), new FunscriptAction(200, 100)]
+        });
+
+        await _coordinator.PlayAsync();
+        Assert.Equal(PlaybackState.Playing, _coordinator.State);
+
+        for (var i = 0; i < 300 && _coordinator.State == PlaybackState.Playing; i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.Equal(PlaybackState.Stopped, _coordinator.State);
+    }
 }

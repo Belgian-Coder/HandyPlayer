@@ -74,7 +74,7 @@ public class LibraryIndexer(
             {
                 (mediaFiles, unreadableDirs) = EnumerateMediaFiles(root.Path, ct);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException) // a newer scan took over
             {
                 logger.LogError(ex, "Failed to enumerate files in {Path}", root.Path);
                 await rootRepo.UpdateStatusAsync(root.Id, "error");

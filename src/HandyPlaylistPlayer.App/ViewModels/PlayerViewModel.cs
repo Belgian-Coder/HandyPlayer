@@ -43,7 +43,8 @@ public partial class PlayerViewModel : ObservableObject
     private long _lastSavedPositionMs;
     private volatile int _currentMediaFileId;
     private volatile int _currentScriptFileId;
-    private DateTime _playbackStartedAt;
+    private volatile int _loadVersion;      // raised by every load, so an overtaken load stops before it plays
+    private readonly System.Diagnostics.Stopwatch _playTime = new(); // time really played; guarded by itself
     private CancellationTokenSource? _adaptiveOffsetCts;
     private CancellationTokenSource? _seekDelayCts;
     private long _lastAppliedRtt;
@@ -342,6 +343,15 @@ public partial class PlayerViewModel : ObservableObject
 
         _coordinator.PlaybackStateChanged += (_, state) =>
         {
+            // A pattern runs on its own clock and script; it is not watch time of the loaded video.
+            var videoPlays = state == PlaybackState.Playing && ReferenceEquals(_coordinator.CurrentScript, CurrentScript);
+            lock (_playTime)
+            {
+                if (videoPlays) _playTime.Start();
+                else _playTime.Stop();
+            }
+            if (videoPlays) _mediaJustEnded = false; // replayed after it ended
+
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 IsPlaying = state == PlaybackState.Playing;
@@ -362,6 +372,8 @@ public partial class PlayerViewModel : ObservableObject
             {
                 _ = Task.Run(async () =>
                 {
+                    // Play may have been pressed again by now; a stroke to the bottom would fight the script.
+                    if (_coordinator.State != PlaybackState.Paused) return;
                     try { await _handyClient.SendPositionAsync(0, 500); }
                     catch { }
                 });
@@ -402,12 +414,15 @@ public partial class PlayerViewModel : ObservableObject
         // Auto-advance to next track when media ends
         _coordinator.MediaEnded += (_, _) =>
         {
+            var load = _loadVersion;
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
+                if (load != _loadVersion) return; // another track was chosen just before the end
+
                 // Record history and mark as watched for the finished item
                 if (_currentMediaFileId > 0)
                 {
-                    SafeFireAndForget(RecordPlaybackHistoryAsync(_currentMediaFileId));
+                    SafeFireAndForget(RecordPlaybackHistoryAsync(_currentMediaFileId, TakePlayedMs()));
                     // Clear saved position on natural completion so next play starts from the beginning
                     if (_saveLastPosition)
                         SafeFireAndForget(SavePositionAsync(_currentMediaFileId, null));
@@ -442,6 +457,10 @@ public partial class PlayerViewModel : ObservableObject
                     });
                     skipCount = 0; // Reset on successful load
                 }
+                catch (Exception ex) when (!ReferenceEquals(_queue.CurrentItem, item))
+                {
+                    _logger.LogWarning(ex, "Load of a track that was skipped failed: {Path}", item.Video.FullPath);
+                }
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Failed to load queue item: {Path}", item.Video.FullPath);
@@ -452,7 +471,8 @@ public partial class PlayerViewModel : ObservableObject
                         skipCount++;
                         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                             StatusText = "File not found — skipping");
-                        _queue.Next();
+                        if (_queue.Next() == null)
+                            ShowError(ex, "Playback failed");
                     }
                     else
                     {
@@ -551,6 +571,19 @@ public partial class PlayerViewModel : ObservableObject
         _offsetPinned = pinned;
     }
 
+    /// <summary>Applies a default offset the user just chose in Settings; 0 returns to the automatic offset.</summary>
+    internal void ApplyDefaultOffset(int offsetMs)
+    {
+        if (offsetMs != 0)
+        {
+            ApplyOffset(offsetMs, pinned: true);
+            return;
+        }
+        var rtt = _handyClient.AvgRoundTripMs;
+        if (rtt > 0) Interlocked.Exchange(ref _lastAppliedRtt, rtt);
+        ApplyOffset(rtt > 0 ? -(int)(rtt / 2) : 0, pinned: false);
+    }
+
     internal async Task ApplyDefaultSettingsOnConnect()
     {
         try
@@ -561,7 +594,7 @@ public partial class PlayerViewModel : ObservableObject
             if (currentItem != null)
             {
                 await ApplyPairingOffsetAsync(currentItem);
-                if (!_offsetPinned && _handyClient.AvgRoundTripMs > 0)
+                if (!_offsetPinned && _handyClient.AvgRoundTripMs > 0 && IsDeviceConnected)
                 {
                     var autoOffset = -(int)(_handyClient.AvgRoundTripMs / 2);
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -589,8 +622,9 @@ public partial class PlayerViewModel : ObservableObject
                         var autoOffset = -(int)(rtt / 2);
                         ApplyOffset(autoOffset, pinned: false);
                         _logger.LogInformation("Auto-detected sync offset from network RTT: {Rtt}ms → offset {Offset}ms", rtt, autoOffset);
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                            DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
+                        if (IsDeviceConnected)
+                            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                                DeviceStatus = $"Connected (auto-offset: {autoOffset}ms)");
                     }
                 }
             }
@@ -678,28 +712,11 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var isCurrentlyPlaying = _coordinator.State == PlaybackState.Playing;
-            var expectedPositionMs = (long)SeekPosition; // Capture before play overwrites it
-
             await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
 
             // Sync button state with actual coordinator state after command completes,
             // in case the async Post() from PlaybackStateChanged hasn't arrived yet
             IsPlaying = _coordinator.State == PlaybackState.Playing;
-
-            // After resuming, verify VLC is at the expected position.
-            // VLC can restart from 0 when resuming after PreviewFirstFrame or certain pause states.
-            // SeekPosition gets overwritten by PositionChanged during the delay, so use the saved value.
-            if (!isCurrentlyPlaying && expectedPositionMs > 1000)
-            {
-                await Task.Delay(200);
-                var actualPos = _coordinator.CurrentPositionMs;
-                if (Math.Abs(actualPos - expectedPositionMs) > 2000)
-                {
-                    _logger.LogInformation("Position drift: VLC at {Actual}ms, expected {Expected}ms — re-seeking",
-                        actualPos, expectedPositionMs);
-                    await _dispatcher.SendAsync(new SeekCommand(expectedPositionMs));
-                }
-            }
         }
         catch (Exception ex)
         {
@@ -749,8 +766,10 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     private async Task MoveToBottomAndPause()
     {
+        var wasPlaying = _coordinator.State == PlaybackState.Playing;
         await _coordinator.PauseAsync();
-        if (_handyClient != null && _handyClient.ConnectionState == DeviceConnectionState.Connected)
+        // Pausing already sends the device to the bottom.
+        if (!wasPlaying && _handyClient != null && _handyClient.ConnectionState == DeviceConnectionState.Connected)
         {
             try { await _handyClient.SendPositionAsync(0, 500); }
             catch { }
@@ -969,6 +988,18 @@ public partial class PlayerViewModel : ObservableObject
 
     private async Task LoadAndPlayItem(QueueItem item)
     {
+        var load = ++_loadVersion;
+        var stops = _coordinator.StopCount;
+
+        // The track that is left: position and history belong to it, not to the new one.
+        // Natural completion is already handled in MediaEnded (which also clears last_position_ms).
+        var leftId = _mediaJustEnded ? 0 : _currentMediaFileId;
+        var leftPositionMs = (long)SeekPosition;
+        var leftPlayedMs = TakePlayedMs();
+        _mediaJustEnded = false;
+        _currentMediaFileId = 0; // set again once the new video is loaded
+        SeekPosition = 0;
+
         // Clear A-B loop, speed, equalizer, and per-video flags when loading a new track
         LoopStartMs = null;
         LoopEndMs = null;
@@ -980,26 +1011,21 @@ public partial class PlayerViewModel : ObservableObject
         // Read settings once per file load and cache them
         _saveLastPosition = (await _dispatcher.QueryAsync(
             new GetSettingQuery(SettingKeys.SaveLastPosition))) == "true";
+        if (leftId > 0)
+        {
+            if (_saveLastPosition)
+                await SavePositionAsync(leftId, leftPositionMs);
+            await RecordPlaybackHistoryAsync(leftId, leftPlayedMs);
+        }
         var wtStr = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.WatchedThresholdPercent));
         if (int.TryParse(wtStr, out var wtVal) && wtVal >= 10 && wtVal <= 100) _watchedThreshold = wtVal / 100.0;
         var gpStr = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.GaplessPrepareSeconds));
         if (int.TryParse(gpStr, out var gpVal) && gpVal > 0) _gaplessPrepareMs = gpVal * 1000;
 
-        // Save position and record history for the previous item on manual skip only;
-        // natural completion is already handled in MediaEnded (which also clears last_position_ms).
-        var endedNaturally = _mediaJustEnded;
-        _mediaJustEnded = false;
-        if (!endedNaturally && _currentMediaFileId > 0)
-        {
-            if (_saveLastPosition)
-                SafeFireAndForget(SavePositionAsync(_currentMediaFileId, (long)SeekPosition));
-            SafeFireAndForget(RecordPlaybackHistoryAsync(_currentMediaFileId));
-        }
+        if (load != _loadVersion) return;
 
-        _currentMediaFileId = item.Video.Id;
         _currentScriptFileId = item.Script?.Id ?? 0;
         _lastSavedPositionMs = 0;
-        _playbackStartedAt = DateTime.UtcNow;
 
         // Update override controls with current pairing for per-video offset saving
         OverrideControls.CurrentVideoId = item.Video.Id;
@@ -1008,12 +1034,15 @@ public partial class PlayerViewModel : ObservableObject
         // Apply this pairing's saved offset, or reset to the default/auto offset so a
         // previous video's offset never bleeds into the next one.
         await ApplyPairingOffsetAsync(item);
+        if (load != _loadVersion) return;
 
         CurrentVideoPath = item.Video.FullPath;
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ErrorText = string.Empty;
         await _dispatcher.SendAsync(new LoadMediaCommand(
             CurrentVideoPath, string.IsNullOrEmpty(CurrentScriptPath) ? null : CurrentScriptPath));
+        if (load != _loadVersion) return;
+        _currentMediaFileId = item.Video.Id;
 
         // Update heatmap with loaded script (direct assignment — already on UI thread)
         CurrentScript = _coordinator.CurrentScript;
@@ -1034,7 +1063,10 @@ public partial class PlayerViewModel : ObservableObject
 
         // Resume from saved position if available (skip if near start or end).
         // Fall back to the loaded player duration when media_files.duration_ms is not populated.
-        var resumePos = item.Video.LastPositionMs;
+        // The queue item can be older than the last saved position, so read it again.
+        var saved = item.Video.Id > 0 ? await _mediaFileRepo.GetByIdAsync(item.Video.Id) : null;
+        if (load != _loadVersion) return;
+        var resumePos = (saved ?? item.Video).LastPositionMs;
         var durationMs = item.Video.DurationMs is > 0
             ? item.Video.DurationMs
             : (_coordinator.DurationMs > 0 ? _coordinator.DurationMs : (long?)null);
@@ -1046,6 +1078,8 @@ public partial class PlayerViewModel : ObservableObject
         if (_saveLastPosition && hasResumePos)
             await _dispatcher.SendAsync(new SeekCommand(resumePos!.Value));
 
+        // Another track was chosen, or stop or emergency stop was pressed, while this one was loading.
+        if (load != _loadVersion || _coordinator.StopCount != stops) return;
         await _dispatcher.SendAsync(new PlayPauseCommand(false));
     }
 
@@ -1072,23 +1106,7 @@ public partial class PlayerViewModel : ObservableObject
 
             // No saved offset for this pairing — fall back to default, then auto (RTT/2).
             var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
-            if (int.TryParse(savedOffset, out var offset) && offset != 0)
-            {
-                ApplyOffset(offset, pinned: true);
-            }
-            else
-            {
-                var rtt = _handyClient.AvgRoundTripMs;
-                if (rtt > 0)
-                {
-                    Interlocked.Exchange(ref _lastAppliedRtt, rtt);
-                    ApplyOffset(-(int)(rtt / 2), pinned: false);
-                }
-                else
-                {
-                    ApplyOffset(0, pinned: false);
-                }
-            }
+            ApplyDefaultOffset(int.TryParse(savedOffset, out var offset) ? offset : 0);
         }
         catch (Exception ex)
         {
@@ -1096,11 +1114,22 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    private async Task RecordPlaybackHistoryAsync(int mediaFileId)
+    /// <summary>Returns the time played since the last call, without pauses.</summary>
+    private long TakePlayedMs()
+    {
+        lock (_playTime)
+        {
+            var playedMs = _playTime.ElapsedMilliseconds;
+            if (_playTime.IsRunning) _playTime.Restart();
+            else _playTime.Reset();
+            return playedMs;
+        }
+    }
+
+    private async Task RecordPlaybackHistoryAsync(int mediaFileId, long durationMs)
     {
         try
         {
-            var durationMs = (long)(DateTime.UtcNow - _playbackStartedAt).TotalMilliseconds;
             if (durationMs > 5000) // Only record if played more than 5 seconds
                 await _historyRepo.RecordAsync(mediaFileId, durationMs);
         }

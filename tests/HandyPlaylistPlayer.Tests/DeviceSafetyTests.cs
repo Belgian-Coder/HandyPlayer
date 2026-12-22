@@ -1,0 +1,313 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json;
+using HandyPlaylistPlayer.Core.Interfaces;
+using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Devices.HandyApi;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+
+namespace HandyPlaylistPlayer.Tests;
+
+/// <summary>
+/// The device must be at rest after pause, stop and emergency stop, whatever was still on its way to it,
+/// and an error the API reports with HTTP 200 must count as an error. Offline: no request leaves the process.
+/// </summary>
+public class DeviceSafetyTests
+{
+    private const string Ok = """{"result":0}""";
+    private const string NotConnected = """{"error":{"code":1002,"name":"DeviceNotConnected","message":"Device not connected","connected":false}}""";
+    private const string PlayFailed = """{"error":{"code":4004,"name":"PlayFailed","message":"Play failed","connected":true}}""";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>Records "play", "stop", "xpt", "setup", "mode:1" (HSSP) or "mode:2" (HDSP) when a request arrives.</summary>
+    private sealed class FakeApi(Func<string, Task<string>>? respond = null) : HttpMessageHandler
+    {
+        public ConcurrentQueue<string> Commands { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+            var command = path.EndsWith("/mode", StringComparison.Ordinal)
+                ? $"mode:{JsonDocument.Parse(body).RootElement.GetProperty("mode").GetInt32()}"
+                : path[(path.LastIndexOf('/') + 1)..];
+            Commands.Enqueue(command);
+            var reply = command switch
+            {
+                "connected" => """{"connected":true}""",
+                "time" => """{"time":1700000000000}""",
+                _ => respond is null ? Ok : await respond(command).WaitAsync(ct),
+            };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) };
+        }
+
+        public int Count(string command) => Commands.Count(c => c == command);
+        public string Order => string.Join(" ", Commands);
+    }
+
+    private static HandyApiClient Create(FakeApi api, HandyProtocol protocol)
+    {
+        var client = new HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance,
+            () => api);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(protocol);
+        return client;
+    }
+
+    private static async Task WaitFor(Func<bool> condition, string what)
+    {
+        for (var i = 0; i < 500; i++)
+        {
+            if (condition()) return;
+            await Task.Delay(10, Ct);
+        }
+        Assert.Fail($"Timed out waiting for {what}");
+    }
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("seek")]
+    [InlineData("resync")]
+    public async Task Stop_WhilePlayIsOnItsWay_LeavesTheDeviceStopped(string source)
+    {
+        var hold = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blockPlay = source == "start";
+        var api = new FakeApi(command => command == "play" && Volatile.Read(ref blockPlay) ? hold.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        if (source != "start")
+        {
+            await client.StartPlaybackAsync(0, Ct);
+            Volatile.Write(ref blockPlay, true);
+        }
+        var plays = api.Count("play");
+
+        var play = source switch
+        {
+            "start" => client.StartPlaybackAsync(0, Ct),
+            "seek" => client.SeekPlaybackAsync(60_000, Ct),
+            _ => client.ResyncAsync(60_000, Ct),
+        };
+        await WaitFor(() => api.Count("play") > plays, "the play command");
+        await client.StopPlaybackAsync(Ct);
+        hold.SetResult(Ok); // the device handles the late play only now
+        await play;
+
+        Assert.Equal("stop", api.Commands.Last());
+        // Nothing may start it again on the next position update.
+        var before = api.Commands.Count;
+        await client.ResyncAsync(90_000, Ct);
+        Assert.Equal(before, api.Commands.Count);
+    }
+
+    [Fact]
+    public async Task Stop_WhenTheNetworkDropsIt_IsSentAgain()
+    {
+        var stops = 0;
+        var api = new FakeApi(command => command == "stop" && Interlocked.Increment(ref stops) == 1
+            ? throw new HttpRequestException("network drop")
+            : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        await client.StartPlaybackAsync(0, Ct);
+
+        await client.StopPlaybackAsync(Ct);
+
+        Assert.Equal(2, api.Count("stop"));
+    }
+
+    [Fact]
+    public async Task Stop_WhilePlayFails_StopsAgain()
+    {
+        var hold = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new FakeApi(command => command == "play" ? hold.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+
+        var play = client.StartPlaybackAsync(0, Ct);
+        await WaitFor(() => api.Count("play") == 1, "the play command");
+        await client.StopPlaybackAsync(Ct);
+        hold.SetException(new TaskCanceledException("HTTP timeout")); // the device may still have received it
+        await play;
+
+        Assert.Equal("stop", api.Commands.Last());
+        Assert.Equal(2, api.Count("stop"));
+    }
+
+    [Fact]
+    public async Task ResyncPlayThatTimesOut_AfterAStop_StopsAgain()
+    {
+        var hold = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var plays = 0;
+        var api = new FakeApi(command => command == "play" && Interlocked.Increment(ref plays) == 2 ? hold.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        await client.StartPlaybackAsync(0, Ct);
+
+        var resync = client.ResyncAsync(60_000, Ct); // one attempt only, so nothing else notices the stop
+        await WaitFor(() => api.Count("play") == 2, "the second play command");
+        await client.StopPlaybackAsync(Ct);
+        hold.SetException(new TaskCanceledException("HTTP timeout"));
+        await resync;
+
+        Assert.Equal("stop", api.Commands.Last());
+        Assert.Equal(3, api.Count("stop")); // resync, the user's stop, and the extra one
+    }
+
+    [Fact]
+    public async Task EmergencyStop_ModeSwitchThatTimesOut_IsSentAgain()
+    {
+        var modes = 0;
+        var api = new FakeApi(command => command == "mode:1" && Interlocked.Increment(ref modes) == 1
+            ? throw new TaskCanceledException("HTTP timeout")
+            : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+
+        await client.EmergencyStopAsync();
+
+        Assert.Equal(2, api.Count("mode:1"));
+    }
+
+    [Fact]
+    public async Task Stop_RefusedWithHttp200Error_IsSentAgain()
+    {
+        var stops = 0;
+        var api = new FakeApi(command =>
+            Task.FromResult(command == "stop" && Interlocked.Increment(ref stops) == 1 ? PlayFailed : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        await client.StartPlaybackAsync(0, Ct);
+
+        await client.StopPlaybackAsync(Ct);
+
+        Assert.Equal(2, api.Count("stop"));
+    }
+
+    [Fact]
+    public async Task ProtocolChange_WhileConnected_WaitsForTheNextConnect_SoStopStillWorks()
+    {
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+
+        client.SetProtocol(HandyProtocol.HDSP);
+        Assert.False(client.IsStreamingMode);
+        await client.StopPlaybackAsync(Ct);
+        Assert.Equal("stop", api.Commands.Last());
+
+        Assert.True(await client.ConnectAsync(Ct));
+        Assert.True(client.IsStreamingMode);
+        Assert.Equal("mode:2", api.Commands.Last(c => c.StartsWith("mode:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Play_RefusedWithHttp200Error_IsSentAgain()
+    {
+        var plays = 0;
+        var api = new FakeApi(command =>
+            Task.FromResult(command == "play" && Interlocked.Increment(ref plays) == 1 ? PlayFailed : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+
+        await client.StartPlaybackAsync(0, Ct);
+
+        Assert.Equal(2, api.Count("play"));
+    }
+
+    [Fact]
+    public async Task Hdsp_DeviceOfflineErrorsWithHttp200_StartReconnect()
+    {
+        var api = new FakeApi(command => Task.FromResult(command == "xpt" ? NotConnected : Ok));
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+
+        for (var i = 0; i < 3; i++) await client.SendPositionAsync(50, 100, Ct);
+
+        await WaitFor(() => client.ConnectionState == DeviceConnectionState.Connecting, "the reconnect");
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task EmergencyStop_Hdsp_EndsTheStrokeWithAModeSwitch_AndReturnsToStreaming()
+    {
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HDSP);
+
+        await client.EmergencyStopAsync();
+
+        var modes = api.Commands.Where(c => c.StartsWith("mode:", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["mode:1", "mode:2"], modes);
+        Assert.Contains("stop", api.Commands);
+        Assert.Equal("mode:2", api.Commands.Last());
+    }
+
+    [Fact]
+    public async Task EmergencyStop_WhileMovingToBottom_SendsNoMovementAndRestoresHssp()
+    {
+        var hold = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new FakeApi(command => command == "mode:2" ? hold.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+
+        var move = client.SendPositionAsync(0, 500, Ct);
+        await WaitFor(() => api.Count("mode:2") == 1, "the switch to HDSP");
+        await client.EmergencyStopAsync();
+        hold.TrySetResult(Ok);
+        await move;
+
+        Assert.DoesNotContain("xpt", api.Commands);
+        Assert.Equal("mode:1", api.Commands.Last(c => c.StartsWith("mode:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Disconnect_Hdsp_EndsARunningStroke()
+    {
+        var api = new FakeApi();
+        var client = Create(api, HandyProtocol.HDSP);
+        Assert.True(await client.ConnectAsync(Ct));
+
+        await client.DisconnectAsync();
+
+        Assert.Equal("mode:1", api.Commands.Last());
+    }
+
+    [Fact]
+    public async Task MoveToBottom_IsSkipped_WhenTheDeviceDidNotTakeTheStop()
+    {
+        var api = new FakeApi(command => Task.FromResult(command == "stop" ? NotConnected : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+
+        await client.StopPlaybackAsync(Ct);
+        await client.SendPositionAsync(0, 500, Ct);
+
+        Assert.DoesNotContain("mode:2", api.Commands);
+    }
+
+    [Fact]
+    public async Task MoveToBottom_Hssp_RestoresTheModeAfterAFailure()
+    {
+        var api = new FakeApi(command => Task.FromResult(command == "xpt" ? PlayFailed : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+
+        await client.SendPositionAsync(0, 500, Ct);
+
+        Assert.Equal("mode:1", api.Commands.Last(c => c.StartsWith("mode:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task TimeSync_IgnoresErrorReplies()
+    {
+        var sync = new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance);
+        using var http = new HttpClient(new ErrorHandler()) { BaseAddress = new Uri("http://localhost/") };
+
+        await sync.SyncAsync(http, rounds: 6, ct: Ct);
+
+        Assert.False(sync.IsSynced);
+    }
+
+    private sealed class ErrorHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(NotConnected) });
+    }
+}

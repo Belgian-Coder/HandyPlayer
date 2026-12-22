@@ -47,6 +47,24 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
     }
 
     [Fact]
+    public void ChoosingDefaultOffsetZero_ReturnsToTheAutomaticOffset()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var player = CreatePlayer(CreateDispatcher(Settings()), CreateHandy());
+            player.ApplyDefaultOffset(-75);
+            player.HandleRttProbe(200);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(-75, player.OverrideControls.OffsetMs);
+
+            player.ApplyDefaultOffset(0);
+            player.HandleRttProbe(300);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(-150, player.OverrideControls.OffsetMs);
+        });
+    }
+
+    [Fact]
     public void NonZeroDefaultOffset_BlocksAdaptiveRttProbe()
     {
         _avalonia.RunOnUiThread(() =>

@@ -1,0 +1,46 @@
+using System.Net;
+using System.Text.Json;
+
+namespace HandyPlaylistPlayer.Devices.HandyApi;
+
+/// <summary>
+/// A command the Handy API refused. The API reports device errors (not connected, timeout, play failed) as
+/// HTTP 200 with an "error" object, so the status code alone does not show whether a command worked.
+/// </summary>
+public sealed class HandyApiException : Exception
+{
+    /// <summary>True when the device or the server cannot be reached, so commands do not arrive.</summary>
+    public bool IsDeviceUnreachable { get; }
+
+    private HandyApiException(string message, bool isDeviceUnreachable) : base(message)
+        => IsDeviceUnreachable = isDeviceUnreachable;
+
+    /// <summary>Returns the error in <paramref name="response"/>, or null when the command succeeded.</summary>
+    public static HandyApiException? FromResponse(HttpResponseMessage response, string body)
+    {
+        if (body.Contains("\"error\"", StringComparison.Ordinal))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("error", out var error)
+                    && error.ValueKind == JsonValueKind.Object)
+                {
+                    var code = error.TryGetProperty("code", out var c) && c.TryGetInt32(out var value) ? value : 0;
+                    var text = error.TryGetProperty("message", out var m) ? m.ToString()
+                        : error.TryGetProperty("name", out var n) ? n.ToString() : "no details";
+                    var offline = error.TryGetProperty("connected", out var con) && con.ValueKind == JsonValueKind.False;
+                    // 1001/1002: device timeout and device not connected.
+                    return new HandyApiException($"Handy error {code}: {text}", offline || code is 1001 or 1002);
+                }
+            }
+            catch (JsonException) { /* not an API error body — judge by status code */ }
+        }
+
+        return response.IsSuccessStatusCode
+            ? null
+            : new HandyApiException($"Handy server returned HTTP {(int)response.StatusCode}",
+                isDeviceUnreachable: response.StatusCode != HttpStatusCode.TooManyRequests);
+    }
+}

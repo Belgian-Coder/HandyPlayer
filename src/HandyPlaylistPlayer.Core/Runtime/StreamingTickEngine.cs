@@ -51,10 +51,10 @@ public class StreamingTickEngine : IDisposable
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _pipeline.Reset();
 
-        // Open trace file for HDSP diagnostics (overwrites previous run)
-        try
+        // HDSP diagnostics, only on request: set HANDYPLAYER_HDSP_TRACE to a file path (overwrites previous run)
+        var tracePath = Environment.GetEnvironmentVariable("HANDYPLAYER_HDSP_TRACE");
+        if (!string.IsNullOrEmpty(tracePath)) try
         {
-            var tracePath = Path.Combine(AppContext.BaseDirectory, "hdsp_trace.csv");
             _traceWriter = new StreamWriter(tracePath, append: false) { AutoFlush = true };
             _traceWriter.WriteLine("tick,wall_ms,vlc_state,vlc_time_ms,media_time_ms,action_idx,target_at,raw_pos,transformed_pos,duration_ms,sent");
             _logger.LogInformation("HDSP trace file: {Path}", tracePath);

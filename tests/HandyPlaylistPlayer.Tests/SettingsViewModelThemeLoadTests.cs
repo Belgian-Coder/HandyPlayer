@@ -1,3 +1,4 @@
+using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.App.Themes;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core;
@@ -31,6 +32,7 @@ public sealed class SettingsViewModelThemeLoadTests : IClassFixture<AvaloniaTest
         var settings = new Dictionary<string, string?>
         {
             [SettingKeys.AppTheme] = "Dracula",
+            [SettingKeys.DefaultOffsetMs] = "-80",
             [SettingKeys.AccentColor] = "#FF0000",
             [SettingKeys.CustomBgColor] = "#123456",
             [SettingKeys.CustomTextColor] = "#ABCDEF",
@@ -52,16 +54,17 @@ public sealed class SettingsViewModelThemeLoadTests : IClassFixture<AvaloniaTest
         var handy = CreateHandy();
         var logger = Substitute.For<Microsoft.Extensions.Logging.ILogger<SettingsViewModel>>();
         SettingsViewModel vm = null!;
+        PlayerViewModel player = null!;
         var changed = new List<string?>();
         _avalonia.RunOnUiThread(() =>
         {
             AccentColors.Initialize();
             AppThemes.Initialize();
-            var player = CreatePlayer(dispatcher, handy);
+            player = CreatePlayer(dispatcher, handy);
             vm = new SettingsViewModel(
                 dispatcher, handy, player, Substitute.For<IVideoPlayer>(),
                 new DatabaseConfig(":memory:"), Substitute.For<IPlaylistRepository>(),
-                Substitute.For<IPresetRepository>(), logger);
+                Substitute.For<IPresetRepository>(), Substitute.For<IPlaybackCoordinator>(), logger);
             vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         });
         // LoadSettingsAsync is fire-and-forget from the constructor; release the held query and pump
@@ -104,6 +107,10 @@ public sealed class SettingsViewModelThemeLoadTests : IClassFixture<AvaloniaTest
             Assert.Equal("#ABCDEF", fg);
             Assert.Equal("#112233", ht);
             Assert.Equal("#445566", AppThemes.GetCurrentButtonHex());
+
+            // Showing the saved offset is not a user change: it must not touch the current video's offset.
+            Assert.Equal(-80, vm.DefaultOffsetMs);
+            Assert.Equal(0, player.OverrideControls.OffsetMs);
 
             // Nothing was persisted during load — the old setter wiped these keys to "".
             dispatcher.DidNotReceive().SendAsync(Arg.Any<SaveSettingCommand>());

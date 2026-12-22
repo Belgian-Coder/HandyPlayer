@@ -1,0 +1,195 @@
+using System.Collections.ObjectModel;
+using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.Core;
+using HandyPlaylistPlayer.Core.Dispatching;
+using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
+using HandyPlaylistPlayer.Core.Features.Playback.LoadMedia;
+using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
+using HandyPlaylistPlayer.Core.Features.Playback.Seek;
+using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
+using HandyPlaylistPlayer.Core.Interfaces;
+using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Runtime;
+using HandyPlaylistPlayer.Media.Mpv;
+using HandyPlaylistPlayer.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+using static HandyPlaylistPlayer.Tests.ViewModelTestHelpers;
+using Dispatcher = Avalonia.Threading.Dispatcher;
+using IDispatcher = HandyPlaylistPlayer.Core.Dispatching.IDispatcher;
+
+namespace HandyPlaylistPlayer.Tests;
+
+/// <summary>Loading a queue item: skipping quickly, stopping during a load, and saved positions.</summary>
+[Collection("Avalonia")]
+public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : IClassFixture<AvaloniaTestFixture>
+{
+    private readonly IPlaybackCoordinator _coordinator = Substitute.For<IPlaybackCoordinator>();
+    private readonly IQueueService _queue = Substitute.For<IQueueService>();
+    private readonly IMediaFileRepository _media = Substitute.For<IMediaFileRepository>();
+    private readonly IDispatcher _dispatcher = CreateDispatcher(
+        new Dictionary<string, string?> { [SettingKeys.SaveLastPosition] = "true" });
+    private PlayerViewModel _player = null!;
+
+    private void CreateViewModel() => avalonia.RunOnUiThread(() =>
+    {
+        _queue.Items.Returns(new ObservableCollection<QueueItem>());
+        var mpv = Substitute.For<IVideoPlayer>();
+        mpv.GetTracks().Returns(new List<MpvTrack>());
+        _player = new PlayerViewModel(_dispatcher, _coordinator, _queue, CreateHandy(), mpv,
+            new OverrideControlsViewModel(_coordinator, _dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
+            new QueuePanelViewModel(_queue, _dispatcher), _media,
+            Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance);
+        Dispatcher.UIThread.RunJobs();
+    });
+
+    private static QueueItem Item(int id, long? position = null) => new()
+    {
+        Video = new MediaItem
+        {
+            Id = id, FullPath = $"/v/{id}.mp4", Filename = $"{id}.mp4", Extension = ".mp4",
+            DurationMs = 600_000, LastPositionMs = position,
+        }
+    };
+
+    private TaskCompletionSource<Unit> HoldLoad(int id)
+    {
+        var hold = new TaskCompletionSource<Unit>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == $"/v/{id}.mp4"), Arg.Any<CancellationToken>())
+            .Returns(hold.Task);
+        return hold;
+    }
+
+    private void Select(QueueItem item) => avalonia.RunOnUiThread(() =>
+    {
+        _queue.CurrentItem.Returns(item);
+        _queue.CurrentItemChanged += Raise.Event<EventHandler<QueueItem?>>(_queue, item);
+    });
+
+    private async Task Pump()
+    {
+        for (var i = 0; i < 6; i++)
+        {
+            avalonia.RunOnUiThread(() => Dispatcher.UIThread.RunJobs());
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task SkippingDuringALoad_PlaysOnlyTheLastTrack()
+    {
+        CreateViewModel();
+        var first = HoldLoad(1);
+        var second = HoldLoad(2);
+
+        Select(Item(1));
+        await Pump();
+        Select(Item(2));
+        await Pump();
+        first.SetResult(Unit.Value);
+        await Pump();
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+
+        second.SetResult(Unit.Value);
+        await Pump();
+        await _dispatcher.Received(1).SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+        Assert.Equal("/v/2.mp4", _player.CurrentVideoPath);
+    }
+
+    [Fact]
+    public async Task StopDuringALoad_DoesNotStartPlaybackAfterwards()
+    {
+        CreateViewModel();
+        var load = HoldLoad(1);
+        Select(Item(1));
+        await Pump();
+
+        _coordinator.StopCount.Returns(1);
+        load.SetResult(Unit.Value);
+        await Pump();
+
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PositionReportedDuringALoad_IsNotSavedForTheNewVideo()
+    {
+        CreateViewModel();
+        _coordinator.DurationMs.Returns(600_000);
+        HoldLoad(2).SetResult(Unit.Value);
+        Select(Item(2));
+        await Pump();
+        HoldLoad(3);
+        avalonia.RunOnUiThread(() => _player.SeekPosition = 120_000);
+
+        Select(Item(3));
+        await Pump();
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 125_000L); // still video 2
+        await Pump();
+
+        await _media.Received(1).SaveLastPositionAsync(2, 120_000);
+        await _media.DidNotReceive().SaveLastPositionAsync(3, Arg.Any<long?>());
+    }
+
+    [Fact]
+    public async Task Resume_UsesThePositionSavedLast_NotTheOneInTheQueue()
+    {
+        CreateViewModel();
+        HoldLoad(1).SetResult(Unit.Value);
+        _media.GetByIdAsync(1).Returns(Item(1, position: 200_000).Video);
+
+        Select(Item(1, position: 50_000));
+        await Pump();
+
+        await _dispatcher.Received(1).SendAsync(Arg.Is<SeekCommand>(c => c.PositionMs == 200_000), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Calibration_EndsWithoutANewMovement_AfterAnEmergencyStop()
+    {
+        CreateViewModel();
+        _dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+        var api = new MovementCounter();
+        var handy = new HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new HandyPlaylistPlayer.Devices.HandyApi.ServerTimeSyncService(NullLogger<HandyPlaylistPlayer.Devices.HandyApi.ServerTimeSyncService>.Instance),
+            NullLogger<HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient>.Instance, () => api);
+        handy.SetConnectionKey("test-key");
+        Assert.True(await handy.ConnectAsync(TestContext.Current.CancellationToken));
+        SettingsViewModel settings = null!;
+        avalonia.RunOnUiThread(() =>
+        {
+            settings = new SettingsViewModel(_dispatcher, handy, _player, Substitute.For<IVideoPlayer>(),
+                new DatabaseConfig(":memory:"), Substitute.For<IPlaylistRepository>(), Substitute.For<IPresetRepository>(),
+                _coordinator, NullLogger<SettingsViewModel>.Instance);
+            settings.StartCalibrationCommand.Execute(null);
+        });
+        await Pump();
+        Assert.True(settings.IsCalibrationRunning);
+        Assert.Equal(1, api.Movements);
+
+        _coordinator.StopCount.Returns(1);
+        avalonia.RunOnUiThread(() => settings.OnCalibrationTick(null, EventArgs.Empty)); // the headless clock never fires it
+        await Pump();
+
+        Assert.False(settings.IsCalibrationRunning);
+        Assert.Equal(1, api.Movements);
+    }
+
+    private sealed class MovementCounter : HttpMessageHandler
+    {
+        private int _movements;
+        public int Movements => Volatile.Read(ref _movements);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/hdsp/xpt", StringComparison.Ordinal)) Interlocked.Increment(ref _movements);
+            var body = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
+                : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? """{"serverTime":1700000000000}"""
+                : """{"result":0}""";
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+}

@@ -223,6 +223,9 @@ public class MpvThumbnailGenerator : IThumbnailService
             var ev = Marshal.PtrToStructure<MpvEvent>(eventPtr);
             if (ev.EventId == targetEvent) return true;
             if (ev.EventId == MpvEventId.Shutdown) return false;
+            // An unreadable video never loads: go on with the next one instead of waiting for the timeout.
+            if (ev.EventId == MpvEventId.EndFile && ev.Data != IntPtr.Zero
+                && Marshal.PtrToStructure<MpvEventEndFile>(ev.Data).Reason == MpvEndFileReason.Error) return false;
         }
         return false;
     }

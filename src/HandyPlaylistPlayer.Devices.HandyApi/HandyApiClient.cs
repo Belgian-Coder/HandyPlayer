@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using HandyPlaylistPlayer.Core;
@@ -20,6 +21,7 @@ public class HandyApiClient : IDeviceBackend
     private HttpClient? _httpClient;
     private string? _connectionKey;
     private HandyProtocol _protocol = HandyProtocol.HDSP;
+    private HandyProtocol _nextProtocol = HandyProtocol.HDSP;
     private double _playbackRate = 1.0;
     private volatile int _consecutiveFailures;
     private int _isReconnecting;
@@ -69,8 +71,19 @@ public class HandyApiClient : IDeviceBackend
         _handlerFactory = handlerFactory;
     }
 
+    /// <summary>
+    /// Selects the protocol. While connected it takes effect at the next connect: the device runs in the mode it was
+    /// connected with, and stop commands must keep matching that mode.
+    /// </summary>
     public void SetProtocol(HandyProtocol protocol)
     {
+        _nextProtocol = protocol;
+        if (ConnectionState is DeviceConnectionState.Connected or DeviceConnectionState.Connecting)
+        {
+            if (protocol != _protocol)
+                _logger.LogInformation("Handy protocol {Protocol} will be used from the next connect", protocol);
+            return;
+        }
         _protocol = protocol;
         _logger.LogInformation("Handy protocol set to {Protocol}", protocol);
     }
@@ -81,34 +94,25 @@ public class HandyApiClient : IDeviceBackend
     /// </summary>
     public async Task SetPlaybackRateAsync(double rate)
     {
+        var positionMs = EstimateHsspPositionMs();
         _playbackRate = rate;
-        if (_protocol == HandyProtocol.HSSP && _hsspPlaying && _httpClient != null)
+        if (_protocol != HandyProtocol.HSSP || !_hsspPlaying || _httpClient == null) return;
+
+        _logger.LogInformation("HSSP: updating playback rate to {Rate}x at position {Pos}ms", rate, positionMs);
+        try
         {
-            // Re-send play command at current estimated position with new rate
-            var lastKnown = Interlocked.Read(ref _hsspLastKnownTimeMs);
-            _logger.LogInformation("HSSP: updating playback rate to {Rate}x at position {Pos}ms", rate, lastKnown);
-            try
-            {
-                await RetryAsync(async () =>
-                    await _httpClient.PutAsJsonAsync("hssp/play",
-                        new HandyHsspPlayRequest
-                        {
-                            EstimatedServerTime = _timeSync.GetEstimatedServerTime(),
-                            StartTime = lastKnown,
-                            Loop = false,
-                            PlaybackRate = rate
-                        }, HandyApiJson.Options), default);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to update HSSP playback rate");
-            }
+            await StartPlaybackAsync(positionMs);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to update HSSP playback rate");
         }
     }
 
     public void SetConnectionKey(string key)
     {
         _connectionKey = key;
+        CancelReconnect(); // it would keep retrying on the client disposed below
         _httpClient?.Dispose();
         var handler = _handlerFactory?.Invoke() ?? new SocketsHttpHandler
         {
@@ -135,6 +139,11 @@ public class HandyApiClient : IDeviceBackend
             throw new InvalidOperationException("Connection key not set");
 
         CancelReconnect();
+        if (_nextProtocol != _protocol)
+        {
+            if (_hsspPlaying) await StopPlaybackAsync(ct); // still in the old mode
+            _protocol = _nextProtocol;
+        }
         SetConnectionState(DeviceConnectionState.Connecting);
 
         try
@@ -172,13 +181,12 @@ public class HandyApiClient : IDeviceBackend
 
             // Set device mode and slide range in parallel
             var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
-            var modeTask = RetryAsync(async () =>
-                await _httpClient.PutAsJsonAsync("mode", new HandyModeRequest { Mode = mode }, HandyApiJson.Options, ct), ct);
+            var modeTask = SetModeAsync(_httpClient, mode, ct);
             // Reset slide range to full 0-100 so our position values map correctly.
             // Other apps may have narrowed the range; without this reset, HDSP positions
             // get physically remapped into a tiny band (e.g. 80-100), making it look like
             // the device is "stuck at the top".
-            var slideTask = SetSlideRangeAsync(0, 100, ct);
+            var slideTask = ResetSlideRangeAsync(ct);
             await Task.WhenAll(modeTask, slideTask);
             _logger.LogInformation("Device mode set to {Mode} ({Protocol})", mode, _protocol);
 
@@ -201,12 +209,20 @@ public class HandyApiClient : IDeviceBackend
     public async Task DisconnectAsync()
     {
         CancelReconnect();
+        CancelMotion();
         _consecutiveFailures = 0;
 
         try
         {
             if (ConnectionState == DeviceConnectionState.Connected)
+            {
                 await StopPlaybackAsync();
+                // A running HDSP stroke only ends with a mode switch. The next connect sets the right mode again.
+                if (_protocol == HandyProtocol.HDSP && _httpClient is { } client)
+                    await SetModeAsync(client, HandyDeviceModes.HSSP, CancellationToken.None, attempts: 1);
+            }
+            else
+                BeginStop();
         }
         catch (Exception ex) { _logger.LogDebug(ex, "Error stopping playback during disconnect"); }
 
@@ -250,8 +266,7 @@ public class HandyApiClient : IDeviceBackend
             await _hsspModeLock.WaitAsync(ct);
             try
             {
-                await RetryAsync(async () =>
-                    await _httpClient.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HSSP }, HandyApiJson.Options, ct), ct);
+                await SetModeAsync(_httpClient, HandyDeviceModes.HSSP, ct);
                 _logger.LogInformation("HSSP: device mode set to {Mode}", HandyDeviceModes.HSSP);
 
                 // Setup HSSP
@@ -303,14 +318,136 @@ public class HandyApiClient : IDeviceBackend
     private long _hsspLastKnownTimeMs;
     private long _hsspLastUpdateTicks;
     private long _hsspLastResyncTicks;
+    private long _hsspRetryAtTicks;
+    private int _hsspResyncFailures;
     private volatile bool _hsspPlaying;
-    private volatile bool _hsspSeeking; // suppress resync during explicit seeks
     private const long HsspMaxDriftMs = 500;
     private const long HsspResyncIntervalMs = 10_000;
+    private volatile bool _lastStopFailed;
+    private const int StopAttempts = 3;
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(4); // per attempt; a stalled stop or mode switch is sent again
+
+    // Every start and stop takes a new epoch. A play command still in flight when a stop arrives sees the
+    // newer epoch and cancels itself out, so the device can never keep running after pause or stop.
+    private readonly Lock _hsspStateLock = new();
+    private int _hsspEpoch;
+    private bool _hsspWanted;
+
+    private int BeginStart()
+    {
+        Interlocked.Exchange(ref _hsspRetryAtTicks, 0);
+        _hsspResyncFailures = 0;
+        lock (_hsspStateLock) { _hsspWanted = true; return ++_hsspEpoch; }
+    }
+
+    private int BeginStop()
+    {
+        lock (_hsspStateLock) { _hsspWanted = false; _hsspPlaying = false; return ++_hsspEpoch; }
+    }
+
+    private bool IsCurrent(int epoch)
+    {
+        lock (_hsspStateLock) return epoch == _hsspEpoch;
+    }
+
+    /// <summary>
+    /// Sends hssp/play for <paramref name="epoch"/>. When a stop arrived meanwhile, sends hssp/stop again:
+    /// the first one may have reached the device before this play did. Call with the mode lock held.
+    /// </summary>
+    private async Task SendHsspPlayAsync(HttpClient client, long positionMs, int epoch, int attempts, CancellationToken ct)
+    {
+        ExceptionDispatchInfo? failure = null;
+        try
+        {
+            await RetryAsync(async () =>
+            {
+                if (!IsCurrent(epoch)) throw new SupersededException();
+                return await client.PutAsJsonAsync("hssp/play",
+                    new HandyHsspPlayRequest
+                    {
+                        EstimatedServerTime = _timeSync.GetEstimatedServerTime(),
+                        StartTime = positionMs,
+                        Loop = false,
+                        PlaybackRate = _playbackRate
+                    }, HandyApiJson.Options, ct);
+            }, ct, attempts);
+        }
+        catch (SupersededException) { }
+        catch (Exception ex)
+        {
+            // The device may still handle a play that timed out here, so the check below runs in this case too.
+            failure = ExceptionDispatchInfo.Capture(ex);
+        }
+
+        bool stopAgain;
+        lock (_hsspStateLock)
+        {
+            if (epoch == _hsspEpoch)
+            {
+                failure?.Throw();
+                _hsspPlaying = true;
+                Interlocked.Exchange(ref _hsspLastKnownTimeMs, positionMs);
+                var now = System.Diagnostics.Stopwatch.GetTimestamp();
+                Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
+                Interlocked.Exchange(ref _hsspLastResyncTicks, now);
+                return;
+            }
+            stopAgain = !_hsspWanted;
+        }
+
+        if (stopAgain)
+        {
+            _logger.LogInformation("HSSP play was overtaken by a stop — stopping again");
+            await SendHsspStopAsync(client, () => { lock (_hsspStateLock) return !_hsspWanted; }, CancellationToken.None);
+        }
+        failure?.Throw();
+    }
+
+    /// <summary>
+    /// Sends hssp/stop. A lost stop leaves the device moving, so network failures are retried
+    /// for as long as <paramref name="stillWanted"/> holds.
+    /// </summary>
+    private async Task SendHsspStopAsync(HttpClient client, Func<bool> stillWanted, CancellationToken ct,
+        int attempts = StopAttempts)
+    {
+        for (var attempt = 1; attempt <= attempts && stillWanted(); attempt++)
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(StopTimeout);
+                using var response = await client.PutAsync("hssp/stop", null, timeout.Token);
+                var body = await response.Content.ReadAsStringAsync(timeout.Token);
+                var error = HandyApiException.FromResponse(response, body);
+                if (error == null)
+                {
+                    _lastStopFailed = false;
+                    return;
+                }
+                _logger.LogWarning("HSSP stop attempt {Attempt}/{Max} failed: {Body}", attempt, attempts, body);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (ObjectDisposedException) { return; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "HSSP stop attempt {Attempt}/{Max} failed", attempt, attempts);
+            }
+            if (attempt < attempts) await Task.Delay(200 * attempt, ct);
+            else _lastStopFailed = true;
+        }
+    }
+
+    /// <summary>Where the device should be now: it advances at the playback rate, not at wall-clock speed.</summary>
+    private long EstimateHsspPositionMs()
+    {
+        var elapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - Interlocked.Read(ref _hsspLastUpdateTicks))
+            * 1000 / System.Diagnostics.Stopwatch.Frequency;
+        return Interlocked.Read(ref _hsspLastKnownTimeMs) + (long)(elapsedMs * _playbackRate);
+    }
 
     public async Task StartPlaybackAsync(long startTimeMs, CancellationToken ct = default)
     {
-        if (_httpClient == null) throw new InvalidOperationException("Not connected");
+        var client = _httpClient ?? throw new InvalidOperationException("Not connected");
 
         _logger.LogInformation("StartPlaybackAsync called: protocol={Protocol}, startTime={StartTime}ms",
             _protocol, startTimeMs);
@@ -321,63 +458,33 @@ public class HandyApiClient : IDeviceBackend
             return;
         }
 
+        var epoch = BeginStart();
+
         // HSSP: wait for any in-flight mode-switch restore, then send play with fresh server time.
         await _hsspModeLock.WaitAsync(ct);
         try
         {
-            var serverTime = _timeSync.GetEstimatedServerTime();
-            _logger.LogInformation("HSSP play: serverTime={ServerTime}, startTime={StartTime}ms", serverTime, startTimeMs);
-
-            await RetryAsync(async () =>
-                await _httpClient.PutAsJsonAsync("hssp/play",
-                    new HandyHsspPlayRequest
-                    {
-                        EstimatedServerTime = _timeSync.GetEstimatedServerTime(),
-                        StartTime = startTimeMs,
-                        Loop = false,
-                        PlaybackRate = _playbackRate
-                    }, HandyApiJson.Options, ct), ct);
+            await SendHsspPlayAsync(client, startTimeMs, epoch, attempts: 3, ct);
         }
         finally
         {
             _hsspModeLock.Release();
         }
 
-        _hsspPlaying = true;
-        Interlocked.Exchange(ref _hsspLastKnownTimeMs, startTimeMs);
-        var now = System.Diagnostics.Stopwatch.GetTimestamp();
-        Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
-        Interlocked.Exchange(ref _hsspLastResyncTicks, now);
-        _logger.LogInformation("HSSP playback started at {Position}ms", startTimeMs);
+        _logger.LogInformation("HSSP playback {Result} at {Position}ms", _hsspPlaying ? "started" : "cancelled", startTimeMs);
     }
 
     public async Task StopPlaybackAsync(CancellationToken ct = default)
     {
-        if (_httpClient == null) return;
-
         _logger.LogInformation("StopPlaybackAsync called: protocol={Protocol}, wasPlaying={WasPlaying}",
             _protocol, _hsspPlaying);
 
-        _hsspPlaying = false;
+        var epoch = BeginStop();
+        var client = _httpClient;
+        if (client == null || _protocol == HandyProtocol.HDSP)
+            return; // HDSP: tick engine simply stops sending positions
 
-        if (_protocol == HandyProtocol.HDSP)
-            return; // Tick engine simply stops sending positions
-
-        try
-        {
-            using var response = await _httpClient.PutAsync("hssp/stop", null, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                // Error 100004 = device is in wrong mode (e.g. HDSP from bottom button) — harmless
-                _logger.LogDebug("HSSP stop returned HTTP {Status} (ignored — device may be in different mode)",
-                    (int)response.StatusCode);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogDebug(ex, "HSSP stop failed (ignored)");
-        }
-
+        await SendHsspStopAsync(client, () => IsCurrent(epoch), ct);
         _logger.LogInformation("HSSP playback stopped");
     }
 
@@ -389,17 +496,20 @@ public class HandyApiClient : IDeviceBackend
         if (_protocol == HandyProtocol.HDSP)
             return; // Tick engine picks up new position automatically
 
-        // Suppress resync during explicit seek to avoid double stop+play
-        _hsspSeeking = true;
+        var client = _httpClient;
+        if (client == null) return;
+
+        // HSSP seek = stop + re-play at new position, as one epoch: a pause in between cancels the re-play.
+        var epoch = BeginStart();
+        await _hsspModeLock.WaitAsync(ct); // also keeps resync out
         try
         {
-            // HSSP seek = stop + re-play at new position
-            await StopPlaybackAsync(ct);
-            await StartPlaybackAsync(positionMs, ct);
+            await SendHsspStopAsync(client, () => IsCurrent(epoch), ct);
+            await SendHsspPlayAsync(client, positionMs, epoch, attempts: 3, ct);
         }
         finally
         {
-            _hsspSeeking = false;
+            _hsspModeLock.Release();
         }
     }
 
@@ -411,85 +521,94 @@ public class HandyApiClient : IDeviceBackend
     /// </summary>
     public async Task ResyncAsync(long mediaTimeMs, CancellationToken ct = default)
     {
-        if (_protocol != HandyProtocol.HSSP || !_hsspPlaying || _hsspSeeking || _httpClient == null)
+        var client = _httpClient;
+        if (_protocol != HandyProtocol.HSSP || !_hsspPlaying || client == null)
+            return;
+        if (System.Diagnostics.Stopwatch.GetTimestamp() < Interlocked.Read(ref _hsspRetryAtTicks))
+            return;
+        // One resync at a time, and never while a start or mode switch is in progress.
+        if (!await _hsspModeLock.WaitAsync(0, ct))
             return;
 
-        var now = System.Diagnostics.Stopwatch.GetTimestamp();
-        var freq = System.Diagnostics.Stopwatch.Frequency;
-
-        // Estimate where the device thinks it is (atomic reads for 64-bit fields)
-        var lastUpdate = Interlocked.Read(ref _hsspLastUpdateTicks);
-        var lastKnown = Interlocked.Read(ref _hsspLastKnownTimeMs);
-        var elapsedMs = (now - lastUpdate) * 1000 / freq;
-        // The device advances through the script at the playback rate, not at wall-clock speed.
-        var estimatedDeviceTime = lastKnown + (long)(elapsedMs * _playbackRate);
-        var drift = Math.Abs(estimatedDeviceTime - mediaTimeMs);
-
-        // Update tracking (atomic writes)
-        Interlocked.Exchange(ref _hsspLastKnownTimeMs, mediaTimeMs);
-        Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
-
-        var lastResync = Interlocked.Read(ref _hsspLastResyncTicks);
-        var sinceLastResyncMs = (now - lastResync) * 1000 / freq;
-
-        if (drift > HsspMaxDriftMs)
+        try
         {
-            // Hard resync: stop + play at current position
-            _logger.LogWarning("HSSP hard resync: drift={Drift}ms (>{Max}ms), restarting at {Time}ms",
-                drift, HsspMaxDriftMs, mediaTimeMs);
-            _hsspPlaying = false;
-            try
+            int epoch;
+            lock (_hsspStateLock)
             {
-                using (await _httpClient.PutAsync("hssp/stop", null, ct)) { }
-                var serverTime = _timeSync.GetEstimatedServerTime();
-                _logger.LogInformation("HSSP hard resync play: serverTime={ServerTime}, startTime={StartTime}ms",
-                    serverTime, mediaTimeMs);
-                using (await _httpClient.PutAsJsonAsync("hssp/play",
-                    new HandyHsspPlayRequest
-                    {
-                        EstimatedServerTime = serverTime,
-                        StartTime = mediaTimeMs,
-                        Loop = false,
-                        PlaybackRate = _playbackRate
-                    }, HandyApiJson.Options, ct)) { }
-                _hsspPlaying = true;
-                _logger.LogInformation("HSSP hard resync completed at {Time}ms", mediaTimeMs);
+                if (!_hsspPlaying) return;
+                epoch = _hsspEpoch;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "HSSP hard resync FAILED at {Time}ms", mediaTimeMs);
-                // Restore _hsspPlaying and backdate the last update timestamp so the next position
-                // update sees > HsspMaxDriftMs drift and retries instead of stalling permanently.
-                _hsspPlaying = true;
-                var retryTicks = System.Diagnostics.Stopwatch.GetTimestamp()
-                    - (System.Diagnostics.Stopwatch.Frequency * 5);
-                Interlocked.Exchange(ref _hsspLastUpdateTicks, retryTicks);
-            }
-            Interlocked.Exchange(ref _hsspLastResyncTicks, System.Diagnostics.Stopwatch.GetTimestamp());
+
+            var drift = Math.Abs(EstimateHsspPositionMs() - mediaTimeMs);
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            Interlocked.Exchange(ref _hsspLastKnownTimeMs, mediaTimeMs);
+            Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
+
+            var sinceLastResyncMs = (now - Interlocked.Read(ref _hsspLastResyncTicks)) * 1000
+                / System.Diagnostics.Stopwatch.Frequency;
+
+            if (drift > HsspMaxDriftMs)
+                await HardResyncAsync(client, mediaTimeMs, drift, epoch, ct);
+            else if (sinceLastResyncMs > HsspResyncIntervalMs)
+                await SoftResyncAsync(client, mediaTimeMs, drift, ct);
         }
-        else if (sinceLastResyncMs > HsspResyncIntervalMs)
+        finally
         {
-            // Soft resync: adjust time without stopping
-            var serverTime = _timeSync.GetEstimatedServerTime();
-            _logger.LogInformation("HSSP soft resync at {Time}ms (drift={Drift}ms, serverTime={ServerTime})",
-                mediaTimeMs, drift, serverTime);
-            try
-            {
-                using (await _httpClient.PutAsJsonAsync("hssp/synctime",
-                    new HandyHsspSyncTimeRequest
-                    {
-                        CurrentTime = mediaTimeMs,
-                        ServerTime = serverTime,
-                        Filter = 1.0
-                    }, HandyApiJson.Options, ct)) { }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "HSSP soft resync FAILED at {Time}ms", mediaTimeMs);
-            }
-            Interlocked.Exchange(ref _hsspLastResyncTicks, System.Diagnostics.Stopwatch.GetTimestamp());
+            _hsspModeLock.Release();
         }
     }
+
+    /// <summary>Stop + play at the current media position.</summary>
+    private async Task HardResyncAsync(HttpClient client, long mediaTimeMs, long drift, int epoch, CancellationToken ct)
+    {
+        _logger.LogWarning("HSSP hard resync: drift={Drift}ms (>{Max}ms), restarting at {Time}ms",
+            drift, HsspMaxDriftMs, mediaTimeMs);
+        try
+        {
+            using (await client.PutAsync("hssp/stop", null, ct)) { }
+            await SendHsspPlayAsync(client, mediaTimeMs, epoch, attempts: 1, ct);
+            _hsspResyncFailures = 0;
+            _logger.LogInformation("HSSP hard resync completed at {Time}ms", mediaTimeMs);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "HSSP hard resync FAILED at {Time}ms", mediaTimeMs);
+            // Backdate the last update so the next position update still sees the drift and retries.
+            var frequency = System.Diagnostics.Stopwatch.Frequency;
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            Interlocked.Exchange(ref _hsspLastUpdateTicks, now - frequency * 5);
+            // Retry the first failure at once, then back off (1s, 2s, 4s) to stay clear of the rate limit.
+            var failures = ++_hsspResyncFailures;
+            if (failures > 1)
+                Interlocked.Exchange(ref _hsspRetryAtTicks, now + (frequency << Math.Min(failures - 2, 2)));
+        }
+    }
+
+    /// <summary>Adjusts the device clock without stopping.</summary>
+    private async Task SoftResyncAsync(HttpClient client, long mediaTimeMs, long drift, CancellationToken ct)
+    {
+        var serverTime = _timeSync.GetEstimatedServerTime();
+        _logger.LogInformation("HSSP soft resync at {Time}ms (drift={Drift}ms, serverTime={ServerTime})",
+            mediaTimeMs, drift, serverTime);
+        Interlocked.Exchange(ref _hsspLastResyncTicks, System.Diagnostics.Stopwatch.GetTimestamp());
+        try
+        {
+            using (await client.PutAsJsonAsync("hssp/synctime",
+                new HandyHsspSyncTimeRequest
+                {
+                    CurrentTime = mediaTimeMs,
+                    ServerTime = serverTime,
+                    Filter = 1.0
+                }, HandyApiJson.Options, ct)) { }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "HSSP soft resync FAILED at {Time}ms", mediaTimeMs);
+        }
+    }
+
+    /// <summary>A newer start or stop replaced this command. Not retried by RetryAsync.</summary>
+    private sealed class SupersededException : OperationCanceledException;
 
     private volatile int _hdspSendCount;
     private StreamWriter? _hdspTraceWriter;
@@ -513,9 +632,17 @@ public class HandyApiClient : IDeviceBackend
             return Task.CompletedTask;
         }
 
+        // The device just failed to take a stop; a movement would only add seconds of waiting before the next video.
+        if (_lastStopFailed) return Task.CompletedTask;
+
         // HSSP mode: switch to HDSP temporarily to send position, then switch back (serialized)
         return SendWithModeSwitchAsync(position, durationMs, ct);
     }
+
+    // Cancelled by emergency stop and disconnect: aborts position commands that are still under way.
+    private CancellationTokenSource _motionCts = new();
+
+    private void CancelMotion() => Interlocked.Exchange(ref _motionCts, new CancellationTokenSource()).Cancel();
 
     /// <summary>
     /// Sends a direct position in HSSP mode by temporarily switching to HDSP mode 2,
@@ -524,59 +651,50 @@ public class HandyApiClient : IDeviceBackend
     /// </summary>
     private async Task SendWithModeSwitchAsync(int position, int durationMs, CancellationToken ct)
     {
-        await _hsspModeLock.WaitAsync(ct);
+        using var motion = CancellationTokenSource.CreateLinkedTokenSource(ct, Volatile.Read(ref _motionCts).Token);
+        var switched = false;
+        var restoreAttempts = 1;
+        try { await _hsspModeLock.WaitAsync(motion.Token); }
+        catch (OperationCanceledException) { return; }
         try
         {
             var client = _httpClient;
             if (client == null || _protocol != HandyProtocol.HSSP) return;
-            var pos = Math.Clamp(position / 100.0, 0.0, 1.0);
-            var duration = (int)Math.Floor(durationMs + 0.75);
 
-            _logger.LogInformation("HSSP SendPosition: switching to HDSP mode for pos={Position}% dur={Duration}ms",
-                position, durationMs);
-
-            // Switch to HDSP mode and send position
-            using (await client.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HDSP }, HandyApiJson.Options, ct)) { }
-
-            var json = string.Create(CultureInfo.InvariantCulture,
-                $"{{ \"immediateResponse\": true, \"stopOnTarget\": true, \"duration\": {duration}, \"position\": {pos:F4} }}");
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var response = await client.PutAsync("hdsp/xpt", content, ct);
-
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                var body = await response.Content.ReadAsStringAsync(ct);
-                _logger.LogWarning("HSSP SendPosition xpt failed: HTTP {Status} {Body}", (int)response.StatusCode, body);
+                _logger.LogInformation("HSSP SendPosition: switching to HDSP mode for pos={Position}% dur={Duration}ms",
+                    position, durationMs);
+                switched = true;
+                await SetModeAsync(client, HandyDeviceModes.HDSP, motion.Token, attempts: 1);
+                restoreAttempts = 3;
+
+                using var content = CreatePositionContent(position, durationMs);
+                using var response = await client.PutAsync("hdsp/xpt", content, motion.Token);
+                var body = await response.Content.ReadAsStringAsync(motion.Token);
+                if (HandyApiException.FromResponse(response, body) != null)
+                    _logger.LogWarning("HSSP SendPosition xpt failed: HTTP {Status} {Body}", (int)response.StatusCode, body);
+                else
+                    // Wait for the movement to finish before switching back: a mode switch cancels it.
+                    await Task.Delay(durationMs + 200, motion.Token);
             }
-            else
+            catch (OperationCanceledException) when (motion.IsCancellationRequested) { }
+            catch (Exception ex)
             {
-                _logger.LogInformation("HSSP SendPosition sent successfully");
+                _logger.LogWarning(ex, "HSSP SendPosition failed");
             }
 
-            // Wait for the HDSP movement to finish before switching back to HSSP.
-            // Switching mode mid-movement cancels the physical motion on the device.
-            await Task.Delay(durationMs + 200, CancellationToken.None);
-
-            // Switch back to HSSP mode so the next StartPlaybackAsync (hssp/play) works.
-            // Use CancellationToken.None — the caller's CT may already be cancelled (pause lifecycle)
-            // and this restore MUST complete, otherwise the device stays in HDSP and play commands fail.
+            // Always switch back, also after a failure or cancellation: play commands fail in HDSP mode.
             client = _httpClient;
-            if (client == null) return;
-            using (await client.PutAsJsonAsync("mode", new HandyModeRequest { Mode = HandyDeviceModes.HSSP }, HandyApiJson.Options, CancellationToken.None)) { }
+            if (!switched || client == null || _protocol != HandyProtocol.HSSP) return;
+            await SetModeAsync(client, HandyDeviceModes.HSSP, CancellationToken.None, restoreAttempts);
             _logger.LogInformation("HSSP SendPosition: restored HSSP mode");
 
-            // Re-send hssp/setup with cached script — mode switch may clear the association
-            if (_lastHsspUrl != null && _lastHsspSha256 != null)
-            {
-                using (await client.PutAsJsonAsync("hssp/setup",
-                    new HandyHsspSetupRequest { Url = _lastHsspUrl, Sha256 = _lastHsspSha256 }, HandyApiJson.Options, CancellationToken.None)) { }
-                _logger.LogInformation("HSSP SendPosition: re-sent hssp/setup after mode restore");
-            }
+            await ResendHsspSetupAsync(client);
         }
-        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "HSSP SendPosition failed");
+            _logger.LogWarning(ex, "HSSP SendPosition: could not restore HSSP mode");
         }
         finally
         {
@@ -584,76 +702,113 @@ public class HandyApiClient : IDeviceBackend
         }
     }
 
+    /// <summary>hdsp/xpt body. Handy 2 uses 0.0 (bottom) to 1.0 (top), so funscript 0-100 is divided by 100.</summary>
+    private static StringContent CreatePositionContent(int position, int durationMs)
+    {
+        var pos = Math.Clamp(position / 100.0, 0.0, 1.0);
+        var duration = (int)Math.Floor(durationMs + 0.75);
+        return new StringContent(string.Create(CultureInfo.InvariantCulture,
+            $"{{ \"immediateResponse\": true, \"stopOnTarget\": true, \"duration\": {duration}, \"position\": {pos:F4} }}"),
+            Encoding.UTF8, "application/json");
+    }
+
     /// <summary>
     /// Fire-and-forget: sends position via hdsp/xpt and processes the response
     /// in the background so the tick loop is never blocked by network I/O.
-    /// Handy 2 uses 0.0 (bottom) to 1.0 (top), so funscript 0-100 is divided by 100.
     /// </summary>
     private async void FireAndForgetSend(int position, int durationMs, CancellationToken ct)
     {
+        using var motion = CancellationTokenSource.CreateLinkedTokenSource(ct, Volatile.Read(ref _motionCts).Token);
         try
         {
-            var count = Interlocked.Increment(ref _hdspSendCount);
-            var shouldLog = count <= 10 || count % 100 == 0;
-
-            // Convert funscript 0-100 to device 0.0-1.0
-            var pos = Math.Clamp(position / 100.0, 0.0, 1.0);
-            var duration = (int)Math.Floor(durationMs + 0.75);
-
-            var json = string.Create(CultureInfo.InvariantCulture,
-                $"{{ \"immediateResponse\": true, \"stopOnTarget\": true, \"duration\": {duration}, \"position\": {pos:F4} }}");
-
-            // Only measure timing when we'll actually log it
-            var sw = shouldLog ? System.Diagnostics.Stopwatch.StartNew() : null;
-
             var client = _httpClient;
             if (client == null) return;
 
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var response = await client.PutAsync("hdsp/xpt", content, ct);
+            var count = Interlocked.Increment(ref _hdspSendCount);
+            var shouldLog = count <= 10 || count % 100 == 0;
+            // Only measure timing when we'll actually log it
+            var sw = shouldLog ? System.Diagnostics.Stopwatch.StartNew() : null;
 
-            // Only read response body when logging or on error
-            if (!response.IsSuccessStatusCode || shouldLog)
+            using var content = CreatePositionContent(position, durationMs);
+            using var response = await client.PutAsync("hdsp/xpt", content, motion.Token);
+            var body = await response.Content.ReadAsStringAsync(motion.Token);
+            var error = HandyApiException.FromResponse(response, body);
+
+            if (error == null)
             {
-                var httpMs = sw?.ElapsedMilliseconds ?? 0;
-                var body = await response.Content.ReadAsStringAsync(ct);
-                if (!response.IsSuccessStatusCode)
-                    _logger.LogWarning("HDSP xpt #{Count} HTTP {Status}: {Body} ({HttpMs}ms)",
-                        count, (int)response.StatusCode, body, httpMs);
-                else
-                    _logger.LogInformation("HDSP xpt #{Count}: pos={Position}% ({DevPos:F2}) dur={Duration}ms ({HttpMs}ms)",
-                        count, position, pos, duration, httpMs);
+                _consecutiveFailures = 0;
+                if (shouldLog)
+                    _logger.LogInformation("HDSP xpt #{Count}: pos={Position}% dur={Duration}ms ({HttpMs}ms)",
+                        count, position, durationMs, sw!.ElapsedMilliseconds);
+                return;
             }
 
-            // Reset failure counter on success
-            _consecutiveFailures = 0;
+            _logger.LogWarning("HDSP xpt #{Count} HTTP {Status}: {Body}", count, (int)response.StatusCode, body);
+            if (error.IsDeviceUnreachable) OnSendFailed();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (motion.IsCancellationRequested) { /* normal cancellation */ }
+        catch (Exception ex) // includes HTTP timeouts, which surface as OperationCanceledException
         {
             _logger.LogWarning(ex, "HDSP send failed: pos={Position} dur={Duration}", position, durationMs);
-            if (Interlocked.Increment(ref _consecutiveFailures) >= ReconnectThreshold
-                && ConnectionState == DeviceConnectionState.Connected)
-            {
-                TryAutoReconnect();
-            }
+            OnSendFailed();
         }
-        catch (OperationCanceledException) { /* normal cancellation */ }
     }
 
+    private void OnSendFailed()
+    {
+        if (Interlocked.Increment(ref _consecutiveFailures) >= ReconnectThreshold
+            && ConnectionState == DeviceConnectionState.Connected)
+        {
+            TryAutoReconnect();
+        }
+    }
+
+    /// <summary>
+    /// Stops all motion. hssp/stop and hamp/stop do not end a running HDSP stroke (up to 5 seconds), but a mode
+    /// switch does. All three go out at once and none can block another.
+    /// </summary>
     public async Task EmergencyStopAsync()
     {
-        if (_httpClient == null) return;
+        var epoch = BeginStop();
+        CancelMotion();
 
-        try
+        var client = _httpClient;
+        if (client == null) return;
+
+        async Task Attempt(string name, Func<Task> action)
         {
-            using (await _httpClient.PutAsync("hamp/stop", null)) { }
-            using (await _httpClient.PutAsync("hssp/stop", null)) { }
-            _logger.LogWarning("Emergency stop sent to device");
+            try { await action(); }
+            catch (Exception ex) { _logger.LogError(ex, "Emergency stop: {Command} failed", name); }
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Emergency stop failed");
-        }
+
+        await Task.WhenAll(
+            // Streaming mode does not use HSSP, so there one attempt is enough: the mode switch stops the stroke.
+            Attempt("hssp/stop", () => SendHsspStopAsync(client, () => IsCurrent(epoch), CancellationToken.None,
+                attempts: _protocol == HandyProtocol.HSSP ? StopAttempts : 1)),
+            Attempt("mode", () => SetModeAsync(client, HandyDeviceModes.HSSP, CancellationToken.None)),
+            Attempt("hamp/stop", async () => { using (await client.PutAsync("hamp/stop", null)) { } }));
+        _logger.LogWarning("Emergency stop sent to device");
+
+        // Back to streaming mode, still at rest, so the next play works.
+        if (_protocol == HandyProtocol.HDSP)
+            await Attempt("restore mode", () => SetModeAsync(client, HandyDeviceModes.HDSP, CancellationToken.None));
+        else
+            await Attempt("restore script", async () =>
+            {
+                await _hsspModeLock.WaitAsync();
+                try { await ResendHsspSetupAsync(client); }
+                finally { _hsspModeLock.Release(); }
+            });
+    }
+
+    /// <summary>Loads the last script on the device again: a mode switch may clear it. Does not start motion.</summary>
+    private async Task ResendHsspSetupAsync(HttpClient client)
+    {
+        if (_lastHsspUrl == null || _lastHsspSha256 == null) return;
+        await RetryAsync(async () => await client.PutAsJsonAsync("hssp/setup",
+            new HandyHsspSetupRequest { Url = _lastHsspUrl, Sha256 = _lastHsspSha256 },
+            HandyApiJson.Options, CancellationToken.None), CancellationToken.None);
+        _logger.LogInformation("HSSP: re-sent hssp/setup after a mode switch");
     }
 
     // --- Device info endpoints ---
@@ -698,6 +853,20 @@ public class HandyApiClient : IDeviceBackend
         DeviceSlide = new HandySlideResponse { Min = min, Max = max };
         _logger.LogInformation("Slide range set to {Min}-{Max}", min, max);
     }
+
+    /// <summary>A refused range only narrows the stroke, so it must not fail the whole connection.</summary>
+    private async Task ResetSlideRangeAsync(CancellationToken ct)
+    {
+        try { await SetSlideRangeAsync(0, 100, ct); }
+        catch (HandyApiException ex) { _logger.LogWarning(ex, "Device refused the full slide range"); }
+    }
+
+    private Task SetModeAsync(HttpClient client, int mode, CancellationToken ct, int attempts = 3) => RetryAsync(async () =>
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(StopTimeout);
+        return await client.PutAsJsonAsync("mode", new HandyModeRequest { Mode = mode }, HandyApiJson.Options, timeout.Token);
+    }, ct, attempts);
 
     /// <summary>
     /// Auto-reconnect with exponential backoff when consecutive send failures exceed threshold.
@@ -749,10 +918,7 @@ public class HandyApiClient : IDeviceBackend
                         // Re-sync time (fewer rounds for reconnect) and restore mode + slide in parallel
                         await _timeSync.SyncAsync(client, rounds: 10, ct: ct);
                         var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
-                        var modeTask2 = client.PutAsJsonAsync("mode", new HandyModeRequest { Mode = mode }, HandyApiJson.Options, ct);
-                        var slideTask2 = SetSlideRangeAsync(0, 100, ct);
-                        await Task.WhenAll(modeTask2, slideTask2);
-                        (await modeTask2).Dispose();
+                        await Task.WhenAll(SetModeAsync(client, mode, ct), ResetSlideRangeAsync(ct));
                         if (_protocol == HandyProtocol.HDSP) ResetHdspTrace();
 
                         if (ct.IsCancellationRequested || ConnectionState == DeviceConnectionState.Disconnected)
@@ -764,11 +930,11 @@ public class HandyApiClient : IDeviceBackend
                         return;
                     }
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     return;
                 }
-                catch (Exception ex)
+                catch (Exception ex) // includes HTTP timeouts, which surface as OperationCanceledException
                 {
                     _logger.LogDebug(ex, "Auto-reconnect attempt {Attempt}/{Max} failed", attempt, MaxReconnectAttempts);
                 }
@@ -843,22 +1009,19 @@ public class HandyApiClient : IDeviceBackend
             {
                 ct.ThrowIfCancellationRequested();
                 response = await action();
-                if (!response.IsSuccessStatusCode)
+                var body = await response.Content.ReadAsStringAsync(ct);
+                var error = HandyApiException.FromResponse(response, body);
+                if (error != null)
                 {
-                    var body = await response.Content.ReadAsStringAsync(ct);
                     _logger.LogWarning("Handy API HTTP {StatusCode} (attempt {Attempt}/{Max}): {Body}",
                         (int)response.StatusCode, i + 1, maxAttempts, body);
+                    throw error;
                 }
-                else if (_logger.IsEnabled(LogLevel.Debug))
-                {
-                    var body = await response.Content.ReadAsStringAsync(ct);
-                    _logger.LogDebug("Handy API HTTP {StatusCode}: {Body}", (int)response.StatusCode, body);
-                }
-                response.EnsureSuccessStatusCode();
+                _logger.LogDebug("Handy API HTTP {StatusCode}: {Body}", (int)response.StatusCode, body);
                 return;
             }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex) when (i < maxAttempts - 1)
+            catch (OperationCanceledException ex) when (ct.IsCancellationRequested || ex is SupersededException) { throw; }
+            catch (Exception ex) when (i < maxAttempts - 1) // includes HTTP timeouts
             {
                 lastException = ex;
                 var delayMs = (int)(500 * Math.Pow(2, i));

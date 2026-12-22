@@ -13,6 +13,12 @@ public interface IPlaybackCoordinator
     bool IsStreamingMode { get; }
     FunscriptDocument? CurrentScript { get; }
 
+    /// <summary>
+    /// How often the user stopped or paused playback, emergency stops included. Compare it before and after slow
+    /// work such as loading, to avoid starting playback the user has cancelled meanwhile.
+    /// </summary>
+    int StopCount { get; }
+
     event EventHandler<PlaybackState> PlaybackStateChanged;
     event EventHandler<long> PositionChanged;
     event EventHandler<DeviceConnectionState> DeviceStateChanged;

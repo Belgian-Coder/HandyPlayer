@@ -44,7 +44,9 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private volatile PlaybackState _state = PlaybackState.Stopped;
     private volatile bool _disposed;
     private volatile bool _fileLoaded; // set true by FileLoaded event; gating flag for PlaybackRestart
+    private volatile bool _fileStarted; // the file being loaded has started; an earlier EndFile belongs to the old file
     private TaskCompletionSource? _loadTcs;
+    private long _stoppedAtMs;          // where StopAsync unloaded the file, so Play can continue there
     private Thread? _eventThread;
     private string? _currentFilePath;
 
@@ -230,7 +232,10 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     /// after mpv has applied the --pause=yes option, so any subsequent pause=no command
     /// from PlayAsync is guaranteed to win and not be overridden by mpv's initialization.
     /// </summary>
-    public async Task LoadAsync(string filePath)
+    public Task LoadAsync(string filePath) => LoadCoreAsync(filePath);
+
+    /// <summary>Returns false when another load replaced this one.</summary>
+    private async Task<bool> LoadCoreAsync(string filePath)
     {
         _logger.LogInformation("LoadAsync: {Path}", filePath);
         _currentFilePath = filePath;
@@ -239,25 +244,45 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         MpvInterop.SetPropertyString(_mpv, "pause", "yes");
 
         _fileLoaded = false;
+        _fileStarted = false;
+        _stoppedAtMs = 0;
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Volatile.Write(ref _loadTcs, tcs);
+        // A load that is still waiting will never see its own events any more: let it return.
+        Interlocked.Exchange(ref _loadTcs, tcs)?.TrySetResult();
 
         MpvInterop.Command(_mpv, "loadfile", filePath, "replace");
 
         // Wait for MPV_EVENT_PLAYBACK_RESTART (fires after FILE_LOADED and after --pause=yes is applied)
         var completed = await Task.WhenAny(tcs.Task, Task.Delay(10_000));
+        if (Interlocked.CompareExchange(ref _loadTcs, null, tcs) != tcs) return false;
         if (completed != tcs.Task)
             _logger.LogWarning("LoadAsync: timed out waiting for PlaybackRestart");
-
-        Volatile.Write(ref _loadTcs, null);
+        else
+            await tcs.Task; // throws when mpv could not open the file
+        return true;
     }
 
-    public Task PlayAsync()
+    public async Task PlayAsync()
     {
         _logger.LogDebug("PlayAsync");
+        if (_currentFilePath is { } path && IsIdle)
+        {
+            // StopAsync (emergency stop) unloaded the file. Unpausing alone would "play" nothing.
+            var positionMs = _stoppedAtMs;
+            if (!await LoadCoreAsync(path)) return;
+            if (positionMs > 1000) await SeekAsync(positionMs);
+        }
+        else if (IsFlagSet("eof-reached"))
+        {
+            // keep-open pauses again at once when unpaused on the last frame: start over instead.
+            await SeekAsync(0);
+        }
         MpvInterop.SetPropertyString(_mpv, "pause", "no");
-        return Task.CompletedTask;
     }
+
+    /// <summary>True when mpv has no file loaded.</summary>
+    private bool IsIdle => IsFlagSet("idle-active");
+    private bool IsFlagSet(string property) => MpvInterop.GetPropertyString(_mpv, property) == "yes";
 
     public Task PauseAsync()
     {
@@ -269,7 +294,10 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     public Task StopAsync()
     {
         _logger.LogDebug("StopAsync");
+        if (!IsIdle) _stoppedAtMs = IsFlagSet("eof-reached") ? 0 : PositionMs;
         MpvInterop.Command(_mpv, "stop");
+        // mpv sends no event for a file it had not started yet, so a waiting load would sit out its timeout.
+        Volatile.Read(ref _loadTcs)?.TrySetResult();
         return Task.CompletedTask;
     }
 
@@ -278,15 +306,24 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     /// frame at the target position even while paused, no resume-seek-pause
     /// dance is needed. This is the core advantage over LibVLC.
     /// </summary>
-    public Task SeekAsync(long positionMs)
+    public async Task SeekAsync(long positionMs)
     {
-        if (_state == PlaybackState.Stopped) return Task.CompletedTask;
+        // Not "_state == Stopped": that is also the state after the last frame, where seeking must keep working.
+        if (IsIdle)
+        {
+            _stoppedAtMs = positionMs; // Play loads the file again and continues here
+            return;
+        }
 
         var secs = (positionMs / 1000.0).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
         _logger.LogDebug("SeekAsync: {Pos}ms ({Secs}s)", positionMs, secs);
         // "absolute" seek mode, "exact" for precise positioning
         MpvInterop.Command(_mpv, "seek", secs, "absolute", "exact");
-        return Task.CompletedTask;
+
+        // mpv runs the seek a moment later. Wait for it, so a caller that starts the device from PositionMs
+        // does not read the old position.
+        for (var i = 0; i < 10 && Math.Abs(PositionMs - positionMs) > 500; i++)
+            await Task.Delay(5);
     }
 
     // ── Event loop ────────────────────────────────────────────────────────
@@ -304,6 +341,10 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
             {
                 case MpvEventId.Shutdown:
                     return;
+
+                case MpvEventId.StartFile:
+                    _fileStarted = true;
+                    break;
 
                 case MpvEventId.FileLoaded:
                     _logger.LogDebug("mpv: FileLoaded");
@@ -331,8 +372,21 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                     var endFile = Marshal.PtrToStructure<MpvEventEndFile>(ev.Data);
                     _logger.LogDebug("mpv: EndFile reason={Reason}", endFile.Reason);
                     // EOF is handled by eof-reached property observer (keep-open=yes suppresses EndFile(Eof))
+                    var loading = _fileStarted ? Volatile.Read(ref _loadTcs) : null;
                     if (endFile.Reason is MpvEndFileReason.Eof or MpvEndFileReason.Stop or MpvEndFileReason.Quit)
+                    {
                         SetState(PlaybackState.Stopped);
+                        loading?.TrySetResult(); // stopped while loading: nothing more to wait for
+                    }
+                    else if (endFile.Reason is MpvEndFileReason.Error)
+                    {
+                        var error = MpvInterop.GetErrorString(endFile.Error);
+                        _logger.LogWarning("mpv could not play {Path}: {Error}", _currentFilePath, error);
+                        SetState(PlaybackState.Stopped);
+                        loading?.TrySetException(File.Exists(_currentFilePath)
+                            ? new IOException($"This video cannot be played ({error}).")
+                            : new FileNotFoundException("Video file not found."));
+                    }
                     break;
 
                 case MpvEventId.PropertyChange when ev.Data != IntPtr.Zero:
@@ -375,6 +429,10 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                     _logger.LogDebug("mpv: eof-reached → MediaEnded");
                     SetState(PlaybackState.Stopped);
                     MediaEnded?.Invoke(this, EventArgs.Empty);
+                }
+                else if (_state == PlaybackState.Stopped && !IsIdle)
+                {
+                    SetState(PlaybackState.Paused); // seeked back from the last frame
                 }
                 break;
             }

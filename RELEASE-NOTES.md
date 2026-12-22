@@ -1,45 +1,55 @@
-# HandyPlayer 1.1.5
+# HandyPlayer 1.1.6
 
-This patch fixes bugs in playback, device control, the library and settings.
-It has no new dependencies.
+This patch makes stopping the device more reliable and fixes bugs in playback, the
+library, playlists and settings. It has no new dependencies.
 
-## Playback and device
+## Device safety
 
-- The sync offset you save for a video and script pair is now used when that pair
-  plays. Before, it was saved but not applied. A library rescan keeps it.
-- An offset you set yourself is no longer overwritten by the automatic network
-  delay correction. One video's offset no longer carries over to the next.
-- Emergency Stop no longer sends a "return to bottom" movement afterwards. Only
-  Pause does that.
-- Patterns run on their own clock. They no longer start or move the loaded video.
-- Disconnecting now also stops a running automatic reconnect.
-- In HSSP mode (the script runs on the device), connecting now fails with an error
-  when the clock sync with the server fails. Before, playback could run out of sync.
-- In HSSP mode, a failed resync is tried again, and pause and play commands no
-  longer interfere with each other.
-- Resume works for videos whose length was not yet stored in the library.
-- The volume slider and the actual volume match at startup.
-- A finished video in a queue is no longer recorded twice in the history.
+- Emergency Stop now also ends a stroke that is already running. Before, the device
+  could finish that stroke first.
+- Pause and Stop always win. A play command that was still on its way can no longer
+  start the device again afterwards.
+- A stop command that gets lost on the network is sent again.
+- Escape now works as Emergency Stop when a list, slider or text box has the focus.
+- Emergency Stop, a lost connection or leaving Settings now ends the sync
+  calibration. Before, the device kept moving.
+- In HDSP mode (the app sends every movement), the app now notices when the Handy
+  server answers "device not connected" and reconnects. Before, it kept sending
+  commands that did nothing.
+- A changed Handy protocol is used from the next connect. Before, changing it during
+  playback could leave the device running after Pause.
+
+## Playback
+
+- Play works again after a video has ended and after Emergency Stop.
+- A missing or damaged video shows an error at once, instead of an empty player.
+- Pressing Next quickly plays only the last video you chose.
+- Pressing Stop while a video loads no longer starts it afterwards.
+- Resume uses the last position you reached. A position is no longer saved for the
+  wrong video.
+- Watch time counts only the time a video really played, without pauses.
+- A pattern stops by itself when it has ended.
 
 ## Library and playlists
 
-- Removing a library folder now asks for confirmation.
-- Searching no longer deletes thumbnails of videos hidden by the search.
-- Relocated files keep the right name, extension and library folder.
-- The library notices changed files, and the missing-file count is refreshed.
-- Playlist import finds videos by file name again.
-- Dragging items in a filtered playlist moves the right item.
-- Playback history shows local time.
+- Removing a missing file from the library no longer deletes the file from disk when
+  it has come back.
+- Deleting a video keeps its script when another video uses it, or when the video
+  itself could not be deleted.
+- "Set Script Offset" shows and saves the right value.
+- Rescanning keeps your pairs when something goes wrong halfway.
+- A folder without access no longer stops the scan of the other folders.
+- Finding duplicates is more reliable for changed files.
+- Opening a playlist quickly after another one shows the right videos.
+- "Play Next" in the queue puts the video directly after the current one, also when it
+  came earlier in the list. Videos longer than an hour show hours.
 
 ## Settings
 
-- Custom theme colors are kept when settings load.
-- Pressing Escape while setting a shortcut cancels it and no longer triggers
-  Emergency Stop.
-- A changed auto-hide time for the player controls works immediately.
-- "Clear Database Cache" now asks for confirmation. It also removes playlist entries
-  and playback history that belong to the cleared files. Settings, library folders,
-  playlist names and presets stay.
+- Importing settings now applies them at once, with all custom colors.
+- Opening Settings no longer switches off the automatic sync offset. The offset 0 now
+  clearly means "automatic".
+- The app no longer writes a trace file during every playback.
 
 ## Limits
 

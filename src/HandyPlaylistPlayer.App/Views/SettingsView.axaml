@@ -211,7 +211,7 @@
                                     <NumericUpDown Grid.Column="0" Value="{Binding DefaultOffsetMs}"
                                                    Minimum="-500" Maximum="500" Increment="10" Width="120" />
                                     <TextBlock Grid.Column="1"
-                                               Text="Negative = device leads video. Compensates for network latency."
+                                               Text="Negative = device leads video. 0 = set automatically from the network delay."
                                                FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" />
                                 </Grid>
                             </StackPanel>

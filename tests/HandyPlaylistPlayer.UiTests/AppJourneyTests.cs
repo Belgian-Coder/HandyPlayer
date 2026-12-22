@@ -131,6 +131,34 @@ public sealed class AppJourneyTests(UiFixture ui)
         await d.Service<IPlaybackCoordinator>().StopAsync();
     });
 
+    [Theory]
+    [InlineData("list")]
+    [InlineData("text")]
+    public Task EscapeKey_StopsEverything_WhereverTheFocusIs(string focus) => ui.RunAsync(async d =>
+    {
+        var folder = UiDriver.SeedFolder($"escape{focus}", StrokeScript);
+        var library = d.Service<LibraryViewModel>();
+        library.PickFolderAsync = _ => Task.FromResult<string?>(folder);
+        d.Click("Nav.Library");
+        d.Click("Library.AddFolder");
+        await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == $"escape{focus}"), "video listed");
+        await library.PlayItemCommand.ExecuteAsync(library.Items.First(i => i.MediaItem.Filename == $"escape{focus}"));
+        await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Playing, "playing");
+        d.Click("Nav.Library");
+        UiDriver.Pump();
+        ui.Device.Calls.Clear();
+        Control target = focus == "list"
+            ? d.Window.GetVisualDescendants().OfType<ListBoxItem>().First(i => i.IsEffectivelyVisible)
+            : d.Window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible);
+        Assert.True(target.Focus());
+
+        d.Press(Key.Escape, PhysicalKey.Escape);
+
+        await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "device emergency stop");
+        await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Stopped, "player stopped");
+        d.Click("Nav.NowPlaying");
+    }, $"EscapeKey_{focus}");
+
     /// <summary>Opens Settings → Keys and returns the capture button for the PlayPause binding.</summary>
     private static async Task<(SettingsViewModel Settings, KeybindingEntry Entry, Button Capture)> OpenKeyCaptureAsync(UiDriver d)
     {

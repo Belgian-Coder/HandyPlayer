@@ -43,13 +43,22 @@ public partial class MainWindow : Window
         // Settings keybind capture owns the keyboard: global shortcuts must not intercept it
         // (Escape would trigger Emergency Stop instead of cancelling the capture).
         if (mainVm.OverlayPage is SettingsViewModel { IsCapturingKey: true }) return;
-        // Don't intercept keys when focus is in input controls or interactive widgets.
-        // Space/Enter in a ListBox should select items, not toggle play/pause.
-        if (e.Source is TextBox or Slider or ListBoxItem or ComboBox or ComboBoxItem) return;
-
         var player = mainVm.Player;
         var action = _keybindings.GetAction(e.Key.ToString());
         if (action == null) return;
+
+        // Don't intercept keys when focus is in input controls or interactive widgets.
+        // Space/Enter in a ListBox should select items, not toggle play/pause.
+        // Emergency Stop is the exception: it must work wherever the focus is.
+        if (e.Source is TextBox or Slider or ListBoxItem or ComboBox or ComboBoxItem)
+        {
+            if (action != nameof(KeybindingMap.Escape)) return;
+            // Emergency Stop on a letter key must not fire while typing.
+            if (e.Source is TextBox && e.Key != Key.Escape) return;
+            // With nothing moving, Escape first closes an open list.
+            var moving = player.IsPlaying || mainVm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+            if (!moving && e.Source is (ComboBoxItem or ComboBox { IsDropDownOpen: true })) return;
+        }
 
         try
         {
