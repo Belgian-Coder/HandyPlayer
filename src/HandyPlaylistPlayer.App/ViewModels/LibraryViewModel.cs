@@ -761,49 +761,33 @@ public partial class LibraryViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task MarkSelectedWatched()
-    {
-        var selected = Items.Where(i => i.IsSelected).ToList();
-        if (selected.Count == 0) return;
-
-        foreach (var item in selected)
-        {
-            try
-            {
-                await _dispatcher.SendAsync(new ToggleWatchedCommand(item.MediaItem.Id, true));
-                item.MediaItem.WatchedAt = DateTime.UtcNow;
-                item.IsWatched = true;
-                _queuePanel.MarkWatched(item.MediaItem.Id);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to mark {Name} as watched", item.DisplayName);
-            }
-        }
-        StatusText = $"Marked {selected.Count} items as watched";
-    }
+    private Task MarkSelectedWatched() => MarkSelectedAsync(true);
 
     [RelayCommand]
-    private async Task MarkSelectedUnwatched()
+    private Task MarkSelectedUnwatched() => MarkSelectedAsync(false);
+
+    private async Task MarkSelectedAsync(bool watched)
     {
         var selected = Items.Where(i => i.IsSelected).ToList();
         if (selected.Count == 0) return;
-
-        foreach (var item in selected)
+        var word = watched ? "watched" : "unwatched";
+        try
         {
-            try
+            await _dispatcher.SendAsync(new ToggleWatchedCommand(selected.Select(i => i.MediaItem.Id).ToList(), watched));
+            foreach (var item in selected)
             {
-                await _dispatcher.SendAsync(new ToggleWatchedCommand(item.MediaItem.Id, false));
-                item.MediaItem.WatchedAt = null;
-                item.IsWatched = false;
-                _queuePanel.MarkUnwatched(item.MediaItem.Id);
+                item.MediaItem.WatchedAt = watched ? DateTime.UtcNow : null;
+                item.IsWatched = watched;
+                if (watched) _queuePanel.MarkWatched(item.MediaItem.Id);
+                else _queuePanel.MarkUnwatched(item.MediaItem.Id);
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to mark {Name} as unwatched", item.DisplayName);
-            }
+            StatusText = $"Marked {selected.Count} items as {word}";
         }
-        StatusText = $"Marked {selected.Count} items as unwatched";
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to mark {Count} videos as {Word}", selected.Count, word);
+            StatusText = $"Could not mark the videos as {word}: {ex.Message}";
+        }
     }
 
     [RelayCommand]

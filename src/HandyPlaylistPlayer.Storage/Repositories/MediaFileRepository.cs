@@ -241,13 +241,15 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task MarkWatchedAsync(int id, DateTime? watchedAt)
+    public Task MarkWatchedAsync(int id, DateTime? watchedAt) => MarkWatchedAsync([id], watchedAt);
+
+    public async Task MarkWatchedAsync(IReadOnlyCollection<int> ids, DateTime? watchedAt)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE media_files SET watched_at = @watchedAt WHERE id = @id";
-        cmd.Parameters.AddWithValue("@id", id);
+        cmd.CommandText = "UPDATE media_files SET watched_at = @watchedAt WHERE id IN (SELECT value FROM json_each(@ids))";
+        cmd.Parameters.AddWithValue("@ids", $"[{string.Join(',', ids)}]");
         cmd.Parameters.AddWithValue("@watchedAt", watchedAt.HasValue ? watchedAt.Value.ToString("o") : DBNull.Value);
         await cmd.ExecuteNonQueryAsync();
     }
@@ -359,16 +361,18 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             UPDATE OR IGNORE playlist_items SET media_file_id = @target WHERE media_file_id = @id;
             UPDATE playback_history SET media_file_id = @target WHERE media_file_id = @id;
             UPDATE pairings SET offset_ms = (SELECT p.offset_ms FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id)
-            WHERE video_file_id = @target AND offset_ms = 0
-              AND EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id);
+            WHERE video_file_id = @target
+              AND EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id
+                AND (pairings.offset_ms = 0 OR (pairings.is_manual = 0 AND p.is_manual = 1 AND p.offset_ms <> 0)));
             UPDATE pairings SET is_manual = 1, confidence = 1
             WHERE video_file_id = @target AND NOT EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @target AND p.is_manual = 1)
               AND EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id AND p.is_manual = 1);
             UPDATE OR IGNORE pairings SET video_file_id = @target
             WHERE video_file_id = @id AND NOT EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @target AND p.is_manual = 1);
             UPDATE pairings SET offset_ms = (SELECT p.offset_ms FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id)
-            WHERE script_file_id = @target AND offset_ms = 0
-              AND EXISTS (SELECT 1 FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id);
+            WHERE script_file_id = @target
+              AND EXISTS (SELECT 1 FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id
+                AND (pairings.offset_ms = 0 OR (pairings.is_manual = 0 AND p.is_manual = 1 AND p.offset_ms <> 0)));
             UPDATE pairings SET is_manual = 1, confidence = 1
             WHERE script_file_id = @target
               AND EXISTS (SELECT 1 FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id AND p.is_manual = 1);

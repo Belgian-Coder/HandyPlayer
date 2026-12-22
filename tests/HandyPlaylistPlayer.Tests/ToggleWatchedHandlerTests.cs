@@ -22,7 +22,7 @@ public class ToggleWatchedHandlerTests
 
         await _handler.HandleAsync(command);
 
-        await _mediaRepo.Received(1).MarkWatchedAsync(42, Arg.Is<DateTime?>(d => d != null));
+        await _mediaRepo.Received(1).MarkWatchedAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Single() == 42), Arg.Is<DateTime?>(d => d != null));
     }
 
     [Fact]
@@ -32,6 +32,6 @@ public class ToggleWatchedHandlerTests
 
         await _handler.HandleAsync(command);
 
-        await _mediaRepo.Received(1).MarkWatchedAsync(42, null);
+        await _mediaRepo.Received(1).MarkWatchedAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Single() == 42), null);
     }
 }

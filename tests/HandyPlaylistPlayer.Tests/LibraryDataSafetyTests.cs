@@ -97,21 +97,51 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     }
 
     /// <summary>Only the script was stored twice. The pairing with the second row was the one the user set.</summary>
-    [Fact]
-    public async Task MergingAScript_KeepsTheOffsetAndTheChoiceOfTheUser()
+    [Theory]
+    [InlineData(0, 40, 40)]
+    [InlineData(20, 40, 40)] // the offset of the pair that the user chose
+    [InlineData(20, 0, 20)]
+    public async Task MergingAPair_KeepsTheOffsetAndTheChoiceOfTheUser(int automatic, int chosen, int expected)
     {
         var rootId = await _roots.AddAsync(_dir);
         var video = await Add(rootId, Path.Combine(_dir, "a.mp4"));
-        var kept = await Add(rootId, Path.Combine(_dir, "a.funscript"));
-        var second = await Add(rootId, Path.Combine(_dir, "again", "a.funscript"));
-        await _pairings.UpsertAsync(video, kept, isManual: false, confidence: 0.9);
-        await _pairings.UpsertAsync(video, second, isManual: true);
-        await _pairings.UpdateOffsetAsync(video, second, 40);
+        var secondVideo = await Add(rootId, Path.Combine(_dir, "again", "a.mp4"));
+        var script = await Add(rootId, Path.Combine(_dir, "a.funscript"));
+        var secondScript = await Add(rootId, Path.Combine(_dir, "again", "a.funscript"));
+        await _pairings.UpsertAsync(video, script, isManual: false, confidence: 0.9);
+        await _pairings.UpdateOffsetAsync(video, script, automatic);
 
-        await _media.MergeIntoAsync(second, kept);
+        await _pairings.UpsertAsync(video, secondScript, isManual: true);
+        await _pairings.UpdateOffsetAsync(video, secondScript, chosen);
+        await _media.MergeIntoAsync(secondScript, script);
+        await AssertPairing();
 
-        var pairing = await _pairings.GetForVideoAsync(video);
-        Assert.Equal((kept, 40, true), (pairing!.ScriptFileId, pairing.OffsetMs, pairing.IsManual));
+        await _pairings.DeleteForVideoAsync(video);
+        await _pairings.UpsertAsync(video, script, isManual: false, confidence: 0.9);
+        await _pairings.UpdateOffsetAsync(video, script, automatic);
+        await _pairings.UpsertAsync(secondVideo, script, isManual: true);
+        await _pairings.UpdateOffsetAsync(secondVideo, script, chosen);
+        await _media.MergeIntoAsync(secondVideo, video);
+        await AssertPairing();
+
+        async Task AssertPairing()
+        {
+            var pairing = await _pairings.GetForVideoAsync(video);
+            Assert.Equal((script, expected, true), (pairing!.ScriptFileId, pairing.OffsetMs, pairing.IsManual));
+        }
+    }
+
+    [Fact]
+    public async Task MarkingManyVideos_ChangesOnlyThose()
+    {
+        var rootId = await _roots.AddAsync(_dir);
+        int[] ids = [await Add(rootId, Path.Combine(_dir, "a.mp4")), await Add(rootId, Path.Combine(_dir, "b.mp4")), await Add(rootId, Path.Combine(_dir, "c.mp4"))];
+
+        await _media.MarkWatchedAsync(ids[..2], DateTime.UtcNow);
+        Assert.Equal(ids[..2], (await _media.GetAllAsync()).Where(f => f.WatchedAt != null).Select(f => f.Id).Order());
+
+        await _media.MarkWatchedAsync(ids[..1], null);
+        Assert.Equal(ids[1], Assert.Single(await _media.GetAllAsync(), f => f.WatchedAt != null).Id);
     }
 
     [Fact]

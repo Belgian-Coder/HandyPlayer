@@ -149,17 +149,17 @@ public class AutoPairingEngine(
         }
     }
 
-    /// <summary>Directory compared case-insensitively; the name part case-insensitively (exact rule) or ordinally (normalized rules).</summary>
+    /// <summary>Directory compared as the file system does; the name part case-insensitively (exact rule) or ordinally (normalized rules).</summary>
     private sealed class DirectoryNameComparer(StringComparer nameComparer) : IEqualityComparer<(string Dir, string Name)>
     {
         public static readonly DirectoryNameComparer Instance = new(StringComparer.OrdinalIgnoreCase);
         public static readonly DirectoryNameComparer Normalized = new(StringComparer.Ordinal);
 
         public bool Equals((string Dir, string Name) x, (string Dir, string Name) y) =>
-            StringComparer.OrdinalIgnoreCase.Equals(x.Dir, y.Dir) && nameComparer.Equals(x.Name, y.Name);
+            LibraryIndexer.PathComparer.Equals(x.Dir, y.Dir) && nameComparer.Equals(x.Name, y.Name);
 
         public int GetHashCode((string Dir, string Name) obj) =>
-            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Dir), nameComparer.GetHashCode(obj.Name));
+            HashCode.Combine(LibraryIndexer.PathComparer.GetHashCode(obj.Dir), nameComparer.GetHashCode(obj.Name));
     }
 
     private (MediaItem Script, double Confidence)? FindBestScriptMatch(MediaItem video, ScriptIndex scripts)

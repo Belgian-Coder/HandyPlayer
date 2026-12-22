@@ -42,7 +42,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public DeviceConnectionState DeviceState => _deviceBackend?.ConnectionState ?? DeviceConnectionState.Disconnected;
     public bool IsStreamingMode => _deviceBackend?.IsStreamingMode ?? false;
     public FunscriptDocument? CurrentScript => _currentScript;
-    public bool IsPatternMode => _isPatternMode;
+    /// <summary>Also while the pattern still loads: the video before it can go away without ending the pattern.</summary>
+    public bool IsPatternMode => _isPatternMode || Volatile.Read(ref _patternLoads) > 0;
+    private int _patternLoads;
     public int StopCount => Volatile.Read(ref _stopCount);
 
     private double _playbackRate = 1.0;
@@ -234,6 +236,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     }
 
     public async Task LoadPatternAsync(FunscriptDocument pattern, CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref _patternLoads);
+        try { await LoadPatternCoreAsync(pattern, ct); }
+        finally { Interlocked.Decrement(ref _patternLoads); }
+    }
+
+    private async Task LoadPatternCoreAsync(FunscriptDocument pattern, CancellationToken ct)
     {
         CancelDeviceSync();
         await _loadLock.WaitAsync(ct);

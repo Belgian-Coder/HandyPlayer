@@ -232,7 +232,7 @@ public class LibraryIndexer(
     private static StringComparison PathComparison =>
         OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
-    private static StringComparer PathComparer =>
+    internal static StringComparer PathComparer =>
         OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
     private string FolderKey(string path) => fileSystem.Path.GetFullPath(path)

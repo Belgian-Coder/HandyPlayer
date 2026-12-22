@@ -8,7 +8,7 @@ public class ToggleWatchedHandler(IMediaFileRepository mediaRepo) : ICommandHand
     public async Task<Unit> HandleAsync(ToggleWatchedCommand command, CancellationToken ct = default)
     {
         var watchedAt = command.IsWatched ? DateTime.UtcNow : (DateTime?)null;
-        await mediaRepo.MarkWatchedAsync(command.MediaItemId, watchedAt);
+        await mediaRepo.MarkWatchedAsync(command.MediaItemIds, watchedAt);
         return Unit.Value;
     }
 }

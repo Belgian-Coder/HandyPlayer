@@ -17,6 +17,8 @@ public interface IMediaFileRepository
     Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths);
     Task DeleteByIdAsync(int id);
     Task MarkWatchedAsync(int id, DateTime? watchedAt);
+    /// <summary>All of them or none.</summary>
+    Task MarkWatchedAsync(IReadOnlyCollection<int> ids, DateTime? watchedAt);
     Task SaveLastPositionAsync(int id, long? positionMs);
     /// <summary>Saves the length of a video, unless a scan found another file (size) at its path meanwhile.</summary>
     Task SaveDurationAsync(int id, long? fileSize, long durationMs);

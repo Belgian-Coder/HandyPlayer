@@ -390,7 +390,7 @@ Migration system: `DatabaseMigrator` reads `schema_version` table, applies pendi
 | `mmap_size` | `30000000` | 30MB memory-mapped I/O for faster reads |
 | `temp_store` | `MEMORY` | Temp tables in memory instead of disk |
 
-**Migrations** (8 total): 001 initial schema, 002 watched tracking, 003 last position, 004 playback history, 005 preset intensity, 006 file hash, 007 missing indexes, 008 pairing offset.
+**Migrations** (9 total): 001 initial schema, 002 watched tracking, 003 last position, 004 playback history, 005 preset intensity, 006 file hash, 007 missing indexes, 008 pairing offset, 009 preset edging.
 
 **Indexes** (migrations 006-007):
 

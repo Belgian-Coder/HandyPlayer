@@ -867,6 +867,24 @@ public class PlaybackCoordinatorTests
         Assert.Equal(PlaybackState.Playing, _coordinator.State);
     }
 
+    /// <summary>Clearing the queue asks this. While the device still stopped for the pattern, it stopped the pattern too.</summary>
+    [Fact]
+    public async Task PatternMode_StartsBeforeTheDeviceHasStopped()
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        var stopping = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(stopping.Task);
+
+        var load = _coordinator.LoadPatternAsync(new FunscriptDocument { Actions = [new(0, 0), new(200, 100)] }, TestContext.Current.CancellationToken);
+        Assert.False(load.IsCompleted);
+        Assert.True(_coordinator.IsPatternMode);
+
+        stopping.SetResult();
+        await load;
+        Assert.True(_coordinator.IsPatternMode);
+    }
+
     [Fact]
     public async Task PatternMode_StopsAtTheEndOfThePattern()
     {
