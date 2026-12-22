@@ -9,7 +9,7 @@
             Classes.open="{Binding IsPanelVisible}">
         <StackPanel Spacing="8">
             <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="Override Controls" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="Script settings" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
                     <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}"
                               DisplayMemberBinding="{Binding Name}" Width="140"
@@ -69,7 +69,7 @@
             <Grid ColumnDefinitions="Auto,Auto,16,Auto,*,60">
                 <TextBlock Text="Invert" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <CheckBox Grid.Column="1" IsChecked="{Binding Invert}" />
-                <TextBlock Grid.Column="3" Text="Speed Lim" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="3" Text="Speed limit" VerticalAlignment="Center" Margin="0,0,8,0" />
                 <Slider Grid.Column="4" Minimum="0" Maximum="500"
                         Value="{Binding SpeedLimit}" />
                 <TextBlock Grid.Column="5" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}"
@@ -99,7 +99,7 @@
 
             <!-- Edging Throttle -->
             <Grid ColumnDefinitions="80,*,60,80,*,60">
-                <TextBlock Text="Edge Thr" VerticalAlignment="Center" ToolTip.Tip="Speed threshold (positions/sec). 0 = off." />
+                <TextBlock Text="Edging from" VerticalAlignment="Center" ToolTip.Tip="Moves faster than this (positions per second) get smaller. 0 = off." />
                 <Slider Grid.Column="1" Minimum="0" Maximum="500"
                         Value="{Binding EdgeThreshold}" />
                 <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}"
@@ -110,8 +110,8 @@
                         </MultiBinding>
                     </TextBlock.Text>
                 </TextBlock>
-                <TextBlock Grid.Column="3" Text="Reduce" VerticalAlignment="Center" HorizontalAlignment="Center"
-                           ToolTip.Tip="How much to reduce movement above threshold (% of original)" />
+                <TextBlock Grid.Column="3" Text="Keep" VerticalAlignment="Center" HorizontalAlignment="Center"
+                           ToolTip.Tip="How much of those moves is left (% of the original)" />
                 <Slider Grid.Column="4" Minimum="10" Maximum="90"
                         Value="{Binding EdgeReduction}" />
                 <TextBlock Grid.Column="5" VerticalAlignment="Center" FontSize="{StaticResource FontSizeSmall}"
@@ -133,11 +133,11 @@
                           SelectedItem="{Binding SelectedPlaylistForPreset}"
                           DisplayMemberBinding="{Binding Name}" Width="140"
                           PlaceholderText="Auto-apply for..." FontSize="{StaticResource FontSizeSmall}" Margin="4,0"
-                          ToolTip.Tip="Link this preset to a playlist. When you play from that playlist, these override settings are applied automatically." />
+                          ToolTip.Tip="Link this preset to a playlist. When you play from that playlist, these settings are applied automatically." />
                 <Button Grid.Column="3" Content="Save" FontSize="{StaticResource FontSizeSmall}" Padding="6,2"
                         Command="{Binding SavePresetCommand}"
                         CommandParameter="{Binding #PresetNameBox.Text}" />
-                <Button Grid.Column="4" Content="Del" FontSize="{StaticResource FontSizeSmall}" Padding="6,2" Margin="4,0,0,0"
+                <Button Grid.Column="4" Content="Delete" FontSize="{StaticResource FontSizeSmall}" Padding="6,2" Margin="4,0,0,0"
                         Command="{Binding DeletePresetCommand}" />
             </Grid>
         </StackPanel>

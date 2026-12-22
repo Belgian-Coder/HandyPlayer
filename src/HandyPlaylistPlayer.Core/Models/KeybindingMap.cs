@@ -107,7 +107,7 @@ public class KeybindingMap
         [nameof(PrevTrackAlt)] = "Previous Track (second key)",
         [nameof(NudgePlus)] = "Nudge Offset +",
         [nameof(NudgeMinus)] = "Nudge Offset -",
-        [nameof(ToggleOverrides)] = "Toggle Overrides",
+        [nameof(ToggleOverrides)] = "Script Settings",
         [nameof(VolumeUp)] = "Volume Up",
         [nameof(VolumeDown)] = "Volume Down",
         [nameof(ToggleMute)] = "Toggle Mute",

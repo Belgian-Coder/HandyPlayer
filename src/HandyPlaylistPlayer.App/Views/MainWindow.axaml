@@ -42,13 +42,13 @@
                         Margin="8,0,8,8" ToolTip.Tip="Emergency Stop (Escape)" />
 
                 <StackPanel DockPanel.Dock="Bottom" Margin="16,0,16,12">
-                    <TextBlock Text="Space: Play/Pause" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
-                    <TextBlock Text="Esc: Exit FS / E-Stop" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
-                    <TextBlock Text="F11/F: Fullscreen" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
-                    <TextBlock Text="←/→: Seek  ↑/↓: Volume" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
-                    <TextBlock Text="N/P: Next/Prev  M: Mute" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
-                    <TextBlock Text="+/−: Nudge Offset" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
-                    <TextBlock Text="O: Script  ?: Help" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                    <ItemsControl ItemsSource="{Binding ShortcutHints}" AutomationProperties.AutomationId="Sidebar.Shortcuts">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
 
                 <ListBox SelectedIndex="{Binding SelectedNavIndex}"
@@ -119,7 +119,7 @@
                 HorizontalAlignment="Center" VerticalAlignment="Top"
                 Margin="0,40,0,0"
                 Background="{DynamicResource OverlaySemiLightBrush}" CornerRadius="{StaticResource RadiusLg}" Padding="16,8">
-            <TextBlock Text="Move mouse to the bottom of the screen to show controls. Press Esc to exit."
+            <TextBlock Text="{Binding FullscreenHint}"
                        FontSize="{StaticResource FontSizeSubtitle}" Foreground="White" Opacity="0.9" />
         </Border>
 
@@ -135,52 +135,16 @@
                     <TextBlock Text="Keyboard Shortcuts" FontSize="{StaticResource FontSizeHeading}" FontWeight="Bold"
                                HorizontalAlignment="Center" Margin="0,0,0,8" />
 
-                    <StackPanel Spacing="6">
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="Space" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Play / Pause" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="Escape" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Exit Fullscreen / Emergency Stop" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="F11 / F" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Toggle Fullscreen" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" FontWeight="SemiBold">&#x2190; / &#x2192;</TextBlock>
-                            <TextBlock Grid.Column="1" Text="Seek Backward / Forward" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" FontWeight="SemiBold">&#x2191; / &#x2193;</TextBlock>
-                            <TextBlock Grid.Column="1" Text="Volume Up / Down" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="M" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Toggle Mute" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="N / P" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Next / Previous Track" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="+ / &#x2212;" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Nudge Sync Offset" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="O" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Toggle Override Controls" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="[ / ] / \" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Loop Start / End / Clear" Opacity="0.8" />
-                        </Grid>
-                        <Grid ColumnDefinitions="120,*">
-                            <TextBlock Grid.Column="0" Text="?" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Show / Hide This Help" Opacity="0.8" />
-                        </Grid>
-                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding ShortcutHelp}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ShortcutHelpEntry">
+                                <Grid ColumnDefinitions="140,*" Margin="0,3">
+                                    <TextBlock Text="{Binding Keys}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Action}" Opacity="0.8" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
                     <TextBlock Text="Click anywhere to close" FontSize="{StaticResource FontSizeSmall}" Opacity="0.4"
                                HorizontalAlignment="Center" Margin="0,8,0,0" />

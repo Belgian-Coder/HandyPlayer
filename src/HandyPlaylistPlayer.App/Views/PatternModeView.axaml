@@ -6,6 +6,18 @@
     <ScrollViewer Margin="16">
         <StackPanel Spacing="16" MaxWidth="500">
             <TextBlock Text="Pattern Mode" FontSize="{StaticResource FontSizeDisplay}" FontWeight="Bold" />
+            <!-- Device: a pattern without a device moves nothing -->
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Device:" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Player.DeviceStatus}" VerticalAlignment="Center" FontWeight="SemiBold"
+                           AutomationProperties.AutomationId="Pattern.DeviceStatus" />
+                <Button Content="Connect" Command="{Binding Player.ConnectDeviceCommand}"
+                        AutomationProperties.AutomationId="Pattern.Connect"
+                        Classes="btn-primary"
+                        IsVisible="{Binding !Player.IsDeviceConnected}"
+                        ToolTip.Tip="Connect to device" />
+            </StackPanel>
+
             <!-- Pattern Type -->
             <StackPanel Spacing="4">
                 <TextBlock Text="Pattern" FontSize="{StaticResource FontSizeBody}" />
@@ -65,18 +77,6 @@
                 <TextBlock Text="Seed (the same number gives the same pattern again)" FontSize="{StaticResource FontSizeBody}" />
                 <TextBox Text="{Binding SeedText}" PlaceholderText="Leave empty for random"
                          Width="200" HorizontalAlignment="Left" />
-            </StackPanel>
-
-            <!-- Device: a pattern without a device moves nothing -->
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="Device:" VerticalAlignment="Center" />
-                <TextBlock Text="{Binding Player.DeviceStatus}" VerticalAlignment="Center" FontWeight="SemiBold"
-                           AutomationProperties.AutomationId="Pattern.DeviceStatus" />
-                <Button Content="Connect" Command="{Binding Player.ConnectDeviceCommand}"
-                        AutomationProperties.AutomationId="Pattern.Connect"
-                        Classes="btn-primary"
-                        IsVisible="{Binding !Player.IsDeviceConnected}"
-                        ToolTip.Tip="Connect to device" />
             </StackPanel>
 
             <!-- Controls -->

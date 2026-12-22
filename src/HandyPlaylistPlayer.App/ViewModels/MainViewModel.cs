@@ -275,6 +275,43 @@ public partial class MainViewModel : ObservableObject
         ShowFullscreenHint = false;
     }
 
+    /// <summary>The short list in the sidebar, with the keys that are set now.</summary>
+    [ObservableProperty] private IReadOnlyList<string> _shortcutHints = [];
+    [ObservableProperty] private IReadOnlyList<ShortcutHelpEntry> _shortcutHelp = [];
+    [ObservableProperty] private string _fullscreenHint = string.Empty;
+
+    /// <summary>Keys can be changed in Settings, so every text that names one is made from the map.</summary>
+    public void ShowKeys(KeybindingMap map)
+    {
+        static string Keys(params string[] keys) => string.Join(" / ", keys.Select(KeybindingMap.KeyLabel));
+
+        ShortcutHints =
+        [
+            $"{Keys(map.PlayPause)}: Play / Pause",
+            $"{Keys(map.Escape)}: Emergency Stop",
+            $"{Keys(map.Fullscreen, map.FullscreenAlt)}: Fullscreen",
+            $"{Keys(map.SeekBackward, map.SeekForward)}: Seek",
+            $"{Keys(map.VolumeUp, map.VolumeDown)}: Volume   {Keys(map.ToggleMute)}: Mute",
+            $"{Keys(map.NextTrack, map.PrevTrack)}: Next / Previous",
+            $"{Keys(map.NudgePlus, map.NudgeMinus)}: Offset   {Keys(map.ShowHelp)}: All keys",
+        ];
+        ShortcutHelp =
+        [
+            new(Keys(map.PlayPause), "Play / Pause"),
+            new(Keys(map.Escape), "Emergency Stop. In fullscreen: leave fullscreen first"),
+            new(Keys(map.Fullscreen, map.FullscreenAlt), "Fullscreen on / off"),
+            new(Keys(map.SeekBackward, map.SeekForward), "Seek backward / forward"),
+            new(Keys(map.VolumeUp, map.VolumeDown), "Volume up / down"),
+            new(Keys(map.ToggleMute), "Mute on / off"),
+            new(Keys(map.NextTrack, map.PrevTrack), "Next / previous video"),
+            new(Keys(map.NudgePlus, map.NudgeMinus), "Offset up / down"),
+            new(Keys(map.ToggleOverrides), "Script settings"),
+            new(Keys(map.SetLoopA, map.SetLoopB, map.ClearLoop), "Loop start / end / remove"),
+            new(Keys(map.ShowHelp), "This list"),
+        ];
+        FullscreenHint = $"Move the mouse to the bottom of the screen to show the controls. Press {Keys(map.Escape)} to leave fullscreen.";
+    }
+
     [RelayCommand]
     private void ToggleShortcutHelp() => ShowShortcutHelp = !ShowShortcutHelp;
 
@@ -293,3 +330,5 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void NavigateToSettings() => SelectedNavIndex = 4;
 }
+
+public sealed record ShortcutHelpEntry(string Keys, string Action);

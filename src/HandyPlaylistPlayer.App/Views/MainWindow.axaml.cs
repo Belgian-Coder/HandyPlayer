@@ -30,12 +30,22 @@ public partial class MainWindow : Window
             if (dispatcher == null) return;
             var json = await dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.Keybindings));
             if (!string.IsNullOrEmpty(json))
-                _keybindings = KeybindingMap.FromJson(json);
+                ReloadKeybindings(KeybindingMap.FromJson(json));
         }
         catch { /* use defaults */ }
     }
 
-    public void ReloadKeybindings(KeybindingMap map) => _keybindings = map;
+    public void ReloadKeybindings(KeybindingMap map)
+    {
+        _keybindings = map;
+        (DataContext as MainViewModel)?.ShowKeys(map);
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        (DataContext as MainViewModel)?.ShowKeys(_keybindings);
+    }
 
     private WindowState _stateBeforeFullscreen;
 

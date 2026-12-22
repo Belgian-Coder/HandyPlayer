@@ -115,6 +115,12 @@
                 <!-- Transport Controls — smooth auto-hide in fullscreen -->
                 <StackPanel Grid.Row="1" Margin="8,2,8,2" Spacing="2"
                             x:Name="TransportControls" ClipToBounds="True">
+                    <StackPanel.Styles>
+                        <!-- Screen readers read what a button does, also when it only shows a picture -->
+                        <Style Selector="Button">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding $self.(ToolTip.Tip)}" x:CompileBindings="False" />
+                        </Style>
+                    </StackPanel.Styles>
                     <StackPanel.Transitions>
                         <Transitions>
                             <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseInOut" />
@@ -202,7 +208,7 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <TextBlock Text="Sub" VerticalAlignment="Center" FontSize="{StaticResource FontSizeCaption}" />
+                        <TextBlock Text="Subtitles" VerticalAlignment="Center" FontSize="{StaticResource FontSizeCaption}" />
                         <ComboBox ItemsSource="{Binding SubtitleTracks}"
                                   SelectedItem="{Binding SelectedSubtitleTrack}"
                                   Width="160" FontSize="{StaticResource FontSizeSmall}">
@@ -216,8 +222,8 @@
 
                     <!-- One line when it fits. In a narrow window the right part moves to a second line. -->
                     <WrapPanel ItemsAlignment="Justify" ItemSpacing="8" LineSpacing="2">
-                        <WrapPanel LineSpacing="2">
-                          <StackPanel Orientation="Horizontal">
+                        <WrapPanel LineSpacing="2" VerticalAlignment="Center">
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <!-- Previous -->
                             <Button Command="{Binding PreviousTrackCommand}"
                                     Padding="8,6" Margin="0,0,2,0" ToolTip.Tip="Previous Track"
@@ -308,7 +314,7 @@
                         <!-- Time Display -->
                         <TextBlock Text="{Binding TimeDisplay}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <WrapPanel LineSpacing="2">
+                        <WrapPanel LineSpacing="2" VerticalAlignment="Center">
                             <!-- Speed control: [−] 1× [+] -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
                                         Spacing="1" Margin="6,0,4,0"
@@ -323,7 +329,7 @@
                                         Command="{Binding IncreaseSpeedCommand}"
                                         ToolTip.Tip="Increase Speed" />
                             </StackPanel>
-                          <StackPanel Orientation="Horizontal">
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <!-- Queue toggle -->
                             <Button Padding="8,6" Margin="0,0,2,0"
                                     Command="{Binding QueuePanel.TogglePanelCommand}"
@@ -341,7 +347,7 @@
                                     ToolTip.Tip="Script settings: range, offset, intensity (O)">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
                                     <PathIcon Data="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z" Width="14" Height="14" />
-                                    <TextBlock Text="Script" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
+                                    <TextBlock Text="Script settings" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                             <!-- EQ toggle -->
@@ -358,7 +364,7 @@
                                     ToolTip.Tip="Audio and subtitles">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
                                     <PathIcon Data="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z" Width="14" Height="14" />
-                                    <TextBlock Text="Audio" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
+                                    <TextBlock Text="Audio &amp; subtitles" FontSize="{StaticResource FontSizeSmall}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                           </StackPanel>

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
@@ -47,6 +48,41 @@ public sealed class NarrowWindowTests(UiFixture ui)
             vm.IsDeviceConnected = false;
             vm.CurrentScript = null;
             vm.LoopStartMs = vm.LoopEndMs = null;
+            UiDriver.Pump();
+        }
+    });
+
+    /// <summary>In a wide window the bar is one line, and a screen reader can name every button in it.</summary>
+    [Fact]
+    public Task PlayerButtons_StandOnOneLine_AndHaveNames() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        var player = d.Window.GetVisualDescendants().OfType<PlayerView>().Single();
+        var vm = (PlayerViewModel)player.DataContext!;
+        var (width, wasOpen, settingsOpen) = (d.Window.Width, vm.QueuePanel.IsVisible, vm.OverrideControls.IsPanelVisible);
+        try
+        {
+            d.Window.Width = 1600;
+            vm.QueuePanel.IsVisible = false;
+            vm.IsDeviceConnected = true;
+            UiDriver.Pump();
+            d.Screenshot("wide");
+            var bar = player.FindControl<StackPanel>("TransportControls")!;
+            var buttons = bar.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.TemplatedParent == null).ToList();
+            Assert.True(buttons.Count > 8, $"only {buttons.Count} buttons found");
+            var middles = buttons.Select(b => b.TranslatePoint(new(0, b.Bounds.Height / 2), d.Window)!.Value.Y).ToList();
+            Assert.True(middles.Max() - middles.Min() <= 2, $"buttons stand between {middles.Min()} and {middles.Max()}");
+            Assert.All(buttons, b => Assert.False(string.IsNullOrEmpty(AutomationProperties.GetName(b)), $"{ToolTip.GetTip(b)} has no name"));
+            vm.OverrideControls.IsPanelVisible = true;
+            UiDriver.Pump();
+            d.Screenshot("script settings");
+        }
+        finally
+        {
+            d.Window.Width = width;
+            vm.QueuePanel.IsVisible = wasOpen;
+            vm.OverrideControls.IsPanelVisible = settingsOpen;
+            vm.IsDeviceConnected = false;
             UiDriver.Pump();
         }
     });

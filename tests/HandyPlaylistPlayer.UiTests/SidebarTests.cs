@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Headless;
+using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.App.Views;
+using HandyPlaylistPlayer.Core.Models;
 using Xunit;
 
 namespace HandyPlaylistPlayer.UiTests;
@@ -23,5 +26,31 @@ public sealed class SidebarTests(UiFixture ui)
         d.Screenshot("mouse rests");
         await d.ClickAsync("Nav.Library");
         await d.ClickAsync("Nav.NowPlaying");
+    });
+
+    /// <summary>The sidebar and the key list name the keys that are set, not the standard ones.</summary>
+    [Fact]
+    public Task ShortcutTexts_FollowTheKeysOfTheUser() => ui.RunAsync(d =>
+    {
+        var window = (MainWindow)d.Window;
+        var vm = (MainViewModel)window.DataContext!;
+        try
+        {
+            window.ReloadKeybindings(new KeybindingMap { PlayPause = "K", Escape = "OemPeriod" });
+            UiDriver.Pump();
+            Assert.Contains("K: Play / Pause", vm.ShortcutHints);
+            Assert.Contains(".: Emergency Stop", vm.ShortcutHints);
+            Assert.Contains(new ShortcutHelpEntry("K", "Play / Pause"), vm.ShortcutHelp);
+            Assert.Contains("Press . to leave", vm.FullscreenHint);
+        }
+        finally
+        {
+            window.ReloadKeybindings(new KeybindingMap());
+        }
+        vm.ShowShortcutHelp = true;
+        UiDriver.Pump();
+        d.Screenshot("key list");
+        vm.ShowShortcutHelp = false;
+        return Task.CompletedTask;
     });
 }
