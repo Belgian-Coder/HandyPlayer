@@ -191,7 +191,7 @@ public partial class MainWindow : Window
     }
 
     private static bool IsMoving(MainViewModel vm) =>
-        vm.Player.IsPlaying || vm.Player.IsDeviceStopMissing || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+        vm.Player.IsPlaying || vm.Player.IsLoading || vm.Player.IsDeviceStopMissing || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
 
     private static bool IsListKey(Key key, bool onPlayerPage) => key switch
     {
