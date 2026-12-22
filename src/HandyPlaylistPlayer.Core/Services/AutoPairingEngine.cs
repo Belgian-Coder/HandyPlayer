@@ -133,7 +133,9 @@ public class AutoPairingEngine(
 
             foreach (var s in _scripts)
             {
-                var normalized = _normalizer.Normalize(s.Filename + s.Extension);
+                var normalized = _normalizer.Normalize(
+                    // "Video.mp4.funscript" belongs to "Video.mp4"
+                    LibraryIndexer.IsVideoFile(Path.GetExtension(s.Filename)) ? s.Filename : s.Filename + s.Extension);
                 if (normalized.Length == 0) continue; // a name of only tags matches nothing
                 any.TryAdd(normalized, s);
 

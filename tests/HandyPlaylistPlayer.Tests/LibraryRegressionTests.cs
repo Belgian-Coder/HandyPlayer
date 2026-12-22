@@ -57,21 +57,13 @@ public sealed class LibraryRegressionTests
                     throw new UnauthorizedAccessException($"Access denied: {path}");
                 return inner.Directory.EnumerateFiles(path, ci.ArgAt<string>(1), ci.ArgAt<EnumerationOptions>(2));
             });
-        dir.EnumerateDirectories(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<EnumerationOptions>())
-            .Returns(ci =>
-            {
-                var path = ci.ArgAt<string>(0);
-                if (string.Equals(path.TrimEnd('\\', '/'), lockedDir.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
-                    throw new UnauthorizedAccessException($"Access denied: {path}");
-                return inner.Directory.EnumerateDirectories(path, ci.ArgAt<string>(1), ci.ArgAt<EnumerationOptions>(2));
-            });
-
         dir.ResolveLinkTarget(Arg.Any<string>(), Arg.Any<bool>()).Returns((IFileSystemInfo?)null);
 
         var fs = Substitute.For<IFileSystem>();
         fs.Directory.Returns(dir);
         fs.File.Returns(inner.File);
         fs.FileInfo.Returns(inner.FileInfo);
+        fs.DirectoryInfo.Returns(inner.DirectoryInfo);
         fs.Path.Returns(inner.Path);
         return fs;
     }

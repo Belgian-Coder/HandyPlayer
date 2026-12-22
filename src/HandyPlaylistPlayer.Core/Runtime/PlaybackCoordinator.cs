@@ -42,6 +42,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public DeviceConnectionState DeviceState => _deviceBackend?.ConnectionState ?? DeviceConnectionState.Disconnected;
     public bool IsStreamingMode => _deviceBackend?.IsStreamingMode ?? false;
     public FunscriptDocument? CurrentScript => _currentScript;
+    public bool IsPatternMode => _isPatternMode;
     public int StopCount => Volatile.Read(ref _stopCount);
 
     private double _playbackRate = 1.0;

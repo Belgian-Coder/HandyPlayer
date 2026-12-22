@@ -202,10 +202,11 @@ public class LibraryIndexer(
     /// </summary>
     private async Task KeepDataOfOtherRowsAsync(int rootId, HashSet<string> found, List<(string Dir, string ReadAs)> repeatedDirs)
     {
-        var others = (await mediaRepo.GetByLibraryRootAsync(rootId)).Where(r => !found.Contains(r.FullPath)).ToList();
+        var others = (await mediaRepo.GetByLibraryRootAsync(rootId)).Where(r => !found.Contains(r.FullPath))
+            .OrderByDescending(r => r.IsScript).ToList(); // scripts first, so a video finds the script it was paired with
         if (others.Count == 0) return;
 
-        var foundAnyCase = found.ToLookup(p => p, StringComparer.OrdinalIgnoreCase);
+        var foundAnyCase = found.ToLookup(p => p, PathComparer);
         Dictionary<string, int>? ids = null;
         foreach (var row in others)
         {
@@ -214,18 +215,22 @@ public class LibraryIndexer(
             {
                 var link = repeatedDirs.FirstOrDefault(d => IsUnderAnyDirectory(path, [d.Dir]));
                 if (link.Dir == null) break;
-                path = link.ReadAs + path[link.Dir.Length..];
+                path = link.ReadAs.TrimEnd(fileSystem.Path.DirectorySeparatorChar) + path[link.Dir.Length..];
             }
 
             if (foundAnyCase[path].FirstOrDefault() is { } samePath)
             {
                 ids ??= (await mediaRepo.GetAllAsync()).ToDictionary(m => m.FullPath, m => m.Id);
                 if (ids.TryGetValue(samePath, out var id)) await mediaRepo.MergeIntoAsync(row.Id, id);
+                else found.Add(row.FullPath); // the file could not be read this time, so this row is all there is
             }
             else if (fileSystem.File.Exists(row.FullPath))
                 found.Add(row.FullPath); // in another library folder: the scan of that folder takes it over
         }
     }
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
     private static StringComparer PathComparer =>
         OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
@@ -249,7 +254,7 @@ public class LibraryIndexer(
         var visited = new Dictionary<string, string>(PathComparer);
         var folders = new Stack<(string Dir, string Real)>();
         var links = new Queue<(string Dir, string Real)>(); // read last, so files keep their real path
-        folders.Push((rootPath, fileSystem.Directory.ResolveLinkTarget(rootPath, true)?.FullName ?? rootPath));
+        folders.Push((rootPath, LinkTarget(rootPath, out var rootTarget) ? rootTarget ?? rootPath : rootPath));
 
         while (folders.Count > 0 || links.Count > 0)
         {
@@ -269,11 +274,18 @@ public class LibraryIndexer(
                         files.Add((f, ext));
                 }
 
-                foreach (var sub in fileSystem.Directory.EnumerateDirectories(dir, "*", options))
+                foreach (var info in fileSystem.DirectoryInfo.New(dir).EnumerateDirectories("*", options))
                 {
+                    var sub = fileSystem.Path.Combine(dir, info.Name);
                     var subReal = fileSystem.Path.Combine(real, fileSystem.Path.GetFileName(sub));
                     // Null for normal folders, also for cloud folders and other reparse points that are no link.
-                    var target = fileSystem.Directory.ResolveLinkTarget(subReal, true)?.FullName;
+                    string? target = null;
+                    // Listing the folder already told which ones can be a link: no extra question to a network share.
+                    if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) && !LinkTarget(subReal, out target))
+                    {
+                        unreadableDirs.Add(sub); // only this folder: the ones beside it are read as usual
+                        continue;
+                    }
 
                     if (otherRoots.Contains(FolderKey(sub)))
                         visited.TryAdd(FolderKey(target ?? subReal), sub);
@@ -295,6 +307,24 @@ public class LibraryIndexer(
         return (files, unreadableDirs, repeatedDirs);
     }
 
+    /// <summary>False when it is a link that cannot be followed, for example one that the network share does not allow.</summary>
+    private bool LinkTarget(string dir, out string? target)
+    {
+        target = null;
+        // Windows gives an error for a whole drive or share, and those are no links.
+        if (FolderKey(dir) == FolderKey(fileSystem.Path.GetPathRoot(dir) ?? "/")) return true;
+        try
+        {
+            target = fileSystem.Directory.ResolveLinkTarget(dir, true)?.FullName;
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            logger.LogWarning(ex, "Cannot follow the link {Dir}", dir);
+            return false;
+        }
+    }
+
     private bool IsUnderAnyDirectory(string filePath, List<string> dirs)
     {
         var sep = fileSystem.Path.DirectorySeparatorChar;
@@ -302,8 +332,8 @@ public class LibraryIndexer(
         foreach (var dir in dirs)
         {
             var normalizedDir = dir.TrimEnd(sep, altSep);
-            if (filePath.StartsWith(normalizedDir + sep, StringComparison.OrdinalIgnoreCase)
-                || filePath.StartsWith(normalizedDir + altSep, StringComparison.OrdinalIgnoreCase))
+            if (filePath.StartsWith(normalizedDir + sep, PathComparison)
+                || filePath.StartsWith(normalizedDir + altSep, PathComparison))
             {
                 return true;
             }
