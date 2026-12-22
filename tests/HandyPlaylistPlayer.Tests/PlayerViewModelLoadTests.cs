@@ -6,6 +6,7 @@ using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
 using HandyPlaylistPlayer.Core.Features.Playback.LoadMedia;
 using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
 using HandyPlaylistPlayer.Core.Features.Playback.Seek;
+using HandyPlaylistPlayer.Core.Features.Playback.Stop;
 using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
@@ -32,14 +33,15 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         new Dictionary<string, string?> { [SettingKeys.SaveLastPosition] = "true" });
     private PlayerViewModel _player = null!;
 
-    private void CreateViewModel() => avalonia.RunOnUiThread(() =>
+    private void CreateViewModel(IQueueService? queue = null) => avalonia.RunOnUiThread(() =>
     {
         _queue.Items.Returns(new ObservableCollection<QueueItem>());
+        queue ??= _queue;
         var mpv = Substitute.For<IVideoPlayer>();
         mpv.GetTracks().Returns(new List<MpvTrack>());
-        _player = new PlayerViewModel(_dispatcher, _coordinator, _queue, CreateHandy(), mpv,
+        _player = new PlayerViewModel(_dispatcher, _coordinator, queue, CreateHandy(), mpv,
             new OverrideControlsViewModel(_coordinator, _dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
-            new QueuePanelViewModel(_queue, _dispatcher), _media,
+            new QueuePanelViewModel(queue, _dispatcher), _media,
             Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance);
         Dispatcher.UIThread.RunJobs();
     });
@@ -74,6 +76,81 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             avalonia.RunOnUiThread(() => Dispatcher.UIThread.RunJobs());
             await Task.Delay(10, TestContext.Current.CancellationToken);
         }
+    }
+
+    private async Task<QueueService> PlayFromAQueue()
+    {
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(1)]);
+            queue.JumpTo(0);
+        });
+        await Pump();
+        _dispatcher.ClearReceivedCalls();
+        return queue;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemovingThePlayingVideo_StopsIt_AndKeepsItsPosition(bool clear)
+    {
+        var queue = await PlayFromAQueue();
+        avalonia.RunOnUiThread(() =>
+        {
+            _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 123_000L);
+            Dispatcher.UIThread.RunJobs();
+            _media.ClearReceivedCalls();
+            if (clear) queue.Clear();
+            else queue.Remove(0);
+        });
+        await Pump();
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 0L); // stopping goes back to 0
+        await Pump();
+
+        await _dispatcher.Received(1).SendAsync(Arg.Any<StopPlaybackCommand>(), Arg.Any<CancellationToken>());
+        await _media.Received(1).SaveLastPositionAsync(1, 123_000);
+        await _media.DidNotReceive().SaveLastPositionAsync(1, 0);
+        Assert.Empty(_player.CurrentVideoPath);
+    }
+
+    [Fact]
+    public async Task ReplacingTheQueue_PlaysTheNewVideo_WithoutAStop()
+    {
+        var queue = await PlayFromAQueue();
+
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Clear();
+            queue.Enqueue([Item(2), Item(3)]);
+            queue.Next();
+        });
+        await Pump();
+
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<StopPlaybackCommand>(), Arg.Any<CancellationToken>());
+        await _dispatcher.Received(1).SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+        Assert.Equal("/v/2.mp4", _player.CurrentVideoPath);
+    }
+
+    [Fact]
+    public async Task MissingFileOfAPausedSession_IsSkipped_WithoutPlayingTheNextVideo()
+    {
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        HoldLoad(1).SetException(new FileNotFoundException());
+
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(1), Item(2)]);
+            _player.LoadNextItemPaused = true;
+            queue.JumpTo(0);
+        });
+        await Pump();
+
+        Assert.Equal("/v/2.mp4", _player.CurrentVideoPath);
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

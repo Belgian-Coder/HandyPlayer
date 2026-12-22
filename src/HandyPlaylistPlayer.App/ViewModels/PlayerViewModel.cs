@@ -476,6 +476,7 @@ public partial class PlayerViewModel : ObservableObject
         {
             if (item != null)
             {
+                var paused = LoadNextItemPaused;
                 try
                 {
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
@@ -498,8 +499,13 @@ public partial class PlayerViewModel : ObservableObject
                         skipCount++;
                         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                             StatusText = "File not found — skipping");
+                        // A session that was closed paused must not start the next video by itself.
+                        LoadNextItemPaused = paused;
                         if (_queue.Next() == null)
+                        {
+                            LoadNextItemPaused = false;
                             ShowError(ex, "Playback failed");
+                        }
                     }
                     else
                     {
@@ -511,10 +517,39 @@ public partial class PlayerViewModel : ObservableObject
             else
             {
                 skipCount = 0;
+                // Clear() is also how the queue is replaced, so look again when the new items are in.
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (_queue.CurrentItem == null) SafeFireAndForget(CloseRemovedVideoAsync());
+                });
             }
         };
 
         SafeFireAndForget(LoadSeekStepAsync());
+    }
+
+    /// <summary>The video that played is no longer in the queue: stop it and the device, and forget it.</summary>
+    private async Task CloseRemovedVideoAsync()
+    {
+        _loadVersion++; // a load that still runs must not play
+        // Takes position and watch time now: stopping goes back to 0, and that must not be saved.
+        var saving = SaveProgressAsync();
+        _mediaJustEnded = false;
+        if (CurrentVideoPath.Length > 0)
+        {
+            // A pattern runs on its own script and goes on.
+            var pattern = _coordinator.State == PlaybackState.Playing
+                && !ReferenceEquals(_coordinator.CurrentScript, CurrentScript);
+            CurrentVideoPath = string.Empty;
+            CurrentScriptPath = string.Empty;
+            CurrentScript = null;
+            IsScriptUnreadable = false;
+            _currentScriptFileId = 0;
+            OverrideControls.CurrentVideoId = 0;
+            OverrideControls.CurrentScriptId = 0;
+            if (!pattern) await Stop();
+        }
+        await saving;
     }
 
     private async Task LoadPlayerUiSettingsAsync()
