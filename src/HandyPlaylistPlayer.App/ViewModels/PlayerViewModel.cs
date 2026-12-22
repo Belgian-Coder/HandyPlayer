@@ -296,7 +296,8 @@ public partial class PlayerViewModel : ObservableObject
             // A-B Loop: seek back to A when position reaches B
             var loopStart = LoopStartMs;
             var loopEnd = LoopEndMs;
-            if (loopStart.HasValue && loopEnd.HasValue && posMs >= loopEnd.Value)
+            if (loopStart.HasValue && loopEnd.HasValue && posMs >= loopEnd.Value
+                && _coordinator.State == PlaybackState.Playing)
             {
                 if (Interlocked.CompareExchange(ref _loopSeekFlag, 1, 0) == 0)
                 {
@@ -1356,8 +1357,14 @@ public partial class PlayerViewModel : ObservableObject
             LoopStartMs = 0;
         }
         LoopEndMs = (long)SeekPosition;
+        // A loop needs two different points
+        if (LoopEndMs == LoopStartMs)
+        {
+            LoopEndMs = null;
+            return;
+        }
         // If B is before A, swap
-        if (LoopEndMs <= LoopStartMs)
+        if (LoopEndMs < LoopStartMs)
         {
             (LoopStartMs, LoopEndMs) = (LoopEndMs, LoopStartMs);
         }
@@ -1375,6 +1382,13 @@ public partial class PlayerViewModel : ObservableObject
     public void ToggleOverridePanel() => OverrideControls.TogglePanelCommand.Execute(null);
 
     private double _preMuteVolume;
+
+    /// <summary>The volume cap changed: move the slider so the video stays as loud as it was.</summary>
+    public void RescaleVolume(double factor)
+    {
+        _preMuteVolume = Math.Min(1.0, _preMuteVolume * factor);
+        Volume = Math.Min(1.0, Volume * factor);
+    }
 
     public void HandleVolumeUp() => Volume = Math.Min(1.0, Volume + 0.05);
     public void HandleVolumeDown() => Volume = Math.Max(0.0, Volume - 0.05);

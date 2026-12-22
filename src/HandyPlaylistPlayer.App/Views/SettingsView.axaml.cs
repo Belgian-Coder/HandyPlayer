@@ -54,7 +54,12 @@ public partial class SettingsView : UserControl
     {
         if (DataContext is not SettingsViewModel vm || !vm.IsCapturingKey) return;
 
-        if (e.Key == Key.Escape)
+        if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
+            or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
+        {
+            // A modifier on its own is not a shortcut: keep waiting.
+        }
+        else if (e.Key == Key.Escape)
         {
             vm.CancelKeyCaptureCommand.Execute(null);
         }

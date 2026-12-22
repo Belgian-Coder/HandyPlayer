@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.Threading;
 
 namespace HandyPlaylistPlayer.Media.Mpv;
 
@@ -14,6 +15,7 @@ namespace HandyPlaylistPlayer.Media.Mpv;
 public class MpvVideoView : NativeControlHost
 {
     private IntPtr _windowHandle;
+    private Action<IntPtr>? _whenHandleReady;
 
     /// <summary>
     /// The native window handle (HWND on Windows, NSView* on macOS).
@@ -21,12 +23,33 @@ public class MpvVideoView : NativeControlHost
     /// </summary>
     public IntPtr WindowHandle => _windowHandle;
 
+    /// <summary>Calls <paramref name="start"/> once: now, or as soon as the native handle exists.</summary>
+    public void WhenHandleReady(Action<IntPtr> start)
+    {
+        _whenHandleReady = start;
+        StartIfReady();
+    }
+
+    internal void OnHandleCreated(IntPtr handle)
+    {
+        _windowHandle = handle;
+        // Posted: the host attaches the native control after CreateNativeControlCore returns.
+        Dispatcher.UIThread.Post(StartIfReady);
+    }
+
+    private void StartIfReady()
+    {
+        if (_windowHandle == IntPtr.Zero || _whenHandleReady is not { } start) return;
+        _whenHandleReady = null;
+        start(_windowHandle);
+    }
+
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
         if (OperatingSystem.IsWindows())
         {
             var hwnd = Win32.CreateChildWindow(parent.Handle);
-            _windowHandle = hwnd;
+            OnHandleCreated(hwnd);
             return new PlatformHandle(hwnd, "HWND");
         }
 
@@ -38,6 +61,7 @@ public class MpvVideoView : NativeControlHost
         if (OperatingSystem.IsMacOS() && _windowHandle != IntPtr.Zero)
             ObjC.SetWantsLayer(_windowHandle, true);
 
+        OnHandleCreated(_windowHandle);
         return baseHandle;
     }
 

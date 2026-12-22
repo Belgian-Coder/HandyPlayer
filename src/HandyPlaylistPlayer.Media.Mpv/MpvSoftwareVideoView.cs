@@ -46,15 +46,32 @@ public class MpvSoftwareVideoView : Control
         var width = Math.Max(1, (int)Bounds.Width);
         var height = Math.Max(1, (int)Bounds.Height);
 
-        if (_bitmap == null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
-            _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormats.Rgba8888, AlphaFormat.Premul);
+        var bitmap = EnsureBitmap(width, height);
 
-        using (var fb = _bitmap.Lock())
+        using (var fb = bitmap.Lock())
         {
             _adapter.RenderSoftwareFrame(fb.Address, width, height, fb.RowBytes);
         }
 
-        context.DrawImage(_bitmap, new Rect(0, 0, width, height));
+        context.DrawImage(bitmap, new Rect(0, 0, width, height));
+    }
+
+    // Replaced and released on the UI thread only, so never while Render is using the bitmap.
+    internal WriteableBitmap EnsureBitmap(int width, int height)
+    {
+        if (_bitmap == null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
+        {
+            _bitmap?.Dispose();
+            _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormats.Rgba8888, AlphaFormat.Premul);
+        }
+        return _bitmap;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _bitmap?.Dispose();
+        _bitmap = null;
     }
 
     public void Detach()

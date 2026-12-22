@@ -334,7 +334,7 @@
                                     <ComboBoxItem Content="GPU-Next (modern renderer)" />
                                 </ComboBox>
                                 <TextBlock Grid.Column="1"
-                                           Text="GPU-Next is the modern mpv renderer with better GLSL shader support and improved HDR. Required for MetalFX and recommended for AI upscaling."
+                                           Text="GPU-Next is the modern mpv renderer with better GLSL shader support and improved HDR. Recommended for AI upscaling."
                                            FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                             </Grid>
                         </StackPanel>
@@ -523,8 +523,8 @@
                                 <ComboBoxItem Content="nlmeans — denoise + sharpen (any GPU)" />
                                 <ComboBoxItem Content="Anime4K Fast — Mode C (anime, mid GPU)" />
                                 <ComboBoxItem Content="Anime4K Quality — Mode A (anime, high GPU)" />
-                                <ComboBoxItem Content="MetalFX Spatial — Apple HW (macOS only)"
-                                              IsEnabled="{Binding IsMetalFxSupported}" />
+                                <!-- Not offered (mpv has no MetalFX); keeps the numbers of the choices below -->
+                                <ComboBoxItem IsVisible="False" IsEnabled="False" />
                                 <ComboBoxItem Content="Auto Fast — denoise + FSR + sharpen (any GPU)" />
                                 <ComboBoxItem Content="Auto Quality — denoise + FSRCNNX + sharpen (mid GPU)" />
                             </ComboBox>
@@ -682,6 +682,9 @@
                     <StackPanel Spacing="12" MaxWidth="600" Margin="0,12,0,0">
                         <TextBlock Text="Click a key binding to change it. Press Escape to cancel."
                                    FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" />
+                        <TextBlock Text="{Binding KeyCaptureMessage}" TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSizeBody}"
+                                   IsVisible="{Binding KeyCaptureMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
                         <ItemsControl ItemsSource="{Binding Keybindings}">
                             <ItemsControl.ItemTemplate>

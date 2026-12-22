@@ -170,7 +170,6 @@ public partial class SettingsViewModel : ObservableObject
             6  => "nlmeans: Adaptive denoising and sharpening. Reduces compression grain. Any GPU.",
             7  => "Anime4K Fast (Mode C): Upscale-only for animated content. Mid-range GPU. Not for live-action.",
             8  => "Anime4K Quality (Mode A): Restore + upscale for anime. High-end GPU required. Not for live-action.",
-            9  => "MetalFX Spatial: Apple Metal hardware upscaling. Requires macOS and GPU-Next renderer.",
             10 => "Auto Fast: nlmeans denoising → FSR spatial upscale → CAS sharpen. Good quality/performance balance for all content. Any GPU.",
             11 => "Auto Quality: nlmeans denoising → FSRCNNX CNN upscale → CAS sharpen. Best combined result for all content. Mid-range GPU recommended.",
             _  => ""
@@ -187,14 +186,12 @@ public partial class SettingsViewModel : ObservableObject
     public bool IsHandyBackend => SelectedBackendIndex == 0;
     private string SelectedBackend => SelectedBackendIndex == 0 ? BackendTypes.HandyApi : BackendTypes.Intiface;
 
-    /// <summary>True only on macOS — MetalFX Spatial is unavailable on other platforms.</summary>
-    public bool IsMetalFxSupported { get; } = OperatingSystem.IsMacOS();
-
     public ObservableCollection<LibraryRoot> LibraryRoots { get; } = [];
     public ObservableCollection<KeybindingEntry> Keybindings { get; } = [];
 
     [ObservableProperty] private KeybindingEntry? _editingKeybinding;
     [ObservableProperty] private bool _isCapturingKey;
+    [ObservableProperty] private string _keyCaptureMessage = "";
     private KeybindingMap _keybindingMap = new();
 
     /// <summary>Called from code-behind when a key is pressed during capture mode.</summary>
@@ -440,12 +437,13 @@ public partial class SettingsViewModel : ObservableObject
             });
         };
 
-        LoadSettingsAsync().ContinueWith(t =>
+        LoadSettingsAsync(startup: true).ContinueWith(t =>
             _logger.LogWarning(t.Exception!.InnerException, "LoadSettingsAsync failed"),
             TaskContinuationOptions.OnlyOnFaulted);
     }
 
-    private async Task LoadSettingsAsync()
+    /// <param name="startup">mpv was created with the saved settings: show them without applying them again.</param>
+    private async Task LoadSettingsAsync(bool startup = false)
     {
         try
         {
@@ -561,17 +559,37 @@ public partial class SettingsViewModel : ObservableObject
 
                 // MPV settings
                 if (mpvHw != null) MpvHardwareDecode = mpvHw != "no";
-                MpvGpuApiIndex = mpvGpuApi switch { "d3d11" => 1, "vulkan" => 2, "opengl" => 3, _ => 0 };
+                var gpuApiIndex = mpvGpuApi switch { "d3d11" => 1, "vulkan" => 2, "opengl" => 3, _ => 0 };
+                var voBackendIndex = mpvVoBackend == "gpu-next" ? 1 : 0;
+                var volumeMax = int.TryParse(mpvVolumeMax, out var vmax) && vmax >= 100 ? vmax : MpvVolumeMax;
+                if (startup)
+                {
+                    // Backing fields: the setters would reload the video, ask for a restart or move the volume.
+#pragma warning disable MVVMTK0034
+                    _mpvGpuApiIndex = gpuApiIndex;
+                    if (mpvIccProfile != null) _mpvIccProfile = mpvIccProfile == "true";
+                    _mpvVoBackendIndex = voBackendIndex;
+                    _mpvVolumeMax = volumeMax;
+#pragma warning restore MVVMTK0034
+                    OnPropertyChanged(nameof(MpvGpuApiIndex));
+                    OnPropertyChanged(nameof(MpvIccProfile));
+                    OnPropertyChanged(nameof(MpvVoBackendIndex));
+                    OnPropertyChanged(nameof(MpvVolumeMax));
+                }
+                else
+                {
+                    MpvGpuApiIndex = gpuApiIndex;
+                    if (mpvIccProfile != null) MpvIccProfile = mpvIccProfile == "true";
+                    MpvVoBackendIndex = voBackendIndex;
+                    MpvVolumeMax = volumeMax;
+                }
                 if (mpvDeband != null) MpvDeband = mpvDeband == "true";
                 if (int.TryParse(mpvCacheMb, out var cacheMb) && cacheMb > 0) MpvDemuxerCacheMb = cacheMb;
                 if (mpvLoudnorm   != null) MpvLoudnorm   = mpvLoudnorm   == "true";
-                if (mpvIccProfile != null) MpvIccProfile = mpvIccProfile == "true";
                 MpvToneMappingIndex = mpvToneMapping switch
                 {
                     "bt.2446a" => 1, "hable" => 2, "reinhard" => 3, "clip" => 4, _ => 0
                 };
-                if (int.TryParse(mpvVolumeMax, out var vmax) && vmax >= 100) MpvVolumeMax = vmax;
-                MpvVoBackendIndex = mpvVoBackend == "gpu-next" ? 1 : 0;
                 MpvVideoSync       = mpvVideoSync       == "true";
                 MpvDither          = mpvDither          != "false"; // default true
                 MpvSubAuto         = mpvSubAuto         != "false"; // default true
@@ -594,7 +612,7 @@ public partial class SettingsViewModel : ObservableObject
                 ShowVolumeControl = showVolumeControl != "false";
 
                 // Load shader preset first (applying it live; mpv may not be initialized yet, that's fine)
-                var metalFxIncompatible = mpvShaderPreset == "MetalFxSpatial" && !OperatingSystem.IsMacOS();
+                var metalFxIncompatible = mpvShaderPreset == "MetalFxSpatial"; // mpv has no MetalFX
                 // Suppress MVVMTK0034: intentional backing-field writes during init to avoid triggering
                 // the property-change handlers (which would clear the shader we're in the process of loading).
 #pragma warning disable MVVMTK0034
@@ -608,7 +626,6 @@ public partial class SettingsViewModel : ObservableObject
                     "NLMeans"        => 6,
                     "Anime4KFast"    => 7,
                     "Anime4KQuality" => 8,
-                    "MetalFxSpatial" => OperatingSystem.IsMacOS() ? 9 : 0,
                     "AutoFast"       => 10,
                     "AutoQuality"    => 11,
                     _                => 0,
@@ -947,10 +964,11 @@ public partial class SettingsViewModel : ObservableObject
         _mpvAdapter.SetLiveProperty("tone-mapping", tm);
     }
 
-    partial void OnMpvVolumeMaxChanged(int value)
+    partial void OnMpvVolumeMaxChanged(int oldValue, int newValue)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvVolumeMax, value.ToString()));
-        _mpvAdapter.UpdateVolumeMax(value);
+        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvVolumeMax, newValue.ToString()));
+        _mpvAdapter.UpdateVolumeMax(newValue);
+        _playerViewModel.RescaleVolume((double)oldValue / newValue);
     }
 
     partial void OnMpvVoBackendIndexChanged(int value)
@@ -1045,7 +1063,6 @@ public partial class SettingsViewModel : ObservableObject
             GlslShaderPreset.NLMeans        => "nlmeans denoising applied.",
             GlslShaderPreset.Anime4KFast    => "Anime4K Fast applied.",
             GlslShaderPreset.Anime4KQuality => "Anime4K Quality applied.",
-            GlslShaderPreset.MetalFxSpatial => "MetalFX Spatial applied.",
             GlslShaderPreset.AutoFast       => "Auto Fast: Anime4K + CAS sharpening applied.",
             GlslShaderPreset.AutoQuality    => "Auto Quality: Anime4K full restore + CAS applied.",
             _ => "",
@@ -1772,7 +1789,9 @@ public partial class SettingsViewModel : ObservableObject
         AddEntry(nameof(map.SeekForward), map.SeekForward);
         AddEntry(nameof(map.SeekBackward), map.SeekBackward);
         AddEntry(nameof(map.NextTrack), map.NextTrack);
+        AddEntry(nameof(map.NextTrackAlt), map.NextTrackAlt);
         AddEntry(nameof(map.PrevTrack), map.PrevTrack);
+        AddEntry(nameof(map.PrevTrackAlt), map.PrevTrackAlt);
         AddEntry(nameof(map.NudgePlus), map.NudgePlus);
         AddEntry(nameof(map.NudgeMinus), map.NudgeMinus);
         AddEntry(nameof(map.ToggleOverrides), map.ToggleOverrides);
@@ -1798,6 +1817,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         if (entry == null) return;
         EditingKeybinding = entry;
+        KeyCaptureMessage = "";
         IsCapturingKey = true;
         entry.Key = "Press a key...";
     }
@@ -1805,6 +1825,13 @@ public partial class SettingsViewModel : ObservableObject
     public void ApplyCapturedKey(string keyName)
     {
         if (EditingKeybinding == null) return;
+
+        if (ActionUsing(keyName, EditingKeybinding.Action) is { } other)
+        {
+            KeyCaptureMessage = $"{KeybindingMap.KeyLabel(keyName)} is already used by {KeybindingMap.ActionDisplayNames[other]}.";
+            CancelKeyCapture();
+            return;
+        }
 
         EditingKeybinding.Key = keyName;
         IsCapturingKey = false;
@@ -1815,6 +1842,15 @@ public partial class SettingsViewModel : ObservableObject
 
         EditingKeybinding = null;
         _ = SaveKeybindingsAsync();
+    }
+
+    private string? ActionUsing(string keyName, string except)
+    {
+        var owner = KeybindingMap.ActionDisplayNames.Keys.FirstOrDefault(action => action != except
+            && (string?)typeof(KeybindingMap).GetProperty(action)?.GetValue(_keybindingMap) == keyName);
+        // The number pad's + and - count as the nudge keys without being saved.
+        if (owner == null && keyName is "Add" or "Subtract") owner = _keybindingMap.GetAction(keyName);
+        return owner == except ? null : owner;
     }
 
     [RelayCommand]
@@ -1834,6 +1870,7 @@ public partial class SettingsViewModel : ObservableObject
     private async Task ResetKeybindings()
     {
         _keybindingMap = new KeybindingMap();
+        KeyCaptureMessage = "";
         RefreshKeybindingEntries();
         await SaveKeybindingsAsync();
     }

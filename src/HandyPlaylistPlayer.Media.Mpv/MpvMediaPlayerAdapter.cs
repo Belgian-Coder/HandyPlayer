@@ -39,7 +39,6 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private readonly IntPtr _mpv;
     private readonly MpvSettings _settings;
     private GlslShaderPreset _shaderPreset;
-    private string _baseScale;   // user's configured scale filter; restored when leaving MetalFX
     private int _volumeMax;
     private volatile PlaybackState _state = PlaybackState.Stopped;
     private volatile bool _disposed;
@@ -136,10 +135,6 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         if (settings.IccProfileAuto)
             MpvInterop.SetOptionString(_mpv, "icc-profile-auto", "yes");
 
-        // MetalFX Spatial: override scale filter; macOS + gpu-next only
-        if (settings.ShaderPreset == GlslShaderPreset.MetalFxSpatial)
-            MpvInterop.SetOptionString(_mpv, "scale", "metalfx-spatia");
-
         // Video sync
         if (settings.VideoSync)
             MpvInterop.SetOptionString(_mpv, "video-sync", "display-resample");
@@ -157,7 +152,6 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
         _volumeMax = settings.VolumeMax;
         _shaderPreset = settings.ShaderPreset;
-        _baseScale = settings.Scale;
         DetectedHwDecoder = DetectHardwareDecoder(settings.HardwareDecode);
         _logger.LogInformation("mpv created. HW decode: {Hw}, Scale: {Scale}, VolumeMax: {VMax}, VO: {Vo}, Shaders: {Shaders}",
             settings.HardwareDecode, settings.Scale, settings.VolumeMax, settings.VoBackend, settings.ShaderPreset);
@@ -205,7 +199,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         // Apply pitch correction after initialization
         SetPitchCorrection(_settings.PitchCorrection);
 
-        // Apply GLSL shader preset after initialization (MetalFX uses --scale set in constructor, not GLSL files)
+        // Apply GLSL shader preset after initialization
         if (!UseSoftwareRendering)
         {
             var shaderPaths = GetShaderPaths(_shaderPreset);
@@ -451,15 +445,9 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     public void SetLiveProperty(string name, string value) =>
         MpvInterop.SetPropertyString(_mpv, name, value);
 
-    /// <summary>
-    /// Updates the standard scale filter and remembers it as the base scale.
-    /// This ensures that switching away from MetalFX restores the correct user-chosen filter.
-    /// </summary>
-    public void UpdateScale(string scale)
-    {
-        _baseScale = scale;
+    /// <summary>Updates the standard scale filter.</summary>
+    public void UpdateScale(string scale) =>
         MpvInterop.SetPropertyString(_mpv, "scale", scale);
-    }
 
     // ── GLSL shaders ──────────────────────────────────────────────────────
 
@@ -480,26 +468,11 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
     /// <summary>
     /// Switches the active shader preset at runtime — no restart needed.
-    /// MetalFX is handled by updating the "scale" property directly; all other presets
-    /// work via the glsl-shaders change-list command.
+    /// Presets work via the glsl-shaders change-list command.
     /// </summary>
     public void UpdateShadersLive(GlslShaderPreset newPreset)
     {
-        if (newPreset == GlslShaderPreset.MetalFxSpatial)
-        {
-            // MetalFX uses the scale filter — clear any GLSL files first, then set the filter.
-            SetGlslShaders([]);
-            MpvInterop.SetPropertyString(_mpv, "scale", "metalfx-spatia");
-        }
-        else
-        {
-            if (_shaderPreset == GlslShaderPreset.MetalFxSpatial)
-            {
-                // Switching away from MetalFX — restore the user's configured scale filter.
-                MpvInterop.SetPropertyString(_mpv, "scale", _baseScale);
-            }
-            SetGlslShaders(GetShaderPaths(newPreset));
-        }
+        SetGlslShaders(GetShaderPaths(newPreset));
         _shaderPreset = newPreset;
 
         // Force a redraw so paused video reflects the new shader immediately.
@@ -513,7 +486,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     /// <summary>
     /// Returns the absolute paths for the GLSL shader files in a given preset.
     /// Returns an empty array for presets that use no external GLSL files
-    /// (None uses the default scale filter; MetalFxSpatial uses the "scale" property).
+    /// (None and MetalFxSpatial, which mpv does not know: no upscaling).
     /// </summary>
     public static string[] GetShaderPaths(GlslShaderPreset preset)
     {
@@ -580,14 +553,14 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         return fileNames.Select(f => Path.Combine(dir, f)).ToArray();
     }
 
-    /// <summary>Updates the volume-max cap and re-scales the current volume proportionally.</summary>
+    /// <summary>Updates the volume-max cap. mpv's own volume stays, unless it is above the new cap.</summary>
     public void UpdateVolumeMax(int newMax)
     {
         if (newMax < 100) return;
-        var current = Volume; // read normalised [0,1] using old _volumeMax
+        var level = MpvInterop.GetPropertyDouble(_mpv, "volume");
         _volumeMax = newMax;
         MpvInterop.SetPropertyString(_mpv, "volume-max", newMax.ToString());
-        Volume = current;     // re-write using new _volumeMax so actual level is unchanged
+        MpvInterop.SetPropertyString(_mpv, "volume", Math.Min(level, newMax).ToString("F0"));
     }
 
     // ── Track selection ───────────────────────────────────────────────────
@@ -617,14 +590,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
     public void SetPitchCorrection(bool enabled)
     {
-        try
-        {
-            if (enabled)
-                SetLiveProperty("af-add", "scaletempo2");
-            else
-                SetLiveProperty("af-remove", "@scaletempo2");
-        }
-        catch { /* ignore if not supported */ }
+        SetLiveProperty("audio-pitch-correction", enabled ? "yes" : "no");
     }
 
     /// <summary>

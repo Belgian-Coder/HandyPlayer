@@ -48,6 +48,10 @@ public partial class MainWindow : Window
         var player = mainVm.Player;
         var action = _keybindings.GetAction(e.Key.ToString());
         if (action == null) return;
+        // Ctrl, Alt and Meta combinations are not shortcuts. Emergency Stop always works.
+        if (action != nameof(KeybindingMap.Escape)
+            && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0)
+            return;
 
         // On the other pages Space and Enter press the button that has the focus. On the player page the last clicked
         // button keeps the focus, and Space must play or pause.

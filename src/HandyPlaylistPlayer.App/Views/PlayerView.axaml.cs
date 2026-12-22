@@ -234,16 +234,12 @@ public partial class PlayerView : UserControl
             _mpvView = new MpvVideoView();
             VideoContainer.Children.Insert(0, _mpvView);
 
-            Dispatcher.UIThread.Post(() =>
+            Dispatcher.UIThread.Post(() => _mpvView?.WhenHandleReady(handle =>
             {
-                if (_mpvView == null || DataContext is not PlayerViewModel vm2) return;
-                if (_mpvView.WindowHandle != IntPtr.Zero)
-                {
-                    vm2.MpvAdapter!.SetWindowHandle(_mpvView.WindowHandle);
-                    if (OperatingSystem.IsWindows())
-                        ScheduleInputTransparency();
-                }
-            }, DispatcherPriority.Render);
+                vm.MpvAdapter.SetWindowHandle(handle);
+                if (OperatingSystem.IsWindows())
+                    ScheduleInputTransparency();
+            }), DispatcherPriority.Render);
         }
     }
 

@@ -53,9 +53,10 @@ internal static class ViewModelTestHelpers
     }
 
     internal static PlayerViewModel CreatePlayer(
-        IDispatcher dispatcher, HandyApiClient handy, IPairingRepository? pairingRepo = null)
+        IDispatcher dispatcher, HandyApiClient handy, IPairingRepository? pairingRepo = null,
+        IPlaybackCoordinator? coordinator = null)
     {
-        var coordinator = Substitute.For<IPlaybackCoordinator>();
+        coordinator ??= Substitute.For<IPlaybackCoordinator>();
         var queue = Substitute.For<IQueueService>();
         queue.Items.Returns(new ObservableCollection<QueueItem>());
         var mpv = Substitute.For<IVideoPlayer>();

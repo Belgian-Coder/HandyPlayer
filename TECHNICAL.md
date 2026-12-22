@@ -535,11 +535,10 @@ Magic strings are centralized in `Core/Constants.cs` and `Core/SettingKeys.cs`:
 | NLMeans | `nlmeans.glsl` + `nlmeans_sharpen.glsl` | Any content; adaptive denoising + sharpening |
 | Anime4K Fast | 5 `.glsl` files (Mode C) | Anime; upscale-only pipeline, 720p→1080p / 1080p→4K, mid-range GPU |
 | Anime4K Quality | 6 `.glsl` files (Mode A) | Anime; restore+upscale pipeline, highest quality, dedicated GPU + GPU-Next recommended |
-| MetalFX Spatial | `--scale=metalfx-spatia` option | macOS only; Apple hardware-accelerated upscaling via Metal, requires `gpu-next` |
 | Auto Fast | NLMeans + FSR + CAS | Any content; denoise → upscale → sharpen pipeline, any GPU |
 | Auto Quality | NLMeans + FSRCNNX + CAS | Any content; denoise → CNN upscale → sharpen pipeline, mid-range GPU |
 
-GLSL files are bundled in `Assets/Shaders/Anime4K/` and resolved at runtime via `AppContext.BaseDirectory`. MetalFX uses an mpv built-in scale option, not an external file. Platform incompatible presets (MetalFX on Windows/Linux) are rejected in `LoadMpvSettings()` and the ComboBoxItem is disabled in the UI at runtime.
+GLSL files are bundled in `Assets/Shaders/Anime4K/` and resolved at runtime via `AppContext.BaseDirectory`. mpv has no MetalFX scaler, so the `MetalFxSpatial` preset is not offered; a saved choice for it counts as no upscaling.
 
 **Supported media formats:**
 
@@ -767,7 +766,7 @@ chmod +x publish-mac.sh
 - `MpvVideoView` calls `[NSView setWantsLayer:YES]` via ObjC runtime on the NativeControlHost view — required for mpv GPU rendering to embed properly
 - `MpvMediaPlayerAdapter` forces `--gpu-api=opengl` on macOS — Vulkan/Metal GPU contexts don't reliably embed into an existing NSView via `--wid`
 - `--wid` is set as the NSView pointer (int64 string) before `mpv_initialize()`
-- Settings UI disables Windows-only GPU API options (d3d11) and macOS-only features (MetalFX) per platform
+- Settings UI disables Windows-only GPU API options (d3d11) per platform
 
 **Development builds (without publish script):**
 

@@ -2,6 +2,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.App.Views;
+using Avalonia.Headless;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Core.Models;
@@ -103,6 +105,52 @@ public sealed class AppJourneyTests(UiFixture ui)
         await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "device emergency stop");
         await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Stopped, "player stopped");
         Assert.Equal(PlaybackState.Stopped, d.Service<IPlaybackCoordinator>().State);
+    });
+
+    [Fact]
+    public Task Shortcuts_IgnoreCtrl_ButEmergencyStopDoesNot() => ui.RunAsync(async d =>
+    {
+        var folder = UiDriver.SeedFolder("modifiers", StrokeScript);
+        var library = d.Service<LibraryViewModel>();
+        library.PickFolderAsync = _ => Task.FromResult<string?>(folder);
+        await d.ClickAsync("Nav.Library");
+        await d.ClickAsync("Library.AddFolder");
+        await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == "modifiers"), "modifiers.mp4 listed");
+        await library.PlayItemCommand.ExecuteAsync(library.Items.First(i => i.MediaItem.Filename == "modifiers"));
+        await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Playing, "playing");
+        await d.ClickAsync("Nav.NowPlaying");
+        Assert.True(d.Find("Player.PlayPause").Focus());
+        ui.Player.Calls.Clear();
+        ui.Device.Calls.Clear();
+
+        d.Window.KeyPress(Key.M, RawInputModifiers.Control, PhysicalKey.M, null);
+        d.Window.KeyPress(Key.Space, RawInputModifiers.Alt, PhysicalKey.Space, null);
+        UiDriver.Pump();
+        Assert.True(d.Main.Player.Volume > 0, "Ctrl+M must not mute");
+        Assert.DoesNotContain("Pause", ui.Player.Calls);
+
+        d.Window.KeyPress(Key.Escape, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.Escape, null);
+        await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "device emergency stop");
+        await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Stopped, "player stopped");
+    });
+
+    [Fact]
+    public Task KeyCapture_WaitsPastAModifierKey() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Settings");
+        var settings = d.Service<SettingsViewModel>();
+        await d.WaitUntilAsync(() => d.Window.GetVisualDescendants().OfType<SettingsView>().Any()
+            && settings.Keybindings.Count > 0, "settings page");
+        var view = d.Window.GetVisualDescendants().OfType<SettingsView>().First();
+        var entry = settings.Keybindings.First(k => k.Action == "ToggleMute");
+
+        settings.StartKeyCaptureCommand.Execute(entry);
+        view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.LeftShift });
+        Assert.True(settings.IsCapturingKey);
+
+        settings.CancelKeyCaptureCommand.Execute(null);
+        Assert.Equal("M", entry.Key);
+        await d.ClickAsync("Nav.NowPlaying");
     });
 
     [Fact]

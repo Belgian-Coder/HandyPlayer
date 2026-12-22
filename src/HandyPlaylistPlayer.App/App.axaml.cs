@@ -351,7 +351,7 @@ public partial class App : Application
         services.AddSingleton<StatsViewModel>();
     }
 
-    private static MpvSettings LoadMpvSettings(string dbPath)
+    internal static MpvSettings LoadMpvSettings(string dbPath)
     {
         if (!File.Exists(dbPath))
             return new MpvSettings();
@@ -372,6 +372,10 @@ public partial class App : Application
             int    volumeMax    = 100;
             string voBackend    = "gpu";
             var    shaderPreset = HandyPlaylistPlayer.Core.Models.GlslShaderPreset.None;
+            bool   videoSync    = false;
+            bool   dither       = true;
+            bool   subAuto      = true;
+            bool   pitchCorrection = true;
 
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT key, value FROM app_settings WHERE key LIKE 'mpv_%'";
@@ -398,16 +402,20 @@ public partial class App : Application
                         if (Enum.TryParse<HandyPlaylistPlayer.Core.Models.GlslShaderPreset>(value, true, out var sp))
                             shaderPreset = sp;
                         break;
+                    case SettingKeys.MpvVideoSync:       videoSync = value == "true"; break;
+                    case SettingKeys.MpvDither:          dither = value != "false"; break;
+                    case SettingKeys.MpvSubAuto:         subAuto = value != "false"; break;
+                    case SettingKeys.MpvPitchCorrection: pitchCorrection = value != "false"; break;
                 }
             }
 
-            // MetalFX Spatial is macOS-only; fall back to None on other platforms
-            if (shaderPreset == HandyPlaylistPlayer.Core.Models.GlslShaderPreset.MetalFxSpatial
-                && !OperatingSystem.IsMacOS())
+            // mpv has no MetalFX: a saved choice for it means no upscaling
+            if (shaderPreset == HandyPlaylistPlayer.Core.Models.GlslShaderPreset.MetalFxSpatial)
                 shaderPreset = HandyPlaylistPlayer.Core.Models.GlslShaderPreset.None;
 
             return new MpvSettings(hwDecode, gpuApi, deband, cacheMb,
-                scale, loudnorm, iccProfile, toneMapping, volumeMax, voBackend, shaderPreset);
+                scale, loudnorm, iccProfile, toneMapping, volumeMax, voBackend, shaderPreset,
+                videoSync, dither, subAuto, pitchCorrection);
         }
         catch
         {
