@@ -332,12 +332,13 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task RenamePathAsync(int id, string newFullPath)
+    public async Task RenamePathAsync(int id, string newFullPath, int rootId)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "UPDATE OR IGNORE media_files SET full_path = @path WHERE id = @id";
+        cmd.CommandText = "UPDATE OR IGNORE media_files SET full_path = @path, library_root_id = @rootId WHERE id = @id";
+        cmd.Parameters.AddWithValue("@rootId", rootId);
         cmd.Parameters.AddWithValue("@id", id);
         cmd.Parameters.AddWithValue("@path", newFullPath);
         await cmd.ExecuteNonQueryAsync();

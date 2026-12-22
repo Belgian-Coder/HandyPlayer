@@ -23,7 +23,8 @@ public interface IMediaFileRepository
     Task UpdateFileHashAsync(int id, string hash);
     Task RelocateAsync(int id, string newFullPath);
     /// <summary>Changes the path of a row, unless another row already has the new path.</summary>
-    Task RenamePathAsync(int id, string newFullPath);
+    /// <summary>The row also goes to the library folder that found the file, so the scan of another folder cannot delete it.</summary>
+    Task RenamePathAsync(int id, string newFullPath, int rootId);
     /// <summary>Removes a second row of the same file; its marks, pairing, history and playlists go to the other row.</summary>
     Task MergeIntoAsync(int id, int targetId);
 }

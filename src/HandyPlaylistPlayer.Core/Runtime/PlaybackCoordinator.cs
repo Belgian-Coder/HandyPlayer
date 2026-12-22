@@ -281,7 +281,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
     }
 
-    public async Task PlayAsync()
+    public async Task PlayAsync(FunscriptDocument? onlyThis = null)
     {
         _logger.LogInformation("PlayAsync called: hasMediaPlayer={HasMP}, hasScript={HasScript}, deviceConnected={DevConn}, isStreaming={IsStream}",
             _mediaPlayer != null, _currentScript != null,
@@ -290,7 +290,20 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         if (_mediaPlayer == null && !IsPatternOnlyMode()) return;
 
-        var intent = NewIntent(play: true);
+        int intent;
+        if (onlyThis == null) intent = NewIntent(play: true);
+        else
+        {
+            // Asked under the lock: a video that is being opened has it, and must not start because of this.
+            var stops = StopCount;
+            await _loadLock.WaitAsync();
+            try
+            {
+                if (StopCount != stops || !ReferenceEquals(_currentScript, onlyThis)) return;
+                intent = NewIntent(play: true);
+            }
+            finally { _loadLock.Release(); }
+        }
 
         // Play pressed while a video is still loading takes effect once it is loaded.
         await _loadLock.WaitAsync();

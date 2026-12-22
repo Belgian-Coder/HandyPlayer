@@ -15,9 +15,9 @@ public class GeneratePatternHandler(IPlaybackCoordinator coordinator)
             cmd.AmplitudeMax, cmd.DurationMs, cmd.Seed);
         var stops = coordinator.StopCount;
         await coordinator.LoadPatternAsync(doc, ct);
-        // Stopped, or a video was opened, while the device took the pattern
-        if (coordinator.StopCount == stops && ReferenceEquals(coordinator.CurrentScript, doc))
-            await coordinator.PlayAsync();
+        // Not when it was stopped, or a video was opened, while the device took the pattern
+        if (coordinator.StopCount == stops)
+            await coordinator.PlayAsync(onlyThis: doc);
         return doc;
     }
 }

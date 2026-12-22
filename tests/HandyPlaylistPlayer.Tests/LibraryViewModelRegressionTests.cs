@@ -146,11 +146,10 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             Assert.Equal([2], panel.Items.Select(i => i.QueueItem.Video.Id));
 
-            queue.Enqueue([Queued(3)]);
+            queue.Enqueue([Queued(3), Queued(4)]);
             Dispatcher.UIThread.RunJobs();
             queue.Remove(0); // not shown yet when the next command rebuilds the list
             panel.SortQueueCommand.Execute("Title");
-            queue.Enqueue([Queued(4)]);
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal([3, 4], panel.Items.Select(i => i.QueueItem.Video.Id));

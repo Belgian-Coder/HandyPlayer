@@ -37,7 +37,8 @@ dependencies.
 - Opening a video while a pattern starts no longer starts that video by itself.
 - The seed is only shown for the Random pattern, and says when it is not a whole number.
 - Stop and a pattern no longer erase the position where you left a video.
-- After a lost connection with HSSP the app first gets the time of the server again.
+- After a lost connection with HSSP the app first gets the time of the server again. A stop
+  that got lost is sent before that, so the device does not go on moving.
 
 ## Limits
 

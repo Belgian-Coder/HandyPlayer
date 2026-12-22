@@ -27,6 +27,7 @@ public class DeviceSafetyTests
     private sealed class FakeApi(Func<string, Task<string>>? respond = null) : HttpMessageHandler
     {
         public ConcurrentQueue<string> Commands { get; } = new();
+        public volatile bool TimeFails;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -39,7 +40,7 @@ public class DeviceSafetyTests
             var reply = command switch
             {
                 "connected" => """{"connected":true}""",
-                "time" => """{"time":1700000000000}""",
+                "time" => TimeFails ? NotConnected : """{"time":1700000000000}""",
                 _ => respond is null ? Ok : await respond(command).WaitAsync(ct),
             };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) };
@@ -247,6 +248,28 @@ public class DeviceSafetyTests
 
         await client.DisconnectAsync();
         Assert.Equal(DeviceConnectionState.Disconnected, client.ConnectionState);
+    }
+
+    /// <summary>The device plays its script by itself, so a lost stop is sent before anything that can fail.</summary>
+    [Fact]
+    public async Task Hssp_ALostStop_IsSentAgain_AlsoWhenTheServerTimeIsNotKnown()
+    {
+        var offline = false;
+        var api = new FakeApi(command => Task.FromResult(Volatile.Read(ref offline) && command == "stop" ? NotConnected : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+        await client.StopPlaybackAsync(Ct);
+        Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
+
+        api.TimeFails = true;
+        api.Commands.Clear();
+        Volatile.Write(ref offline, false);
+
+        await WaitFor(() => api.Count("stop") > 0, "the stop, sent again");
+        Assert.NotEqual(DeviceConnectionState.Connected, client.ConnectionState);
+        await client.DisconnectAsync();
     }
 
     [Fact]

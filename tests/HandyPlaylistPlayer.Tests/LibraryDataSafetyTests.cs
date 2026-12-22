@@ -114,6 +114,20 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Equal((kept, 40, true), (pairing!.ScriptFileId, pairing.OffsetMs, pairing.IsManual));
     }
 
+    /// <summary>Two library folders are scanned at the same time. The first one cleans up while the second one renames.</summary>
+    [Fact]
+    public async Task ARenamedFile_BelongsToTheFolderThatFoundIt()
+    {
+        var outer = await _roots.AddAsync(_dir);
+        var inner = await _roots.AddAsync(Path.Combine(_dir, "sub"));
+        var video = await Add(outer, Path.Combine(_dir, "sub", "clip.mp4"));
+
+        await _media.RenamePathAsync(video, Path.Combine(_dir, "sub", "Clip.mp4"), inner);
+        await _media.DeleteByRootAsync(outer, [Path.Combine(_dir, "sub", "clip.mp4")]);
+
+        Assert.Equal((video, inner), (Assert.Single(await _media.GetAllAsync()).Id, (await _media.GetAllAsync())[0].LibraryRootId));
+    }
+
     [Fact]
     public async Task ManualPairing_ReplacesTheEarlierOne()
     {
