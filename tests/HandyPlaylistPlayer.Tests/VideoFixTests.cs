@@ -8,6 +8,7 @@ using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
 using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Services;
 using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Media.Mpv;
 using HandyPlaylistPlayer.Storage;
@@ -236,4 +237,17 @@ public sealed class VideoFixTests : IClassFixture<AvaloniaTestFixture>
         Assert.NotEmpty(vm.Keybindings); // loading ran to the end
         return (vm, player);
     }
+
+    [Fact]
+    public void AShare_IsTheSameFolder_WithAndWithoutTheLastSlash()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows paths");
+        Assert.Equal(@"\\server\share", LibraryIndexer.FolderPath(@"\\server\share\"));
+        Assert.Equal(@"\\server\share", LibraryIndexer.FolderPath(@"\\server\share"));
+        Assert.Equal(@"C:\", LibraryIndexer.FolderPath(@"C:\"));
+    }
+
+    [Fact]
+    public void TheFileOfAPlaylist_HasANameThatEverySystemTakes() =>
+        Assert.Equal("VR_ Best_Favorites_", PlaylistListViewModel.FileName("VR: Best/Favorites?"));
 }

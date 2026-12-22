@@ -932,8 +932,7 @@ public partial class LibraryViewModel : ObservableObject
         var matching = string.IsNullOrWhiteSpace(search)
             ? _allItems
             : _allItems.Where(i =>
-                i.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                i.Folder.Contains(search, StringComparison.OrdinalIgnoreCase));
+                TextMatch.Contains(i.DisplayName, search) || TextMatch.Contains(i.Folder, search));
 
         var sorted = _sortColumn switch
         {
@@ -986,7 +985,7 @@ public partial class LibraryViewModel : ObservableObject
             var localTime = lastScan.Kind == DateTimeKind.Utc
                 ? lastScan.ToLocalTime()
                 : lastScan;
-            var elapsed = DateTime.Now - localTime;
+            var elapsed = DateTime.UtcNow - lastScan.ToUniversalTime(); // local time jumps in spring and autumn
             LastSyncText = elapsed.TotalMinutes < 1 ? "Synced just now"
                 : elapsed.TotalMinutes < 60 ? $"Synced {(int)elapsed.TotalMinutes}m ago"
                 : elapsed.TotalHours < 24 ? $"Synced {(int)elapsed.TotalHours}h ago"
@@ -1253,7 +1252,7 @@ public partial class LibraryItemViewModel : ObservableObject
             var local = MediaItem.WatchedAt.Value.Kind == DateTimeKind.Utc
                 ? MediaItem.WatchedAt.Value.ToLocalTime()
                 : MediaItem.WatchedAt.Value;
-            var elapsed = DateTime.Now - local;
+            var elapsed = DateTime.UtcNow - MediaItem.WatchedAt.Value.ToUniversalTime(); // local time jumps in spring and autumn
             if (elapsed.TotalMinutes < 1) return "Just now";
             if (elapsed.TotalMinutes < 60) return $"{(int)elapsed.TotalMinutes}m ago";
             if (elapsed.TotalHours < 24) return $"{(int)elapsed.TotalHours}h ago";

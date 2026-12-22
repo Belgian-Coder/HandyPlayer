@@ -70,4 +70,13 @@ public class M3uReaderTests
     [InlineData("https://example.com/a.mp4")]
     [InlineData("http://example.com/b")]
     public void AStreamOnTheInternet_IsNotAVideoOfTheLibrary(string line) => Assert.Empty(Ids(line));
+
+    /// <summary>macOS can save "é" as two characters; another program writes it as one.</summary>
+    [Fact]
+    public void AnAccent_InAnotherSpelling_IsTheSameName()
+    {
+        MediaItem[] library = [new() { Id = 1, FullPath = Path.Combine(Folder, "Cafe\u0301.mp4"), Filename = "Cafe\u0301", Extension = ".mp4" }];
+        Assert.Equal([1], M3uReader.Match(["Caf\u00e9.mp4"], Folder, library).Select(m => m.Id));
+        Assert.Equal([1], M3uReader.Match(["/elsewhere/Caf\u00e9.mp4"], Folder, library).Select(m => m.Id));
+    }
 }

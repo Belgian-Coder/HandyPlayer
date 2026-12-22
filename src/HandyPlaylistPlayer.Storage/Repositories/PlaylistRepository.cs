@@ -1,3 +1,4 @@
+using HandyPlaylistPlayer.Core.Services;
 using System.Globalization;
 using System.Text.Json;
 using HandyPlaylistPlayer.Core;
@@ -322,10 +323,10 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
             var nameFilter = nameContains.GetString();
             if (!string.IsNullOrEmpty(nameFilter))
             {
-                // '%' and '_' in a name are not wildcards, as for folders above.
-                var literal = nameFilter.Replace("^", "^^").Replace("%", "^%").Replace("_", "^_");
-                conditions.Add("mf.filename LIKE @nameFilter ESCAPE '^'");
-                cmd.Parameters.AddWithValue("@nameFilter", $"%{literal}%");
+                // LIKE of SQLite knows capitals and accents only of the plain alphabet.
+                conn.CreateFunction("has_text", (string text, string part) => TextMatch.Contains(text, part), isDeterministic: true);
+                conditions.Add("has_text(mf.filename, @nameFilter)");
+                cmd.Parameters.AddWithValue("@nameFilter", nameFilter);
             }
         }
 

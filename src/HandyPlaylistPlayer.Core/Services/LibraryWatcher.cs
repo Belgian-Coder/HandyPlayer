@@ -27,12 +27,14 @@ public class LibraryWatcher : IDisposable
         ILibraryRootRepository rootRepo,
         IDispatcher dispatcher,
         ILogger<LibraryWatcher> logger,
-        TimeSpan? debounceDelay = null)
+        TimeSpan? debounceDelay = null,
+        TimeSpan? retryDelay = null)
     {
         _rootRepo = rootRepo;
         _dispatcher = dispatcher;
         _logger = logger;
         _debounceDelay = debounceDelay ?? TimeSpan.FromSeconds(2);
+        _retryDelay = retryDelay ?? TimeSpan.FromMinutes(1);
     }
 
     /// <summary>Watches the current library folders; call again after one is added or removed.</summary>
@@ -55,29 +57,31 @@ public class LibraryWatcher : IDisposable
             if (_disposed) return;
         }
 
+        lock (_lock) _lost.Clear(); // a folder can have been removed from the library
         StopWatchers();
 
         var roots = await _rootRepo.GetAllAsync();
         // Beside each other: one that does not answer must not hold up the others.
-        await Task.WhenAll(roots.Where(r => r.IsEnabled).Select(root => Task.Run(() => Watch(root))));
+        await Task.WhenAll(roots.Where(r => r.IsEnabled).Select(root => Task.Run(() => Watch(root.Path))));
     }
 
-    private void Watch(Models.LibraryRoot root)
+    private bool Watch(string path)
     {
         lock (_lock)
         {
-            if (_disposed) return;
+            if (_disposed) return false;
         }
 
         try
         {
-            if (!Directory.Exists(root.Path))
+            if (!Directory.Exists(path))
             {
-                _logger.LogWarning("Skipping watcher for offline root: {Path}", root.Path);
-                return;
+                _logger.LogWarning("Library folder is offline, it is watched when it is back: {Path}", path);
+                Lose(path);
+                return false;
             }
 
-            var watcher = new FileSystemWatcher(root.Path)
+            var watcher = new FileSystemWatcher(path)
             {
                 IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size, // reading or editing in place changes no list
@@ -90,11 +94,11 @@ public class LibraryWatcher : IDisposable
             watcher.Renamed += OnFileRenamed;
             watcher.Error += OnWatcherError;
 
-            if (!Keep(watcher)) return;
+            if (!Keep(watcher)) return false;
             watcher.EnableRaisingEvents = true;
 
             // Folders have their own watcher: their events carry no extension to tell them apart by.
-            var folderWatcher = new FileSystemWatcher(root.Path)
+            var folderWatcher = new FileSystemWatcher(path)
             {
                 IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.DirectoryName,
@@ -106,13 +110,73 @@ public class LibraryWatcher : IDisposable
             folderWatcher.Renamed += OnFolderChanged;
             folderWatcher.Error += OnWatcherError;
 
-            if (!Keep(folderWatcher)) return;
+            if (!Keep(folderWatcher)) return false;
             folderWatcher.EnableRaisingEvents = true;
-            _logger.LogInformation("Watching library root: {Path}", root.Path);
+            _logger.LogInformation("Watching library root: {Path}", path);
+            return true;
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to create watcher for {Path} (network share?)", root.Path);
+            _logger.LogWarning(ex, "Failed to create watcher for {Path} (network share?)", path);
+            Lose(path);
+            return false;
+        }
+    }
+
+    private readonly HashSet<string> _lost = []; // folders that are offline, or whose watcher broke off
+    private readonly TimeSpan _retryDelay;
+    private bool _looksForLost;
+    private int _losses;   // in a row: a folder that cannot be watched for long must not be scanned every minute
+    private long _lostAt;
+
+    /// <summary>A network folder or an external drive went away, or the computer slept: watch it again when it is back.</summary>
+    private void Lose(string path)
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _lost.Add(path);
+            if (_looksForLost) return;
+            _looksForLost = true;
+        }
+        _ = Task.Run(FindLostAsync);
+    }
+
+    private async Task FindLostAsync()
+    {
+        while (true)
+        {
+            int losses;
+            lock (_lock) losses = _losses;
+            await Task.Delay(_retryDelay * Math.Pow(2, Math.Min(losses, 5)));
+            string[] paths;
+            lock (_lock)
+            {
+                if (_disposed || _lost.Count == 0)
+                {
+                    _looksForLost = false;
+                    return;
+                }
+                paths = [.. _lost];
+            }
+            // Outside the start lock: a network folder that is gone can take half a minute to say so.
+            var back = await Task.WhenAll(paths.Select(path => Task.Run(() => Directory.Exists(path) ? path : null)));
+            var found = false;
+            await _startLock.WaitAsync();
+            try
+            {
+                foreach (var path in back)
+                {
+                    if (path == null) continue;
+                    lock (_lock)
+                    {
+                        if (!_lost.Remove(path)) continue; // the watchers were started again meanwhile
+                    }
+                    found |= Watch(path);
+                }
+            }
+            finally { _startLock.Release(); }
+            if (found) DebouncedRescan(); // for what changed while nobody looked
         }
     }
 
@@ -159,7 +223,25 @@ public class LibraryWatcher : IDisposable
     {
         _logger.LogWarning(e.GetException(), "FileSystemWatcher error");
         // Too many changes at once, for example a folder that is copied: some were not reported, so look at everything.
-        if (e.GetException() is InternalBufferOverflowException) DebouncedRescan();
+        if (e.GetException() is InternalBufferOverflowException)
+        {
+            DebouncedRescan();
+            return;
+        }
+        // Any other error ends this watcher for good. Its twin for the same folder is as good as gone.
+        if (sender is not FileSystemWatcher broken) return;
+        var path = broken.Path;
+        List<FileSystemWatcher> old;
+        lock (_lock)
+        {
+            if (!_watchers.Contains(broken)) return;
+            old = _watchers.FindAll(w => w.Path == path);
+            _watchers.RemoveAll(w => w.Path == path);
+            _losses = _lostAt != 0 && Environment.TickCount64 - _lostAt < 3_600_000 ? _losses + 1 : 0;
+            _lostAt = Environment.TickCount64;
+        }
+        _ = Task.Run(() => Stop(old)); // not inside its own event
+        Lose(path);
     }
 
     private void DebouncedRescan()
@@ -212,7 +294,12 @@ public class LibraryWatcher : IDisposable
             _watchers.Clear();
         }
         // Outside the lock: a network folder that is gone can hold this up, and closing must not wait for it.
-        foreach (var w in old)
+        Stop(old);
+    }
+
+    private static void Stop(List<FileSystemWatcher> watchers)
+    {
+        foreach (var w in watchers)
         {
             w.EnableRaisingEvents = false;
             w.Dispose();

@@ -317,6 +317,20 @@ public sealed class StorageTests : IAsyncLifetime
         Assert.Equal($"{filter}.mp4", Assert.Single(items).Filename);
     }
 
+    [Theory]
+    [InlineData("caf\u00e9", "CAF\u00c9 1")]
+    [InlineData("caf\u00e9", "Cafe\u0301 1")] // as macOS can save it
+    public async Task SmartItems_FindAccents_InEverySpelling(string filter, string name)
+    {
+        var (rootId, media) = await SeedRootAsync();
+        await media.UpsertAsync(Video(rootId, $"/lib/{name}.mp4"));
+        await media.UpsertAsync(Video(rootId, "/lib/cafe.mp4"));
+
+        var items = await new PlaylistRepository(_config).GetSmartItemsAsync($$"""{"nameContains":"{{filter}}"}""");
+
+        Assert.Equal($"{name}.mp4", Assert.Single(items).Filename);
+    }
+
     [Fact]
     public async Task RelocateAsync_StoresBaseFilenameDotExtension_AndUpdatesLibraryRoot()
     {

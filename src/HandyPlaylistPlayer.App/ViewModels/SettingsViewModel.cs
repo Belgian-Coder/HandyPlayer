@@ -684,7 +684,7 @@ public partial class SettingsViewModel : ObservableObject
 
     partial void OnDefaultOffsetMsChanged(int value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.DefaultOffsetMs, value.ToString()));
+        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.DefaultOffsetMs, value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         // Also update live playback immediately
         _playerViewModel.ApplyDefaultOffset(value);
     }

@@ -172,8 +172,7 @@ public partial class PlaylistListViewModel : ObservableObject
         var filtered = string.IsNullOrWhiteSpace(filter)
             ? SelectedPlaylistItems.ToList()
             : SelectedPlaylistItems.Where(i =>
-                i.Filename.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
-                i.FullPath.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+                TextMatch.Contains(i.Filename, filter) || TextMatch.Contains(i.FullPath, filter)).ToList();
         FilteredPlaylistItems.ReplaceAll(filtered);
     }
 
@@ -424,6 +423,9 @@ public partial class PlaylistListViewModel : ObservableObject
         }
     }
 
+    /// <summary>A playlist can be called "A/B: best?", a file cannot. Windows forbids the most, and the file can go there.</summary>
+    internal static string FileName(string name) => string.Join('_', name.Split(['/', '\\', ':', '*', '?', '"', '<', '>', '|']));
+
     [RelayCommand]
     private async Task ExportM3U()
     {
@@ -431,7 +433,7 @@ public partial class PlaylistListViewModel : ObservableObject
         try
         {
             var items = await _dispatcher.QueryAsync(new GetPlaylistItemsQuery(SelectedPlaylist.Id, SelectedPlaylist));
-            var path = SaveFileAction != null ? await SaveFileAction.Invoke($"{SelectedPlaylist.Name}.m3u") : null;
+            var path = SaveFileAction != null ? await SaveFileAction.Invoke(FileName(SelectedPlaylist.Name) + ".m3u") : null;
             if (path == null) return;
             var sb = new System.Text.StringBuilder("#EXTM3U\n");
             foreach (var item in items)

@@ -425,7 +425,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     }
 
     private LibraryWatcher Watcher(IDispatcher dispatcher) =>
-        new(_roots, dispatcher, NullLogger<LibraryWatcher>.Instance, debounceDelay: TimeSpan.FromMilliseconds(25));
+        new(_roots, dispatcher, NullLogger<LibraryWatcher>.Instance, debounceDelay: TimeSpan.FromMilliseconds(25), retryDelay: TimeSpan.FromMilliseconds(25));
 
     /// <summary>A drive that is not mounted leaves its folder behind, empty or with a file of the system.</summary>
     [Theory]
@@ -464,6 +464,38 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         typeof(LibraryWatcher).GetMethod("OnWatcherError", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .Invoke(watcher, [watcher, new ErrorEventArgs(new InternalBufferOverflowException())]);
 
+        await change;
+    }
+
+    /// <summary>A network folder that was offline once was not watched any more until the app started again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Watcher_OfAFolderThatWasGone_WatchesItAgain(bool goneAtTheStart)
+    {
+        var folder = Path.Combine(_dir, "drive");
+        await _roots.AddAsync(folder);
+        if (!goneAtTheStart) Directory.CreateDirectory(folder);
+        using var watcher = Watcher(Substitute.For<IDispatcher>());
+        await watcher.StartAsync();
+        var isBack = NextChange(watcher);
+        if (goneAtTheStart)
+        {
+            await Task.Delay(100);
+            Directory.CreateDirectory(folder);
+        }
+        else
+        {
+            var watchers = (List<FileSystemWatcher>)typeof(LibraryWatcher)
+                .GetField("_watchers", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(watcher)!;
+            typeof(LibraryWatcher).GetMethod("OnWatcherError", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(watcher, [watchers[0], new ErrorEventArgs(new IOException("the network name is gone"))]);
+        }
+        await isBack; // the scan for what changed meanwhile
+
+        await Task.Delay(200); // until the messages about the folder itself are over
+        var change = NextChange(watcher);
+        FilePath("drive", "new.mp4");
         await change;
     }
 

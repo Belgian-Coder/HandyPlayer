@@ -187,6 +187,27 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>Swedish and some other languages write another minus, which the video engine does not know.</summary>
+    [Fact]
+    public void PictureBelowZero_WorksInEveryLanguage()
+    {
+        CreateViewModel();
+        avalonia.RunOnUiThread(() =>
+        {
+            var before = System.Globalization.CultureInfo.CurrentCulture;
+            var swedish = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
+            swedish.NumberFormat.NegativeSign = "\u2212";
+            System.Globalization.CultureInfo.CurrentCulture = swedish;
+            try
+            {
+                (_player.Brightness, _player.Contrast, _player.Saturation, _player.Gamma, _player.Hue) = (-1, -2, -3, -4, -5);
+            }
+            finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+        });
+        foreach (var (name, value) in new[] { ("brightness", "-1"), ("contrast", "-2"), ("saturation", "-3"), ("gamma", "-4"), ("hue", "-5") })
+            _mpv.Received(1).SetLiveProperty(name, value);
+    }
+
     [Fact]
     public void TheSpeedButtons_StopAtTheEnds()
     {

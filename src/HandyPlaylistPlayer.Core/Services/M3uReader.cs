@@ -17,10 +17,10 @@ public static class M3uReader
         var bySpelling = new Dictionary<string, MediaItem>(); // Linux and macOS can hold both Clip.mp4 and clip.mp4
         foreach (var video in videos)
         {
-            byPath.TryAdd(Slashes(video.FullPath), video);
+            byPath.TryAdd(TextMatch.OneSpelling(Slashes(video.FullPath)), video);
             bySpelling.TryAdd(Slashes(video.FullPath), video);
         }
-        var byName = videos.ToLookup(v => v.Filename, StringComparer.OrdinalIgnoreCase);
+        var byName = videos.ToLookup(v => TextMatch.OneSpelling(v.Filename), StringComparer.OrdinalIgnoreCase);
 
         var result = new List<MediaItem>();
         var added = new HashSet<int>();
@@ -38,7 +38,7 @@ public static class M3uReader
         }
         return result;
 
-        MediaItem? AtPath(string path) => bySpelling.GetValueOrDefault(Slashes(path)) ?? byPath.GetValueOrDefault(Slashes(path));
+        MediaItem? AtPath(string path) => bySpelling.GetValueOrDefault(Slashes(path)) ?? byPath.GetValueOrDefault(TextMatch.OneSpelling(Slashes(path)));
 
         MediaItem? Find(string path)
         {
@@ -51,7 +51,7 @@ public static class M3uReader
 
             IReadOnlyList<string> parts = Slashes(path).Split('/');
             var extension = Path.GetExtension(parts[^1]);
-            var sameName = byName[Path.GetFileNameWithoutExtension(parts[^1])]
+            var sameName = byName[TextMatch.OneSpelling(Path.GetFileNameWithoutExtension(parts[^1]))]
                 .Where(v => extension.Length == 0
                     || string.Equals(extension.TrimStart('.'), v.Extension.TrimStart('.'), StringComparison.OrdinalIgnoreCase))
                 .ToList();

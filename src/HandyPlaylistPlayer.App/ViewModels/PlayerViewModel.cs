@@ -173,11 +173,11 @@ public partial class PlayerViewModel : ObservableObject
     [ObservableProperty] private int  _hue        = 0;
     [ObservableProperty] private bool _showEqualizer;
 
-    partial void OnBrightnessChanged(int value) { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("brightness", value.ToString()); }
-    partial void OnContrastChanged(int value)   { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("contrast",   value.ToString()); }
-    partial void OnSaturationChanged(int value) { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("saturation", value.ToString()); }
-    partial void OnGammaChanged(int value)      { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("gamma",      value.ToString()); }
-    partial void OnHueChanged(int value)        { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("hue",        value.ToString()); }
+    partial void OnBrightnessChanged(int value) { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("brightness", value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+    partial void OnContrastChanged(int value)   { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("contrast",   value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+    partial void OnSaturationChanged(int value) { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("saturation", value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+    partial void OnGammaChanged(int value)      { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("gamma",      value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+    partial void OnHueChanged(int value)        { if (_mpvAdapter != null) _mpvAdapter.SetLiveProperty("hue",        value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 
     [RelayCommand]
     private void ResetEqualizer() { Brightness = Contrast = Saturation = Gamma = Hue = 0; }
@@ -764,8 +764,7 @@ public partial class PlayerViewModel : ObservableObject
                 HandleRttProbe(newRtt);
 
                 // Update health display with fresh RTT
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                    UpdateConnectionHealth(DeviceConnectionState.Connected));
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdateConnectionHealth(_coordinator.DeviceState));
             }
         }
         catch (OperationCanceledException) { }

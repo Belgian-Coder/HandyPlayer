@@ -32,11 +32,7 @@ public class FilenameNormalizer : IFilenameNormalizer
     public string Normalize(string filename)
     {
         // macOS can save "é" as "e" plus an accent; the script then has another name for the computer than the video.
-        if (!System.Text.Ascii.IsValid(filename))
-        {
-            try { filename = filename.Normalize(); }
-            catch (ArgumentException) { } // half a character: compare it as it is
-        }
+        filename = TextMatch.OneSpelling(filename);
 
         // Remove extension
         var name = Path.GetFileNameWithoutExtension(filename.AsSpan());

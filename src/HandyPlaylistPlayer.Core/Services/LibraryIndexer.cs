@@ -262,7 +262,9 @@ public class LibraryIndexer(
     {
         // An export of another system can name a folder that is no full path here: it stays as it is.
         if (!Path.IsPathFullyQualified(path)) return path;
-        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        // Windows keeps the one after \\server\share, and then the same share could be added twice.
+        return path.StartsWith(@"\\", StringComparison.Ordinal) && path.Length > 2 && path[2] is not ('?' or '.') ? path.TrimEnd('\\') : path;
     }
 
     /// <summary>
