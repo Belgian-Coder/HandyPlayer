@@ -143,4 +143,26 @@ public class FunscriptParserTests
         }
         finally { File.Delete(path); }
     }
+
+    /// <summary>A missing number was read as 0: the device went all the way down there, or jumped at the start.</summary>
+    [Fact]
+    public async Task ParseAsync_LeavesOutHalfActions()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("""{"actions": [{"at": 100, "pos": 90}, {"at": 200}, {"pos": 40}, {"at": 300, "pos": 80}]}"""));
+        var doc = await _parser.ParseAsync(stream);
+
+        Assert.Equal([(100L, 90), (300L, 80)], doc.Actions.Select(a => (a.At, a.Pos)));
+    }
+
+    /// <summary>Many actions: a short list is sorted without changing places.</summary>
+    [Fact]
+    public async Task ParseAsync_KeepsTheOrderOfActionsAtTheSameTime()
+    {
+        var actions = Enumerable.Range(0, 100).Reverse().SelectMany(i => new[] { (At: i * 10, Pos: 0), (At: i * 10, Pos: 100) });
+        var json = $$"""{"actions": [{{string.Join(",", actions.Select(a => $$"""{"at": {{a.At}}, "pos": {{a.Pos}}}"""))}}]}""";
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        var doc = await _parser.ParseAsync(stream);
+
+        Assert.All(doc.Actions.Chunk(2), pair => Assert.Equal((0, 100), (pair[0].Pos, pair[1].Pos)));
+    }
 }

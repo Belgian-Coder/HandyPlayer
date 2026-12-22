@@ -20,18 +20,20 @@ public class FunscriptParser : IFunscriptParser
             long previousAt = long.MinValue;
             foreach (var a in rawActions)
             {
-                if (a.At is < 0 or > int.MaxValue) continue; // no place in a video (NaN is not representable in JSON)
+                // No place in a video, or a half action: 0 instead would send the device all the way down.
+                if (a.At is not (>= 0 and <= int.MaxValue) || a.Pos is not { } rawPos) continue;
 
-                var pos = (int)Math.Round(Math.Clamp(a.Pos, 0, 100)); // clamped first: a huge number does not fit in an int
-                var action = FunscriptAction.Clamped((long)Math.Round(a.At), raw.Inverted ? 100 - pos : pos);
+                var pos = (int)Math.Round(Math.Clamp(rawPos, 0, 100)); // clamped first: a huge number does not fit in an int
+                var action = FunscriptAction.Clamped((long)Math.Round(a.At.Value), raw.Inverted ? 100 - pos : pos);
                 if (action.At < previousAt) sorted = false;
                 previousAt = action.At;
                 actions.Add(action);
             }
 
             // Scripts are almost always already in time order; only pay for the sort when they are not.
+            // Not List.Sort: that can turn two actions at the same time around.
             if (!sorted)
-                actions.Sort(static (x, y) => x.At.CompareTo(y.At));
+                actions = actions.OrderBy(static a => a.At).ToList();
         }
 
         return new FunscriptDocument
@@ -77,10 +79,10 @@ internal sealed class RawFunscript
 internal struct RawAction
 {
     [JsonPropertyName("at")]
-    public double At { get; set; }
+    public double? At { get; set; }
 
     [JsonPropertyName("pos")]
-    public double Pos { get; set; }
+    public double? Pos { get; set; }
 }
 
 /// <summary>Source-generated metadata (no reflection / startup cost, trimming and AOT friendly).</summary>
