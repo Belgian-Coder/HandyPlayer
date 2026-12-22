@@ -25,6 +25,7 @@ no new dependencies.
   "70%", and nobody could know what that was. The tooltip says how the script was found.
 - The tabs of Settings fit on one line. The calibration page says what to look at, and when to
   use + or -.
+- The explanations in Settings are larger, easier to read and in plain words.
 - Checked boxes, switched-on buttons and the open tab have the accent colour too.
 - Screen readers can name every button, slider and field.
 - Moving through a pattern no longer changes the saved place of the video.
