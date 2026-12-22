@@ -31,6 +31,30 @@ public sealed class WindowKeysTests(UiFixture ui)
         await d.ClickAsync("Nav.NowPlaying");
     });
 
+    /// <summary>Page Down on a page that scrolls started the next video, and with it the device.</summary>
+    [Fact]
+    public Task PageDown_OnAnotherPage_DoesNotStartTheNextVideo() => ui.RunAsync(async d =>
+    {
+        var queue = d.Service<IQueueService>();
+        queue.Clear();
+        queue.Enqueue([Item("a"), Item("b")]);
+        await d.ClickAsync("Nav.Settings");
+        d.Find("Nav.Settings").Focus();
+        d.Press(Key.PageDown, PhysicalKey.PageDown);
+        await Task.Delay(100);
+        UiDriver.Pump();
+        Assert.Equal(-1, queue.CurrentIndex);
+
+        await d.ClickAsync("Nav.NowPlaying"); // there it is the shortcut
+        d.Press(Key.PageDown, PhysicalKey.PageDown);
+        await d.WaitUntilAsync(() => queue.CurrentIndex == 0, "the first video");
+        await d.Service<IPlaybackCoordinator>().StopAsync();
+        queue.Clear();
+        UiDriver.Pump();
+
+        static QueueItem Item(string name) => new() { Video = new MediaItem { Filename = name, FullPath = $"/none/{name}.mp4", Extension = ".mp4" } };
+    });
+
     [Fact]
     public Task LeavingFullScreen_GoesBackToAMaximizedWindow() => ui.RunAsync(d =>
     {

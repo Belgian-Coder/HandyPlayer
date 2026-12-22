@@ -1196,6 +1196,94 @@ public class PlaybackCoordinatorTests
         await _coordinator.StopAsync();
     }
 
+    /// <summary>The queue would start the next video, and with it the device.</summary>
+    [Theory]
+    [InlineData("emergency")]
+    [InlineData("stop")]
+    [InlineData("pause")]
+    public async Task TheEndOfAVideo_JustAfterAStop_DoesNotGoOn(string how)
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        var ended = 0;
+        _coordinator.MediaEnded += (_, _) => ended++;
+        await _coordinator.PlayAsync();
+        if (how == "stop") await _coordinator.StopAsync();
+        if (how == "pause") await _coordinator.PauseAsync();
+        if (how == "emergency") await _coordinator.EmergencyStopAsync();
+        _backend.ClearReceivedCalls();
+        _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.Equal(0, ended);
+        await _backend.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default); // no move after an emergency stop
+
+        await _coordinator.PlayAsync();
+        _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty);
+        for (var i = 0; i < 100 && ended == 0; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.Equal(1, ended);
+    }
+
+    /// <summary>The video engine can take long to say where it is. A stop in that time must not be followed by a start.</summary>
+    [Fact]
+    public async Task AnEmergencyStop_WhileThePositionIsRead_IsNotFollowedByAStart()
+    {
+        UseScript();
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadAsync("a.mp4", "a.funscript", TestContext.Current.CancellationToken);
+        var reads = 0;
+        var stop = Task.CompletedTask;
+        _player.PositionMs.Returns(_ =>
+        {
+            if (++reads == 2) stop = _coordinator.EmergencyStopAsync(); // the first read is for a negative offset
+            return 500L;
+        });
+        await _coordinator.PlayAsync();
+        await stop;
+        Assert.True(reads >= 2);
+        await _backend.DidNotReceiveWithAnyArgs().StartPlaybackAsync(default, default);
+    }
+
+    [Fact]
+    public async Task AStopWhileThePatternLoads_LeavesThePattern()
+    {
+        UseScript();
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadAsync("a.mp4", "a.funscript", TestContext.Current.CancellationToken);
+        var stopping = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(stopping.Task, Task.CompletedTask);
+
+        var loading = _coordinator.LoadPatternAsync(new FunscriptDocument { Actions = [new(0, 0), new(5000, 100)] }, TestContext.Current.CancellationToken);
+        await _coordinator.EmergencyStopAsync(); // before the pattern took the place of the video
+        stopping.SetResult();
+        await loading;
+
+        Assert.False(_coordinator.IsPatternMode);
+    }
+
+    /// <summary>The device takes a moment to stop. Space and Space again in that time started the pattern from its start.</summary>
+    [Fact]
+    public async Task PauseAndPlay_WhileThePatternStops_AreForTheVideo()
+    {
+        var script = UseScript();
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadAsync("a.mp4", "a.funscript", TestContext.Current.CancellationToken);
+        await _coordinator.LoadPatternAsync(new FunscriptDocument { Actions = [new(0, 0), new(5000, 100)] }, TestContext.Current.CancellationToken);
+        await _coordinator.PlayAsync();
+        var held = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(held.Task, Task.CompletedTask);
+
+        var stopping = _coordinator.StopAsync();
+        await _coordinator.PauseAsync();
+        held.SetResult();
+        await stopping;
+
+        Assert.False(_coordinator.IsPatternMode);
+        Assert.Same(script, _coordinator.CurrentScript);
+    }
+
     [Fact]
     public async Task AfterAPauseOfAPattern_PlayGoesOnWithIt()
     {

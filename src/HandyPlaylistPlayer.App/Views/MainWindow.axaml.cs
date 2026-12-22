@@ -94,6 +94,9 @@ public partial class MainWindow : Window
         if (mainVm.OverlayPage != null && e.Source is Button && e.Key is (Key.Space or Key.Enter)
             && action != nameof(KeybindingMap.Escape)) return;
 
+        // They scroll the other pages, and the next video would start to play.
+        if (mainVm.OverlayPage != null && e.Key is (Key.PageUp or Key.PageDown) && action != nameof(KeybindingMap.Escape)) return;
+
         // Don't intercept keys when focus is in input controls or interactive widgets.
         // A list keeps the keys that it uses itself: after a click in the sidebar or the queue the other shortcuts must work.
         // Emergency Stop is the exception: it must work wherever the focus is.

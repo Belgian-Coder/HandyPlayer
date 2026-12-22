@@ -368,7 +368,7 @@ public partial class PlayerViewModel : ObservableObject
 
         _coordinator.PlaybackStateChanged += (_, state) =>
         {
-            if (_coordinator.IsPatternMode) _patternRan = true;
+            if (_coordinator.IsPatternMode) _opensAgain = true;
             // A pattern runs on its own clock and script; it is not watch time of the loaded video.
             var videoPlays = state == PlaybackState.Playing && ReferenceEquals(_coordinator.CurrentScript, CurrentScript);
             lock (_playTime)
@@ -552,7 +552,7 @@ public partial class PlayerViewModel : ObservableObject
         SafeFireAndForget(LoadSeekStepAsync());
     }
 
-    private volatile bool _patternRan; // since this video was opened
+    private volatile bool _opensAgain; // on Play: a pattern came in between, or the video could not be opened
 
     partial void OnCurrentVideoPathChanged(string value)
     {
@@ -819,8 +819,8 @@ public partial class PlayerViewModel : ObservableObject
                 StatusText = "Open a video first";
                 return;
             }
-            // The pattern sent the video back to its start, and it can have cut off the opening of it.
-            if (isVideo && _patternRan && _queue.CurrentItem is { } item)
+            // A pattern sends the video back to its start, and it can have cut off the opening of it.
+            if (isVideo && _opensAgain && _queue.CurrentItem is { } item)
                 await LoadAndPlayItem(WithScriptInUse(item));
             else
                 await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
@@ -1203,7 +1203,7 @@ public partial class PlayerViewModel : ObservableObject
     private async Task LoadAndPlayItemCore(QueueItem item)
     {
         _opening = null;
-        _patternRan = false;
+        _opensAgain = false;
         var load = ++_loadVersion;
         var stops = _coordinator.StopCount;
         var paused = LoadNextItemPaused;
@@ -1410,6 +1410,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         CurrentScript = null;
         FillTracks([]);
+        _opensAgain = true;
     }
 
     private Task ApplyUsualOffsetAsync() =>
