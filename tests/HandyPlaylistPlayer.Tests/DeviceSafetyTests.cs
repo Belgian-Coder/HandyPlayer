@@ -347,6 +347,23 @@ public class DeviceSafetyTests
     }
 
     [Fact]
+    public async Task AnotherConnectionKey_ForgetsTheOldDevice()
+    {
+        var offline = false;
+        var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+        await client.DisconnectAsync();
+
+        client.SetConnectionKey("another-key");
+        Assert.False(await client.ConnectAsync(Ct));
+
+        Assert.Equal(DeviceConnectionState.Error, client.ConnectionState); // no endless reconnect with a key that may be wrong
+    }
+
+    [Fact]
     public async Task ProtocolChange_AfterADisconnectWhoseStopFailed_WaitsForTheStop()
     {
         var offline = false;

@@ -111,6 +111,12 @@ public class HandyApiClient : IDeviceBackend
 
     public void SetConnectionKey(string key)
     {
+        if (_connectionKey is { } old && old != key)
+        {
+            // Another device: what the old one still does cannot be stopped with this key.
+            CancelReconnect();
+            _deviceMayMove = false;
+        }
         _connectionKey = key;
         PauseReconnect(); // it would keep retrying on the client disposed below
         _httpClient?.Dispose();
@@ -943,14 +949,12 @@ public class HandyApiClient : IDeviceBackend
     /// </summary>
     private void TryAutoReconnect(bool alsoAfterError = false)
     {
-        if (ConnectionState != DeviceConnectionState.Connected
-            && !(alsoAfterError && ConnectionState == DeviceConnectionState.Error)) return;
-
         var cts = new CancellationTokenSource();
-        if (Interlocked.CompareExchange(ref _reconnectCts, cts, null) != null)
+        lock (_connectionLock) // a disconnect either comes first, and nothing starts, or ends this reconnect
         {
-            cts.Dispose(); // already busy
-            return;
+            if (ConnectionState != DeviceConnectionState.Connected
+                && !(alsoAfterError && ConnectionState == DeviceConnectionState.Error)) return;
+            if (Interlocked.CompareExchange(ref _reconnectCts, cts, null) != null) return; // already busy
         }
         _ = AutoReconnectLoopAsync(cts);
     }
@@ -961,11 +965,21 @@ public class HandyApiClient : IDeviceBackend
         // A disconnect or a new connect takes the loop out of service: from then on it changes nothing.
         bool Stopped() => ct.IsCancellationRequested || !ReferenceEquals(Volatile.Read(ref _reconnectCts), cts)
             || ConnectionState == DeviceConnectionState.Disconnected;
+        bool Show(DeviceConnectionState state)
+        {
+            lock (_connectionLock)
+            {
+                if (Stopped()) return false;
+                ConnectionState = state;
+            }
+            ConnectionStateChanged?.Invoke(this, state);
+            return true;
+        }
         try
         {
             // The coordinator starts the device again after it has set up the script; no resync before that.
             lock (_hsspStateLock) _hsspPlaying = false;
-            SetConnectionState(DeviceConnectionState.Connecting);
+            if (!Show(DeviceConnectionState.Connecting)) return;
             _logger.LogWarning("Auto-reconnect triggered after {Failures} consecutive failures", _consecutiveFailures);
 
             for (var attempt = 1; ; attempt++)
@@ -1005,11 +1019,10 @@ public class HandyApiClient : IDeviceBackend
                     _logger.LogDebug(ex, "Auto-reconnect attempt {Attempt} failed", attempt);
                 }
 
-                if (attempt == MaxReconnectAttempts && !Stopped())
+                if (attempt == MaxReconnectAttempts && Show(DeviceConnectionState.Error))
                 {
                     _logger.LogError("Auto-reconnect failed after {Max} attempts; trying every {Delay} s from now on",
                         MaxReconnectAttempts, SlowReconnectDelayMs / 1000);
-                    SetConnectionState(DeviceConnectionState.Error);
                 }
             }
         }

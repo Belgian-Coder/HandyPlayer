@@ -661,6 +661,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private async Task StartDeviceAfterSyncAsync(Task sync, int intent)
     {
         await sync; // never throws
+        if (!ReferenceEquals(Volatile.Read(ref _syncTask), sync)) return; // a newer sync sets up the script and starts the device
         if (DeviceShouldPlay && !await StartDeviceAsync(intent) && IsLatest(intent)) await StartDeviceSync();
     }
 
@@ -686,7 +687,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             // Checked under the lock that StopStreamingEngineAsync takes: a stop, a disconnect or the end of the video
             // either sees this engine or prevents it.
-            if (!IsLatest(intent) || !DeviceShouldPlay || _disconnecting) return;
+            if (!IsLatest(intent) || !DeviceShouldPlay || !IsDeviceReady) return;
 
             if (_tickEngine != null)
             {

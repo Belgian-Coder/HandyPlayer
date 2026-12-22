@@ -434,6 +434,49 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public async Task Disconnect_JustBeforeTheStreamStarts_KeepsTheDeviceStill()
+    {
+        _backend.IsStreamingMode.Returns(true);
+        await LoadScriptAsync();
+        _player.State.Returns(PlaybackState.Playing); // the stream only sends while the video plays
+        _logger.When(l => l.Log(LogLevel.Information, Arg.Any<EventId>(),
+            Arg.Is<Arg.AnyType>((object o) => o.ToString()!.StartsWith("Starting streaming tick engine")), Arg.Any<Exception?>(),
+            Arg.Any<Func<Arg.AnyType, Exception?, string>>())).Do(_ =>
+        {
+            _coordinator.DisconnectDeviceAsync().GetAwaiter().GetResult();
+            _backend.ConnectionState.Returns(DeviceConnectionState.Disconnected);
+        });
+
+        await _coordinator.PlayAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        await _backend.Received(1).DisconnectAsync();
+        await _backend.DidNotReceive().SendPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Play_WhileTheScriptIsSetUp_LeavesTheStartToANewerSync()
+    {
+        await LoadScriptAsync();
+        _backend.ClearReceivedCalls();
+        var second = new TaskCompletionSource();
+        var setups = 0;
+        _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>()).Returns(ci =>
+            Interlocked.Increment(ref setups) == 1 ? Task.Delay(Timeout.Infinite, ci.Arg<CancellationToken>()) : second.Task);
+        RaiseConnection(DeviceConnectionState.Connected);
+        await _coordinator.PlayAsync();
+        RaiseConnection(DeviceConnectionState.Connected); // cancels the first sync
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+
+        second.SetResult();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, setups);
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Load_WhenTheDeviceDoesNotTakeTheScript_NeverPlaysTheOldScript()
     {
         await LoadScriptAsync();
