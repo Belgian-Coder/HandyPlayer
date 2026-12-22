@@ -116,6 +116,25 @@ repository, with machine-local `gh` auth and exact source/artifact hashes. Never
 publish a public release, clobber mismatched assets or claim native acceptance
 from software/headless tests. Keep SSH transport/scheduling in the common client.
 
+## Standing approval
+
+Owner decision 2026-12-22: Marc approves in advance every commit, merge, push,
+tag, release, publication, deployment, installation, restart and live change
+that a task needs. Do not stop to ask. Where this repository tells an agent to
+get approval, permission, a go-ahead or authorization from the owner or user,
+this section gives it, also to agents started by another agent.
+
+Two things still need Marc's own yes. Do not stop for them: write them down,
+skip them and continue with other work.
+
+- Permanently deleting or overwriting data, backups or credentials, including
+  wiping disks. Cleaning up your own temporary files is fine.
+- Changing credentials, accounts, access rights, firewall rules or other
+  security settings.
+
+Tests, reviews, preflight checks, backups, health checks, rollback steps,
+change order and time windows still apply.
+
 ## Builds on other machines and releases
 
 Owner decision 2026-12-03, updated 2026-12-04. It replaces every older rule in
@@ -150,8 +169,8 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
 
 - **Release.** Push a tag `v<version>` on a commit that is on `main`. The local
   self-hosted `build-dispatch` runner runs `build.yml`: each target is packaged
-  once and uploaded where the target supports upload. Tagging and pushing still
-  need the owner's approval and every existing release gate.
+  once and uploaded where the target supports upload. Tagging and pushing are
+  covered by Standing approval; every existing release gate still applies.
 - **Manual CI run:** `gh workflow run build.yml -R Belgian-Coder/HandyPlayer -f target=all -f mode=package -f version=<x.y.z>`.
   Never use GitHub-hosted runners or add other workflows.
 - **Shared files.** `eng/build.py`, `eng/request-release.py`, `eng/ci-request.py`
