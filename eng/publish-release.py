@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "Belgian-Coder/HandyPlayer"
 DRAFTS = ("ci-test-win-x64-candidate-{sha}", "ci-test-osx-arm64-{sha}")
+PACKAGES = ("win-x64.zip", "win-x64.msi", "mac-arm64.zip", "mac-arm64.dmg")
 
 
 def run(*argv, timeout=1800):
@@ -31,6 +32,8 @@ def releases():
 def check(release, wanted):
     """Compare GitHub's size and digest of each file with what the build produced."""
     actual = {a["name"]: (a["size"], a.get("digest")) for a in release["assets"]}
+    if extra := set(actual) - set(wanted):
+        sys.exit(f"FAILED: {release['tag_name']} has files that this build did not make: {sorted(extra)}")
     for name, (size, sha) in wanted.items():
         if actual.get(name) != (size, f"sha256:{sha}"):
             sys.exit(f"FAILED: {release['tag_name']} has a different or missing {name}: {actual.get(name)}")
@@ -44,15 +47,20 @@ def main():
     started, tag = time.monotonic(), f"v{args.version}"
     sha = run("git", "rev-parse", f"{tag}^{{commit}}").strip()
     run("git", "merge-base", "--is-ancestor", sha, "origin/main")
-    notes = run("git", "show", f"{sha}:RELEASE-NOTES.md")
+    notes = run("git", "show", f"{sha}:RELEASE-NOTES.md").removeprefix("\ufeff")
     if not notes.startswith(f"# HandyPlayer {args.version}\n"):
         sys.exit(f"FAILED: RELEASE-NOTES.md of {tag} is not about {args.version}")
 
-    known = {r["tag_name"]: r for r in releases()}
+    found = releases()
+    known = {r["tag_name"]: r for r in found}
     wanted, files = {}, []
+    (ROOT / ".harness").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="release-", dir=ROOT / ".harness") as temp:
         for pattern in DRAFTS:
-            draft = known.get(pattern.format(sha=sha)) or sys.exit(f"FAILED: no draft {pattern.format(sha=sha)}")
+            drafts = [r for r in found if r["tag_name"] == pattern.format(sha=sha)]
+            if len(drafts) != 1:
+                sys.exit(f"FAILED: {len(drafts)} drafts {pattern.format(sha=sha)}, expected one")
+            draft = drafts[0]
             folder = Path(temp) / draft["tag_name"][:20]
             run("gh", "release", "download", draft["tag_name"], "-R", REPO, "-D", str(folder))
             manifest = json.loads((folder / "draft-manifest.json").read_text(encoding="utf-8"))
@@ -66,6 +74,8 @@ def main():
                     sys.exit(f"FAILED: {item['name']} is not version {args.version}")
                 wanted[item["name"]] = (item["size"], item["sha256"])
                 files.append(str(folder / item["name"]))
+        if missing := [name for name in PACKAGES if f"HandyPlayer-{args.version}-{name}" not in wanted]:
+            sys.exit(f"FAILED: the drafts have no {', '.join(missing)}")
         print(f"Drafts match their manifests: {len(wanted)} files from {sha[:12]}")
         if args.check:
             return

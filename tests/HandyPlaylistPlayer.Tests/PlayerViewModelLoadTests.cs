@@ -136,6 +136,43 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Equal("/v/1.mp4", _player.CurrentVideoPath);
     }
 
+    /// <summary>Open Video knew nothing of the library: no script that the user chose, no offset, and nothing was saved.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpenVideo_OfTheLibrary_PlaysItAsTheLibraryDoes(bool isInLibrary)
+    {
+        var path = Path.GetFullPath("x/1.mp4");
+        if (isInLibrary)
+        {
+            var video = Item(1).Video;
+            video.FullPath = path;
+            _media.GetByPathAsync(path).Returns(video);
+            _media.GetByIdAsync(1).Returns(video);
+            _media.GetByIdAsync(7).Returns(new MediaItem { Id = 7, FullPath = "/s/chosen.funscript", IsScript = true });
+            _pairs.GetForVideoAsync(1).Returns(new Pairing { VideoFileId = 1, ScriptFileId = 7, IsManual = true });
+        }
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        avalonia.RunOnUiThread(() => _ = _player.OpenVideoFileAsync(path));
+        for (var i = 0; i < 100 && queue.CurrentItem == null; i++) await Pump();
+        await Pump();
+        Assert.Equal(isInLibrary ? 1 : 0, queue.CurrentItem!.Video.Id);
+        await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == path
+            && c.ScriptPath == (isInLibrary ? "/s/chosen.funscript" : null)), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>After an emergency stop the length is unknown: a step forward made the place 0, and Play began again.</summary>
+    [Fact]
+    public async Task SeekForward_AfterAnEmergencyStop_KeepsThePlace()
+    {
+        await PlayFromAQueue();
+        _coordinator.DurationMs.Returns(0);
+        avalonia.RunOnUiThread(() => _ = _player.HandleSeekForward());
+        await Pump();
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>The folder with its script was removed from the library: the device still played that script.</summary>
     [Theory]
     [InlineData(true)]

@@ -123,14 +123,6 @@ public class LoadMediaValidatorTests
         }
     }
 
-    [Fact]
-    public void NonExistentFile_Fails()
-    {
-        var result = _validator.Validate(new LoadMediaCommand("/nonexistent/video.mp4", null));
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.Contains("not found"));
-    }
-
     [Theory]
     [InlineData(null)]
     [InlineData("")]

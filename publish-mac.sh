@@ -61,7 +61,8 @@ chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME" || { echo "ERROR: $APP_NAME is m
 [ -f "$APP_BUNDLE/Contents/MacOS/createdump" ] && chmod +x "$APP_BUNDLE/Contents/MacOS/createdump"
 
 # --- Bundle libmpv and ALL its dependencies from Homebrew ---
-BREW_PREFIX=$(brew --prefix 2>/dev/null || echo "")
+# A shell that is not a login shell can have no brew in its PATH.
+BREW_PREFIX=$(brew --prefix 2>/dev/null || /opt/homebrew/bin/brew --prefix 2>/dev/null || echo "")
 MACOS_DIR="$APP_BUNDLE/Contents/MacOS"
 
 if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libmpv.2.dylib" ]; then
@@ -124,10 +125,27 @@ if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libmpv.2.dylib" ]; then
     rm -f "$QUEUE_FILE" "$DONE_FILE"
     echo "  Bundled $BUNDLED libraries total"
 else
-    echo ""
-    echo "Note: Homebrew libmpv not found — app will use system-installed mpv."
-    echo "  Install with: brew install mpv"
+    echo "ERROR: Homebrew libmpv not found, and the app plays nothing without it. Install it with: brew install mpv"
+    exit 1
 fi
+
+# Every library that a library needs must be in the bundle: on another Mac there is no Homebrew.
+MISSING=0
+for f in "$MACOS_DIR"/*; do
+    [ -f "$f" ] || continue
+    file -b "$f" | grep -q '^Mach-O' || continue
+    while IFS= read -r dep; do
+        case "$dep" in
+            /usr/lib/*|/System/*) continue ;;
+            @*) [ -f "$MACOS_DIR/$(basename "$dep")" ] && continue ;;
+        esac
+        [ "$(basename "$dep")" = "$(basename "$f")" ] && continue # its own name
+        echo "ERROR: $(basename "$f") needs $dep, which is not in the app"
+        MISSING=1
+    done < <(otool -L "$f" | tail -n +2 | sed 's/^[[:space:]]*//; s/ (compatibility version.*//')
+done
+[ "$MISSING" = 0 ] || exit 1
+echo "  Every needed library is in the app"
 
 # Ad-hoc sign every native binary (required on Apple Silicon). install_name_tool invalidates the
 # signatures of the bundled Homebrew libraries, and not all of them end in .dylib (e.g. the Python

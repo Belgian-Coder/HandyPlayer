@@ -23,3 +23,4 @@ Set-Location -LiteralPath $Root
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $proj = Join-Path $Root 'benchmarks\HandyPlaylistPlayer.Benchmarks\HandyPlaylistPlayer.Benchmarks.csproj'
 dotnet run -c Release -f $Framework --project $proj -p:HandyMultiTarget=true -p:HandyRuntimeAsync=$RuntimeAsync -- --filter $Filter --artifacts $OutDir
+exit $LASTEXITCODE

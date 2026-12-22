@@ -491,7 +491,7 @@ public sealed class StorageTests : IAsyncLifetime
         }
 
         await Assert.ThrowsAsync<SqliteException>(() => pairings.ReplaceAutoPairingsAsync([
-            new Pairing { VideoFileId = v1, ScriptFileId = s1, IsManual = false, Confidence = 1.0, OffsetMs = 0 }
+            new Pairing { VideoFileId = v1, ScriptFileId = s1, IsManual = false, Confidence = 0.9, OffsetMs = 0 }
         ]));
 
         var existing = (await pairings.GetForVideoAsync(v1))!;

@@ -66,7 +66,9 @@ public class AutoPairingBenchmarks
         { Count++; return Task.CompletedTask; }
         public Task ClearAutoPairingsAsync() => Task.CompletedTask;
         public Task DeleteForVideoAsync(int videoFileId) => Task.CompletedTask;
-        public Task UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs) => Task.CompletedTask;
+        public Task<bool> UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs) => Task.FromResult(true);
+        public Task<List<int>> GetVideoIdsForScriptAsync(int scriptFileId) => Task.FromResult(new List<int>());
+        public Task ReplaceAutoPairingsAsync(IReadOnlyList<Pairing> pairings) { Count += pairings.Count; return Task.CompletedTask; }
     }
 
     private sealed class StubMediaRepo(List<MediaItem> videos, List<MediaItem> scripts) : IMediaFileRepository

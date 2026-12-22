@@ -16,6 +16,8 @@ public class LibraryIndexer(
     private static readonly HashSet<string> VideoExtensions =
         [".mp4", ".mkv", ".webm", ".avi", ".wmv", ".mov", ".m4v", ".flv"];
 
+    public static IReadOnlyCollection<string> VideoTypes => VideoExtensions;
+
     private static readonly HashSet<string> ScriptExtensions = [".funscript"];
 
     public async Task ScanRootAsync(int rootId, IProgress<ScanProgress>? progress = null, CancellationToken ct = default)

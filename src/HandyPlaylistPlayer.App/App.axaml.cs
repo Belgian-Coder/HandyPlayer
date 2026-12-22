@@ -157,12 +157,18 @@ public partial class App : Application
                 DataContext = Services.GetRequiredService<MainViewModel>()
             };
 
+            var player = provider.GetRequiredService<PlayerViewModel>();
+            _computerSleep = new ComputerSleep(provider.GetRequiredService<IPlaybackCoordinator>(), () => player.IsDeviceMoving);
+
             desktop.MainWindow.Closing += (_, _) => ShutDown(provider);
         }
     }
 
+    private static ComputerSleep? _computerSleep;
+
     private static void ShutDown(ServiceProvider provider)
     {
+        _computerSleep?.Dispose();
         var coordinator = provider.GetRequiredService<IPlaybackCoordinator>();
         var player = provider.GetRequiredService<PlayerViewModel>();
         var wasPlaying = player.IsVideoPlaying;

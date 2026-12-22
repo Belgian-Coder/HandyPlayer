@@ -99,6 +99,9 @@ public partial class MainWindow : Window
         if (e.Source is Button button && e.Key is (Key.Space or Key.Enter)
             && AutomationProperties.GetAutomationId(button)?.EndsWith("EmergencyStop", StringComparison.Ordinal) == true) return;
 
+        // Space is the only key for a check box. After a click it keeps the focus, but then Space plays or pauses.
+        if (e.Source is CheckBox box && e.Key == Key.Space && box.Classes.Contains(":focus-visible") && action != nameof(KeybindingMap.Escape)) return;
+
         // On the other pages nobody sees the video: a key must not start or move it, only pause it.
         if (mainVm.OverlayPage != null && (action is nameof(KeybindingMap.NextTrack) or nameof(KeybindingMap.PrevTrack)
                 or nameof(KeybindingMap.SeekForward) or nameof(KeybindingMap.SeekBackward)

@@ -52,6 +52,7 @@ public partial class PlayerViewModel : ObservableObject
     // True while a manual, saved-pairing or non-zero default offset owns the current value:
     // adaptive RTT probes must never overwrite it. Written on the UI thread, read by the probe loop.
     private volatile bool _offsetPinned;
+    private bool _isOffsetOfUser; // chosen by hand for this video, and perhaps not saved
     // Guards programmatic OffsetMs assignments so they are not mistaken for manual user changes.
     private bool _applyingOffset;
     private volatile bool _nextPrepared;    // gapless: prevent duplicate pre-parse
@@ -279,7 +280,7 @@ public partial class PlayerViewModel : ObservableObject
         OverrideControls.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(OverrideControlsViewModel.OffsetMs) || _applyingOffset) return;
-            _offsetPinned = true;
+            _offsetPinned = _isOffsetOfUser = true;
             OverrideControls.IsOffsetAutomatic = false;
         };
         OverrideControls.UsualOffsetWanted += () => SafeFireAndForget(ApplyUsualOffsetAsync());
@@ -425,7 +426,7 @@ public partial class PlayerViewModel : ObservableObject
                 // On connect: apply default offset, start adaptive offset loop
                 if (state == DeviceConnectionState.Connected)
                 {
-                    await ApplyDefaultSettingsOnConnect();
+                    if (!_isOffsetOfUser) await ApplyDefaultSettingsOnConnect(); // the Wi-Fi was away for a moment
                     if (_coordinator.DeviceState == DeviceConnectionState.Connected) StartAdaptiveOffset(); // it can be gone again
                 }
                 else if (state == DeviceConnectionState.Disconnected || state == DeviceConnectionState.Error)
@@ -663,6 +664,7 @@ public partial class PlayerViewModel : ObservableObject
         try { OverrideControls.OffsetMs = offsetMs; }
         finally { _applyingOffset = false; }
         _offsetPinned = pinned;
+        _isOffsetOfUser = false;
         OverrideControls.IsOffsetAutomatic = !pinned;
     }
 
@@ -931,6 +933,52 @@ public partial class PlayerViewModel : ObservableObject
         _queue.Previous();
     }
 
+    internal async Task OpenVideoFileAsync(string videoPath)
+    {
+        // Try to auto-find a paired .funscript
+        var baseName = Path.Combine(Path.GetDirectoryName(videoPath) ?? "", Path.GetFileNameWithoutExtension(videoPath));
+        var scriptPath = await Task.Run(() => new[] { baseName + ".funscript", videoPath + ".funscript" }.FirstOrDefault(File.Exists));
+
+        // What the library knows of it: the script that the user chose, the offset and the place.
+        var item = await FindInLibraryAsync(videoPath, hasScriptBeside: scriptPath != null) ?? new QueueItem
+        {
+            Video = new MediaItem
+            {
+                FullPath  = videoPath,
+                Filename  = Path.GetFileName(videoPath),
+                Extension = Path.GetExtension(videoPath),
+            },
+            Script = scriptPath == null ? null : new MediaItem
+            {
+                FullPath  = scriptPath,
+                Filename  = Path.GetFileName(scriptPath),
+                Extension = ".funscript",
+                IsScript  = true,
+            },
+        };
+        OverrideControls.ApplyPlaylistPreset(null);
+        _queue.Clear();
+        _queue.Enqueue([item]);
+        _queue.JumpTo(0);
+    }
+
+    private async Task<QueueItem?> FindInLibraryAsync(string videoPath, bool hasScriptBeside)
+    {
+        try
+        {
+            if (await Task.Run(() => _mediaFileRepo.GetByPathAsync(videoPath)) is not { IsScript: false } video) return null;
+            var pair = _pairingRepo == null ? null : await Task.Run(() => _pairingRepo.GetForVideoAsync(video.Id));
+            var script = pair == null ? null : await _mediaFileRepo.GetByIdAsync(pair.ScriptFileId);
+            // A script beside it that the library has not seen yet: it plays as a file of its own, with that script.
+            return script == null && hasScriptBeside ? null : new QueueItem { Video = video, Script = script };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Library lookup failed for the opened video");
+            return null;
+        }
+    }
+
     [RelayCommand]
     private async Task OpenVideo(Window window)
     {
@@ -941,7 +989,7 @@ public partial class PlayerViewModel : ObservableObject
                 Title = "Open Video File",
                 FileTypeFilter =
                 [
-                    new FilePickerFileType("Video Files") { Patterns = ["*.mp4", "*.mkv", "*.webm", "*.avi", "*.wmv", "*.mov"] },
+                    new FilePickerFileType("Video Files") { Patterns = [.. Core.Services.LibraryIndexer.VideoTypes.Select(type => "*" + type)] },
                     new FilePickerFileType("All Files") { Patterns = ["*"] }
                 ],
                 AllowMultiple = false
@@ -949,37 +997,8 @@ public partial class PlayerViewModel : ObservableObject
 
             if (files.Count > 0)
             {
-                var videoPath = files[0].Path.LocalPath;
                 ClearMediaError();
-
-                // Try to auto-find a paired .funscript
-                var dir = Path.GetDirectoryName(videoPath);
-                string? scriptPath = null;
-                if (dir != null)
-                {
-                    var baseName = Path.GetFileNameWithoutExtension(videoPath);
-                    scriptPath = new[] { Path.Combine(dir, baseName + ".funscript"), videoPath + ".funscript" }.FirstOrDefault(File.Exists);
-                }
-
-                // Clear queue and enqueue as a single item so LoadAndPlayItem handles
-                // track discovery, position save, etc. the same way as library playback.
-                var videoItem = new MediaItem
-                {
-                    FullPath  = videoPath,
-                    Filename  = Path.GetFileName(videoPath),
-                    Extension = Path.GetExtension(videoPath),
-                };
-                MediaItem? scriptItem = scriptPath == null ? null : new MediaItem
-                {
-                    FullPath  = scriptPath,
-                    Filename  = Path.GetFileName(scriptPath),
-                    Extension = ".funscript",
-                    IsScript  = true,
-                };
-                OverrideControls.ApplyPlaylistPreset(null);
-                _queue.Clear();
-                _queue.Enqueue([new QueueItem { Video = videoItem, Script = scriptItem }]);
-                _queue.JumpTo(0);
+                await OpenVideoFileAsync(files[0].Path.LocalPath);
             }
         }
         catch (Exception ex)
@@ -1564,6 +1583,7 @@ public partial class PlayerViewModel : ObservableObject
     public Task HandleSeekForward()
     {
         var duration = _coordinator.DurationMs;
+        if (duration <= 0) return Task.CompletedTask; // after a stop: Play goes on at its place, and that must not become 0
         return SeekStepAsync(from => Math.Min(from + _seekStepMs, Math.Max(0, duration - Math.Min(500, duration))));
     }
 

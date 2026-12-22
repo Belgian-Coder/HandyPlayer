@@ -60,7 +60,7 @@ public class HandyHostingClient(
 
         // Cache
         await cacheService.UpsertAsync(sha256, result.Url);
-        logger.LogInformation("Script uploaded and cached: {Url}", result.Url);
+        logger.LogInformation("Script uploaded and cached: {Sha256}", sha256); // not its address: logs are sent along with questions
 
         return (result.Url, sha256);
     }

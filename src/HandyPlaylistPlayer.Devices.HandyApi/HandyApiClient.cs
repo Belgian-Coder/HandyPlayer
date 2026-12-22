@@ -353,7 +353,7 @@ public class HandyApiClient : IDeviceBackend
                 var (url, sha256) = await _hostingService.UploadScriptAsync(tempPath, fresh, ct);
                 _lastHsspUrl = url;
                 _lastHsspSha256 = sha256;
-                _logger.LogInformation("HSSP: script uploaded to hosting: url={Url}, sha256={Sha256}", url, sha256);
+                _logger.LogInformation("HSSP: script uploaded to hosting: sha256={Sha256}", sha256);
 
                 // Set mode to HSSP and run setup under the mode lock so it cannot interleave with SendPositionAsync
                 await _hsspModeLock.WaitAsync(ct);
@@ -386,7 +386,7 @@ public class HandyApiClient : IDeviceBackend
                 }
 
                 _uploadedAgainSha256 = null;
-                _logger.LogInformation("HSSP script setup complete: url={Url}", url);
+                _logger.LogInformation("HSSP script setup complete");
                 return;
             }
         }

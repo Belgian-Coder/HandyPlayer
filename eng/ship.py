@@ -4,7 +4,8 @@
 
 The version comes from HandyPlaylistPlayer.App.csproj and must be the title of RELEASE-NOTES.md. It stops at the
 first step that fails, before anything is pushed when validation fails. Run it again to continue: a tag that is
-already on this commit skips the steps before it. Needs git and an authenticated gh. Run it in the background.
+already on this commit skips the steps before it, and a build that failed starts again. The Windows build must start
+once before anything is public. Needs git and an authenticated gh. Run it in the background.
 """
 import json, re, subprocess, sys, time
 from pathlib import Path
@@ -30,9 +31,13 @@ def ask(*argv, check=True):
 
 def build_run(tag, commit):
     for _ in range(24):
-        runs = json.loads(ask("gh", "run", "list", "-R", REPO, "--branch", tag, "--json", "databaseId,headSha"))
-        if found := [r["databaseId"] for r in runs if r["headSha"] == commit]:
-            return str(found[0])
+        runs = json.loads(ask("gh", "run", "list", "-R", REPO, "--branch", tag, "--json", "databaseId,headSha,status,conclusion"))
+        if found := [r for r in runs if r["headSha"] == commit]:
+            number = str(found[0]["databaseId"])
+            if found[0]["status"] == "completed" and found[0]["conclusion"] != "success":
+                run("gh", "run", "rerun", number, "-R", REPO, "--failed")
+                time.sleep(10)  # until GitHub shows it as started
+            return number
         time.sleep(5)
     sys.exit(f"FAILED: GitHub started no build for {tag}")
 
@@ -51,15 +56,23 @@ def main():
     tagged = ask("git", "rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}", check=False)
     if tagged and tagged != commit:
         sys.exit(f"FAILED: {tag} is already on commit {tagged[:12]}")
-    if not tagged:
-        if subprocess.run(["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"], cwd=ROOT).returncode:
+    def is_in(old, new):
+        return subprocess.run(["git", "merge-base", "--is-ancestor", old, new], cwd=ROOT).returncode == 0
+
+    if not tagged or not is_in(commit, "origin/main"):
+        if not is_in("origin/main", commit) and not is_in(commit, "origin/main"):
             sys.exit("FAILED: origin/main has commits that are not in this checkout; rebase first")
-        run(sys.executable, "-B", "eng/build.py", "validate")
-        run("git", "push", "origin", "HEAD:refs/heads/main")
-        run("git", "tag", "-a", tag, "-m", f"HandyPlayer {version}")
+        run(sys.executable, "-B", "eng/build.py", "validate", timeout=4 * 3600)  # it can wait two hours for a machine
+        if ask("git", "rev-parse", "HEAD") != commit:
+            sys.exit("FAILED: this checkout has another commit now than the one that was validated")
+        if not is_in(commit, "origin/main"):
+            run("git", "push", "origin", f"{commit}:refs/heads/main")
+    if not tagged:
+        run("git", "tag", "-a", tag, commit, "-m", f"HandyPlayer {version}")
     run("git", "push", "origin", f"refs/tags/{tag}")
 
-    run("gh", "run", "watch", build_run(tag, commit), "-R", REPO, "--exit-status", "--interval", "30")
+    run("gh", "run", "watch", build_run(tag, commit), "-R", REPO, "--exit-status", "--interval", "30", timeout=4 * 3600)
+    run("pwsh", "-NoProfile", "-File", "eng/smoke-windows.ps1", "-Version", version, "-Commit", commit)
     run(sys.executable, "-B", "eng/publish-release.py", version)
     run("pwsh", "-NoProfile", "-File", "eng/smoke-windows.ps1", "-Version", version)
     print(f"Released {version} from {commit[:12]} in {(time.monotonic() - START) / 60:.0f} minutes")

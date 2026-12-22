@@ -72,6 +72,8 @@ public sealed class WindowKeysTests(UiFixture ui)
         Assert.Equal(-1, queue.CurrentIndex);
         queue.Clear();
 
+        await d.ClickAsync("Nav.Settings"); // a list keeps Space for itself
+        Assert.True(d.Window.GetVisualDescendants().OfType<SettingsView>().Last().GetVisualDescendants().OfType<TabItem>().First(t => t.IsEffectivelyVisible).Focus());
         await PlayAsync(d, ui); // what plays can be paused from there, not played again
         await d.WaitUntilAsync(() => d.Main.Player.IsPlaying, "it plays");
         d.Press(Key.Space, PhysicalKey.Space);
@@ -103,14 +105,16 @@ public sealed class WindowKeysTests(UiFixture ui)
     [Fact]
     public Task Escape_StopsWhileSomethingMoves_AlsoWithAnotherKeyForThat() => ui.RunAsync(async d =>
     {
-        await d.ClickAsync("Nav.Settings");
-        var settings = (SettingsViewModel)d.Main.OverlayPage!;
-        var entry = settings.Keybindings.First(k => k.Key == "Escape");
+        SettingsViewModel? settings = null;
         try
         {
-            settings.StartKeyCaptureCommand.Execute(entry);
-            d.Press(Key.K, PhysicalKey.K);
-            Assert.Equal("K", entry.Key);
+            await WithKeyCaptureAsync(d, (page, entry, _) =>
+            {
+                settings = page;
+                d.Press(Key.K, PhysicalKey.K);
+                Assert.Equal("K", entry.Key);
+                return Task.CompletedTask;
+            }, "Escape");
             await d.ClickAsync("Nav.NowPlaying");
             ui.Device.Calls.Clear();
             await PlayAsync(d, ui);
@@ -120,10 +124,52 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
         finally
         {
-            settings.ResetKeybindingsCommand.Execute(null);
+            settings?.ResetKeybindingsCommand.Execute(null);
             await d.Service<IPlaybackCoordinator>().StopAsync();
             await d.ClickAsync("Nav.NowPlaying");
         }
+    });
+
+    /// <summary>Space is the only key for a check box, and it played the video.</summary>
+    [Fact]
+    public Task Space_ChangesACheckBox_ThatWasReachedWithTab() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        var settings = d.Main.Player.OverrideControls;
+        settings.IsPanelVisible = true;
+        try
+        {
+            await Task.Delay(400); // the panel slides open
+            UiDriver.Pump();
+            var box = d.Window.GetVisualDescendants().OfType<OverrideControlsView>().Last().GetVisualDescendants().OfType<CheckBox>().First(x => x.IsEffectivelyVisible && x.IsEffectivelyEnabled);
+            var before = box.IsChecked;
+            Assert.True(box.Focus(NavigationMethod.Tab));
+            d.Press(Key.Space, PhysicalKey.Space);
+            Assert.NotEqual(before, box.IsChecked);
+            Assert.False(d.Main.Player.IsPlaying);
+            box.IsChecked = before;
+        }
+        finally { settings.IsPanelVisible = false; }
+    });
+
+    /// <summary>In fullscreen both buttons were hidden: with the mouse there was no way to stop the device at once.</summary>
+    [Fact]
+    public Task Fullscreen_HasAnEmergencyStop() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        await PlayAsync(d, ui);
+        var window = (MainWindow)d.Window;
+        window.SetFullscreen(d.Main, true);
+        try
+        {
+            UiDriver.Pump();
+            d.Screenshot("fullscreen stop");
+            await d.ClickAsync("Fullscreen.EmergencyStop");
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+        }
+        finally { window.SetFullscreen(d.Main, false); }
+        UiDriver.Pump();
+        Assert.False(d.Find("Fullscreen.EmergencyStop").IsEffectivelyVisible);
     });
 
     /// <summary>With nothing moving, Escape in the search box closed the paused video.</summary>
@@ -372,7 +418,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         await d.Service<IPlaybackCoordinator>().StopAsync();
     });
 
-    private static async Task WithKeyCaptureAsync(UiDriver d, Func<SettingsViewModel, KeybindingEntry, string, Task> scenario)
+    private static async Task WithKeyCaptureAsync(UiDriver d, Func<SettingsViewModel, KeybindingEntry, string, Task> scenario, string? ofKey = null)
     {
         await d.ClickAsync("Nav.Settings");
         var settings = (SettingsViewModel)d.Main.OverlayPage!;
@@ -382,7 +428,7 @@ public sealed class WindowKeysTests(UiFixture ui)
             var page = d.Window.GetVisualDescendants().OfType<SettingsView>().Last();
             settings.SelectedTabIndex = page.GetVisualDescendants().OfType<TabItem>().ToList().FindIndex(t => t.Header as string == "Keys");
             UiDriver.Pump();
-            var entry = settings.Keybindings[0];
+            var entry = settings.Keybindings.First(k => ofKey == null || k.Key == ofKey);
             var key = entry.Key;
             // As after a click on its button
             Assert.True(page.GetVisualDescendants().OfType<Button>().First(x => x.IsEffectivelyVisible && x.Focusable).Focus());

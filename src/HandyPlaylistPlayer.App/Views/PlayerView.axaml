@@ -273,6 +273,10 @@
                                               Width="14" Height="14" IsVisible="{Binding IsFullscreen}" />
                                 </Panel>
                             </Button>
+                            <!-- The other two buttons are hidden in fullscreen -->
+                            <Button AutomationProperties.AutomationId="Fullscreen.EmergencyStop" Command="{Binding EmergencyStopActionCommand}"
+                                    Classes="btn-danger" Content="STOP" Padding="10,6" Margin="6,0,6,0" FontWeight="Bold"
+                                    IsVisible="{Binding IsFullscreen}" ToolTip.Tip="{DynamicResource TipEmergencyStop}" />
                             <!-- Device to Bottom + Pause -->
                             <Button Command="{Binding MoveToBottomAndPauseCommand}"
                                     Padding="8,6" Margin="0,0,2,0"

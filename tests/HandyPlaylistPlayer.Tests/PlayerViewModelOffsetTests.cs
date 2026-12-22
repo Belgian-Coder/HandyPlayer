@@ -281,6 +281,13 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
 
             player.ApplyDefaultSettingsOnConnect().GetAwaiter().GetResult();
             Assert.Equal(-150, player.OverrideControls.OffsetMs);
+
+            // The Wi-Fi was away for a moment: what the user has just corrected stays
+            player.OverrideControls.OffsetMs = -90;
+            coordinator.DeviceState.Returns(DeviceConnectionState.Connected);
+            coordinator.DeviceStateChanged += Raise.Event<EventHandler<DeviceConnectionState>>(coordinator, DeviceConnectionState.Connected);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(-90, player.OverrideControls.OffsetMs);
         });
     }
 

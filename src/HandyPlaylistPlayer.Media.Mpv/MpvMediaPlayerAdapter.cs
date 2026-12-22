@@ -476,7 +476,8 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                 {
                     _logger.LogDebug("mpv: eof-reached → MediaEnded");
                     SetState(PlaybackState.Stopped);
-                    MediaEnded?.Invoke(this, EventArgs.Empty);
+                    if (DurationMs - _lastPositionMs > EndMarginMs) _ = EndEarlyAsync(_currentFilePath, _lastPositionMs);
+                    else MediaEnded?.Invoke(this, EventArgs.Empty);
                 }
                 else if (_state == PlaybackState.Stopped && !IsIdle)
                 {
@@ -485,6 +486,42 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                 break;
             }
         }
+    }
+
+    private const int EndMarginMs = 10_000; // some files say a wrong length
+
+    /// <summary>
+    /// For mpv a drive or network folder that is gone is the end of the video. Then its place must stay, and the next one must not start.
+    /// </summary>
+    private async Task EndEarlyAsync(string? path, long positionMs)
+    {
+        var (stops, loads) = (Volatile.Read(ref _stops), Volatile.Read(ref _loads));
+        var isGone = await IsGoneAsync(path, TimeSpan.FromSeconds(2));
+        if (stops != Volatile.Read(ref _stops) || loads != Volatile.Read(ref _loads)) return;
+        if (!isGone)
+        {
+            MediaEnded?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+        _logger.LogWarning("The video broke off at {Position} ms: its file cannot be read", positionMs);
+        MpvInterop.Command(_mpv, "stop"); // the next Play opens it again, at this place
+        _stoppedAtMs = positionMs;
+        MediaFailed?.Invoke(this, "its file cannot be read any more");
+    }
+
+    /// <summary>Also true when the answer takes too long, as with a network folder that is gone.</summary>
+    internal static async Task<bool> IsGoneAsync(string? path, TimeSpan limit)
+    {
+        var canRead = Task.Run(() =>
+        {
+            try
+            {
+                using var file = new FileStream(path!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+                return file.ReadByte() >= 0;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+        });
+        return await Task.WhenAny(canRead, Task.Delay(limit)) != canRead || !await canRead;
     }
 
     private void SetState(PlaybackState state)
