@@ -16,7 +16,7 @@ public class M3uReaderTests
     private static readonly MediaItem[] Library =
     [
         Video(1, "/v/a.mp4"), Video(2, "/v/b.mp4"), Video(3, "/v/one/intro.mp4"), Video(4, "/v/two/intro.mp4"),
-        Video(5, "/lists/near.mkv"), Video(6, "/v/with space.mp4"),
+        Video(5, "/lists/near.mkv"), Video(6, "/v/with space.mp4"), Video(7, "/v/part #1.mp4"),
     ];
 
     private static IEnumerable<int> Ids(params string[] lines) => M3uReader.Match(lines, Folder, Library).Select(m => m.Id);
@@ -61,4 +61,13 @@ public class M3uReaderTests
     [InlineData("https://example.com/stream")]
     [InlineData("unknown.mp4")]
     public void SkipsTheRest(string line) => Assert.Empty(Ids(line));
+
+    [Fact]
+    public void AnAddressWithANumberSign_IsReadToItsEnd() =>
+        Assert.Equal([7], Ids(new Uri(Library[0].FullPath).AbsoluteUri.Replace("a.mp4", "part #1.mp4", StringComparison.Ordinal)));
+
+    [Theory]
+    [InlineData("https://example.com/a.mp4")]
+    [InlineData("http://example.com/b")]
+    public void AStreamOnTheInternet_IsNotAVideoOfTheLibrary(string line) => Assert.Empty(Ids(line));
 }

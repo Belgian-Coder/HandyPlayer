@@ -85,9 +85,8 @@ public class FilenameNormalizer : IFilenameNormalizer
                 while (j < text.Length && IsBoundaryWordChar(text[j])) j++;
 
                 int wordLength = j - i;
-                // "Session_180" and "Session_360" are two videos; "Scene_180_LR" is a VR video.
-                var isNumber = text[i..j] is "180" or "360" && ((i > 0 && text[i - 1] == '_') || (j < text.Length && text[j] == '_'));
-                if (isVr) isNumber = false;
+                // "Session 180" and "Session 360" are two videos; "Scene_180_LR" is a VR video.
+                var isNumber = !isVr && text[i..j] is "180" or "360";
                 if (!isNumber && wordLength <= MaxTagLength && TagLookup.Contains(text[i..j]))
                     text[i..j].Fill(' ');
                 i = j;

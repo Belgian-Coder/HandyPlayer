@@ -28,8 +28,12 @@ public static class M3uReader
         {
             var line = raw.Trim();
             if (line.Length == 0 || line[0] == '#') continue;
-            if (line.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(line, UriKind.Absolute, out var uri))
-                line = uri.LocalPath;
+            if (line.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                // Some programs write "#" and "?" as they are, and an address ends there.
+                if (Uri.TryCreate(line.Replace("#", "%23").Replace("?", "%3F"), UriKind.Absolute, out var uri)) line = uri.LocalPath;
+            }
+            else if (line.Contains("://", StringComparison.Ordinal)) continue; // on the internet, not a video of the library
             if (Find(line) is { } video && added.Add(video.Id)) result.Add(video);
         }
         return result;
