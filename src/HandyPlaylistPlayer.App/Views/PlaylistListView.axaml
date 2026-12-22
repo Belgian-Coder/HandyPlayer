@@ -95,6 +95,7 @@
                         FontSize="{StaticResource FontSizeSmall}" Padding="8,4" Margin="4,0,0,0"
                         MinWidth="0" MinHeight="0"
                         Click="OnDeleteSelectedClick"
+                        IsVisible="{Binding IsStaticPlaylist}"
                         ToolTip.Tip="Remove selected items from playlist" />
             </Grid>
 
@@ -105,18 +106,18 @@
                          SelectionMode="Multiple">
                     <ListBox.ContextMenu>
                         <ContextMenu>
-                            <MenuItem Header="Move Up"
+                            <MenuItem Header="Move Up" IsVisible="{Binding IsStaticPlaylist}"
                                       Command="{Binding MoveItemUpCommand}"
                                       CommandParameter="{Binding SelectedPlaylistItem}" />
-                            <MenuItem Header="Move Down"
+                            <MenuItem Header="Move Down" IsVisible="{Binding IsStaticPlaylist}"
                                       Command="{Binding MoveItemDownCommand}"
                                       CommandParameter="{Binding SelectedPlaylistItem}" />
-                            <Separator />
+                            <Separator IsVisible="{Binding IsStaticPlaylist}" />
                             <MenuItem Header="Play Next"
                                       Command="{Binding PlayNextItemCommand}"
                                       CommandParameter="{Binding SelectedPlaylistItem}" />
-                            <Separator />
-                            <MenuItem Header="Remove from Playlist"
+                            <Separator IsVisible="{Binding IsStaticPlaylist}" />
+                            <MenuItem Header="Remove from Playlist" IsVisible="{Binding IsStaticPlaylist}"
                                       Command="{Binding RemovePlaylistItemCommand}"
                                       CommandParameter="{Binding SelectedPlaylistItem}" />
                         </ContextMenu>
