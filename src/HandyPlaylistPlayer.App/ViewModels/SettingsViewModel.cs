@@ -1206,10 +1206,7 @@ public partial class SettingsViewModel : ObservableObject
         CalibrationIndicatorTop = 90;
 
         if (moveToBottom)
-        {
             _ = _handyClient.SendPositionAsync(0, 500);
-            _handyClient.LastMoveIsRest();
-        }
         _coordinator.DeviceMovesElsewhere(); // also what plays next must not count on a place
         CalibrationStatusText = "Calibration stopped.";
     }
