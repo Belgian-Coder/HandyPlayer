@@ -13,7 +13,7 @@ cd "$(git rev-parse --path-format=absolute --git-common-dir)/.." || exit 2
 sha=$(git rev-parse --short "$branch^{commit}") || exit 2
 name=check-$sha${old:+-old}; copy=.wt/$name; log=.wt/$name.log; target=${1:-}
 if [ -n "$old" ]; then
-  target=win-x64
+  target=${CHECK_TARGET:-win-x64} # osx-arm64 is often free sooner, but only names the failed tests
   [ $# -gt 0 ] || { echo "Name the source paths that must be old"; exit 2; }
 fi
 [ -e "$copy" ] && { echo "$copy exists: this commit is being checked, or a check was stopped. Remove it with: git worktree remove --force $copy; git branch -D check/$name"; exit 2; }
