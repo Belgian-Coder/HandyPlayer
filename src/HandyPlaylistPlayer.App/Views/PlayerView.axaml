@@ -31,7 +31,7 @@
         <Border DockPanel.Dock="Bottom" Padding="8,4,8,6"
                 IsVisible="{Binding !IsFullscreen}">
             <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                <WrapPanel Grid.Column="0" ItemSpacing="8" LineSpacing="4" VerticalAlignment="Center">
                     <Button Command="{Binding OpenVideoCommand}"
                             CommandParameter="{Binding $parent[Window]}"
                             Content="Open Video" ToolTip.Tip="Open a video file" />
@@ -59,7 +59,7 @@
                     <TextBlock Text="{Binding ConnectionHealthText}" VerticalAlignment="Center"
                                FontSize="{StaticResource FontSizeCaption}" Opacity="0.6"
                                IsVisible="{Binding ConnectionHealthText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                </StackPanel>
+                </WrapPanel>
                 <Button AutomationProperties.AutomationId="Player.EmergencyStop" Grid.Column="1" Command="{Binding EmergencyStopActionCommand}"
                         Classes="btn-danger" Content="EMERGENCY STOP" MinWidth="130" MinHeight="44" VerticalContentAlignment="Center"
                         ToolTip.Tip="{DynamicResource TipEmergencyStop}" />
@@ -285,10 +285,10 @@
                             <!-- A-B Loop controls -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0"
                                         IsVisible="{Binding ShowAbLoopButtons}">
-                                <Button Command="{Binding SetLoopACommand}" Content="A" Padding="6,4"
+                                <Button Command="{Binding SetLoopACommand}" Content="Loop A" Padding="6,4"
                                         FontSize="{StaticResource FontSizeCaption}" FontWeight="Bold"
                                         ToolTip.Tip="{DynamicResource TipLoopStart}" />
-                                <Button Command="{Binding SetLoopBCommand}" Content="B" Padding="6,4" Margin="2,0"
+                                <Button Command="{Binding SetLoopBCommand}" Content="Loop B" Padding="6,4" Margin="2,0"
                                         FontSize="{StaticResource FontSizeCaption}" FontWeight="Bold"
                                         ToolTip.Tip="{DynamicResource TipLoopEnd}" />
                                 <Button Command="{Binding ClearLoopCommand}" Content="X" Padding="6,4"
@@ -298,7 +298,9 @@
                                 <TextBlock Text="{Binding LoopStatusText}" VerticalAlignment="Center"
                                            FontSize="{StaticResource FontSizeCaption}" Opacity="0.7" Margin="6,0,0,0"
                                            IsVisible="{Binding LoopStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                <!-- Script visualizer toggle — only when a script is loaded -->
+                            </StackPanel>
+                            <!-- Script visualizer toggle — only when a script is loaded -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
                                 <TextBlock Text="|" VerticalAlignment="Center" Opacity="0.3" Margin="6,0"
                                            IsVisible="{Binding CurrentScript, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                 <Button Padding="6,4"

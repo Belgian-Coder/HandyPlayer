@@ -47,11 +47,13 @@
             <Setter Property="ClipToBounds" Value="True" />
             <Setter Property="MaxHeight" Value="0" />
             <Setter Property="Opacity" Value="0" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
             <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
         <Style Selector="Border.panel-slide.open">
-            <Setter Property="MaxHeight" Value="400" />
+            <Setter Property="MaxHeight" Value="480" />
             <Setter Property="Opacity" Value="1" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue" />
             <Setter Property="IsHitTestVisible" Value="True" />
         </Style>
 
@@ -66,10 +68,12 @@
             <Setter Property="ClipToBounds" Value="True" />
             <Setter Property="MaxHeight" Value="0" />
             <Setter Property="Opacity" Value="0" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
         </Style>
         <Style Selector="Border.error-slide.open">
             <Setter Property="MaxHeight" Value="200" />
             <Setter Property="Opacity" Value="1" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue" />
         </Style>
 
         <!-- Card-style section wrapper -->

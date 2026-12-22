@@ -406,6 +406,7 @@ public partial class PlayerViewModel : ObservableObject
             Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
             {
                 IsDeviceConnected = state == DeviceConnectionState.Connected;
+                OverrideControls.OnlyOffsetWorks = IsDeviceConnected && _handyClient.Protocol == HandyProtocol.HSSP;
                 IsConnecting = state == DeviceConnectionState.Connecting;
                 CanDisconnect = IsDeviceConnected
                     || (state != DeviceConnectionState.Disconnected && !ConnectDeviceCommand.IsRunning);
@@ -1395,7 +1396,7 @@ public partial class PlayerViewModel : ObservableObject
         HandyConnectProblem.ServerProblem => "Could not connect: the Handy server has a problem. Your key can be right. Try again in a few minutes.",
         _ => "Could not connect. Check the key, and that the Handy is on and online.",
     };
-    internal const string ConnectionLostText = "The connection with the Handy was lost. Click Connect to try again.";
+    internal const string ConnectionLostText = "The connection with the Handy was lost. The app keeps trying; click Connect to try now.";
     internal const string ScriptNotOnDeviceText =
         "The Handy did not take the script, so it does not move. Check your internet connection. HandyPlayer tries again while the video plays.";
     private string? _deviceProblem;

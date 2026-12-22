@@ -32,9 +32,12 @@ public partial class OverrideControlsViewModel : ObservableObject
     [ObservableProperty] private double _edgeReduction = 50; // percentage: 50 = half speed above threshold
     [ObservableProperty] private bool _isExpertMode;
     [ObservableProperty] private bool _isPanelVisible;
+    /// <summary>In HSSP the device plays the script file itself: only the offset has an effect.</summary>
+    [ObservableProperty] private bool _onlyOffsetWorks;
     [ObservableProperty] private Preset? _selectedPreset;
     [ObservableProperty] private Playlist? _selectedPlaylistForPreset;
     [ObservableProperty] private string _videoOffsetStatus = "";
+    [ObservableProperty] private string _presetStatus = "";
 
     // Set by PlayerViewModel on each file load
     public int CurrentVideoId { get; set; }
@@ -188,7 +191,11 @@ public partial class OverrideControlsViewModel : ObservableObject
     [RelayCommand]
     private async Task SavePreset(string name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            PresetStatus = "Enter a name for the preset first.";
+            return;
+        }
         try
         {
             var preset = new Preset
@@ -208,14 +215,17 @@ public partial class OverrideControlsViewModel : ObservableObject
             await _dispatcher.SendAsync(new CreatePresetCommand(preset));
             SelectedPlaylistForPreset = null;
             await LoadPresetsAsync();
+            PresetStatus = $"Saved as '{name}'.";
         }
         catch (ValidationException ex)
         {
             _logger.LogWarning("Preset validation failed: {Message}", ex.Message);
+            PresetStatus = $"Not saved: {ex.Message}";
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to save preset");
+            PresetStatus = $"Not saved: {ex.Message}";
         }
     }
 
@@ -246,15 +256,18 @@ public partial class OverrideControlsViewModel : ObservableObject
     private async Task DeletePreset()
     {
         if (SelectedPreset == null) return;
+        var name = SelectedPreset.Name;
         try
         {
             await _dispatcher.SendAsync(new DeletePresetCommand(SelectedPreset.Id));
             SelectedPreset = null;
             await LoadPresetsAsync();
+            PresetStatus = $"Deleted '{name}'.";
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to delete preset");
+            PresetStatus = $"Not deleted: {ex.Message}";
         }
     }
 }

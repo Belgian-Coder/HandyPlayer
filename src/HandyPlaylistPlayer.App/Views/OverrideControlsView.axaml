@@ -18,6 +18,10 @@
                 </StackPanel>
             </Grid>
 
+            <TextBlock Text="With HSSP the Handy plays the script file itself. Only the offset works; range, invert, speed limit, intensity and edging do not. Choose HDSP in Settings to use them."
+                       AutomationProperties.AutomationId="Overrides.OnlyOffset" TextWrapping="Wrap" FontWeight="SemiBold"
+                       IsVisible="{Binding OnlyOffsetWorks}" />
+
             <!-- Range -->
             <Grid ColumnDefinitions="96,*,40,*,40">
                 <TextBlock Text="Range" VerticalAlignment="Center" />
@@ -138,8 +142,10 @@
                         Command="{Binding SavePresetCommand}"
                         CommandParameter="{Binding #PresetNameBox.Text}" />
                 <Button Grid.Column="4" Content="Delete" FontSize="{StaticResource FontSizeSmall}" Padding="6,2" Margin="4,0,0,0"
-                        Command="{Binding DeletePresetCommand}" />
+                        Command="{Binding DeletePresetCommand}" IsEnabled="{Binding SelectedPreset, Converter={x:Static ObjectConverters.IsNotNull}}" />
             </Grid>
+            <TextBlock Text="{Binding PresetStatus}" FontSize="{StaticResource FontSizeSmall}" TextWrapping="Wrap"
+                       IsVisible="{Binding PresetStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
     </Border>
 </UserControl>

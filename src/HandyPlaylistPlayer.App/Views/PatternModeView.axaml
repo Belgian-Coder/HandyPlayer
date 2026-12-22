@@ -16,7 +16,10 @@
                         Classes="btn-primary"
                         IsVisible="{Binding !Player.IsDeviceConnected}"
                         ToolTip.Tip="Connect to device" />
+                <ProgressBar Width="60" Height="4" IsIndeterminate="True" VerticalAlignment="Center" IsVisible="{Binding Player.IsConnecting}" />
             </StackPanel>
+            <TextBlock Text="{Binding Player.ErrorText}" TextWrapping="Wrap" AutomationProperties.AutomationId="Pattern.Problem"
+                       IsVisible="{Binding Player.ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
             <!-- Pattern Type -->
             <StackPanel Spacing="4">
