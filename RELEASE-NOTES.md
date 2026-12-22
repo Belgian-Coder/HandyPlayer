@@ -27,6 +27,10 @@ dependencies.
   streaming mode every move came later instead of earlier. If you corrected this by hand,
   check your offset once: your own offsets work as before. Presets also stored the
   automatic offset. If a preset now moves too late, choose the offset and save it again.
+- A preset without an offset, and Reset, go back to the usual offset. They set it to 0 and
+  switched the automatic offset off.
+- With a speed limit, the device first goes down slowly after an emergency stop or a lost
+  connection. Its first move ignored the limit.
 - In streaming mode the device now follows the playback speed. At 2x its moves took twice
   as long as the video.
 - The speed limit and edging now look at the move itself. They used the pause since the
