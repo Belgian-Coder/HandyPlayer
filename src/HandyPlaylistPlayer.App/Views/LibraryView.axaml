@@ -255,7 +255,7 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="vm:LibraryItemViewModel">
                         <Grid ColumnDefinitions="28,3*,70,80,80,60,100,2*" Margin="12,2,12,2">
-                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}"
+                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" AutomationProperties.Name="Selected"
                                       Padding="0" Margin="0" VerticalAlignment="Center" />
                             <TextBlock Grid.Column="1" Text="{Binding DisplayName}"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

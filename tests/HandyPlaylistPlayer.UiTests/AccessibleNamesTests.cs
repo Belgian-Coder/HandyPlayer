@@ -18,6 +18,7 @@ public sealed class AccessibleNamesTests(UiFixture ui)
     public Task EveryControl_HasANameForScreenReaders() => ui.RunAsync(async d =>
     {
         var missing = new SortedSet<string>();
+        var names = new Dictionary<Control, string>();
         var count = 0;
         await d.ClickAsync("Nav.NowPlaying");
         d.Main.Player.OverrideControls.IsPanelVisible = true;
@@ -35,12 +36,18 @@ public sealed class AccessibleNamesTests(UiFixture ui)
             }
         }
         await d.ClickAsync("Nav.NowPlaying");
+        // A name that is there can still be the name of something else.
+        Assert.Equal("Position in the video", names.Single(n => n.Key.Name == "SeekSlider").Value);
+        Assert.Contains(names, n => n is { Key: Slider, Value: "Volume" });
+        Assert.Contains(names, n => n is { Key: Slider, Value: "Intensity" });
+        Assert.DoesNotContain(names, n => n is { Key: Slider, Value: "Queue" or "No media loaded" });
         Assert.True(count > 60, $"only {count} controls found");
         Assert.True(missing.Count == 0, string.Join("\n", missing));
 
         void Look(string page)
         {
             UiDriver.Pump();
+            var here = new List<string>();
             foreach (var control in d.Window.GetVisualDescendants().OfType<Control>().Where(c => c.TemplatedParent == null && c.IsEffectivelyVisible
                          && c is Button or Slider or ComboBox or TextBox or NumericUpDown))
             {
@@ -49,7 +56,10 @@ public sealed class AccessibleNamesTests(UiFixture ui)
                     : AutomationProperties.GetLabeledBy(control) is TextBlock label ? label.Text
                     : control is Button ? ControlAutomationPeer.CreatePeerForElement(control).GetName() : null;
                 if (string.IsNullOrWhiteSpace(name)) missing.Add($"{page}: {control.GetType().Name} {control.Name} {ToolTip.GetTip(control)} at {control.Bounds}");
+                names[control] = name ?? "";
+                if (control is not Button) here.Add(name ?? "");
             }
+            foreach (var twice in here.GroupBy(n => n).Where(g => g.Count() > 1)) missing.Add($"{page}: {twice.Count()} fields have the name '{twice.Key}'");
         }
     });
 

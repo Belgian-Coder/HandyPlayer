@@ -40,7 +40,7 @@
                         <TextBlock Text="Accent Color" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                         <TextBlock Text="Applies to buttons, highlights, and selection. Theme defaults appear at the top."
                                    FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
-                        <TextBox Text="{Binding AccentSearch}" PlaceholderText="Search by name or hex…" />
+                        <TextBox Text="{Binding AccentSearch}" AutomationProperties.Name="Search accent color" PlaceholderText="Search by name or hex…" />
                         <ListBox ItemsSource="{Binding FilteredAccentColors}"
                                  SelectedItem="{Binding SelectedAccentColor}"
                                  AutoScrollToSelectedItem="False"
@@ -70,7 +70,7 @@
 
                         <!-- Background -->
                         <TextBlock Text="Background" FontSize="{StaticResource FontSizeBody}" Margin="0,4,0,0" />
-                        <TextBox Text="{Binding BgSearch}" PlaceholderText="Search by name or hex…" />
+                        <TextBox Text="{Binding BgSearch}" AutomationProperties.Name="Search background color" PlaceholderText="Search by name or hex…" />
                         <ListBox ItemsSource="{Binding FilteredBgColors}"
                                  SelectedItem="{Binding SelectedBgColor}"
                                  AutoScrollToSelectedItem="False"
@@ -92,7 +92,7 @@
 
                         <!-- Text Color -->
                         <TextBlock Text="Text Color" FontSize="{StaticResource FontSizeBody}" Margin="0,4,0,0" />
-                        <TextBox Text="{Binding TextSearch}" PlaceholderText="Search by name or hex…" />
+                        <TextBox Text="{Binding TextSearch}" AutomationProperties.Name="Search text color" PlaceholderText="Search by name or hex…" />
                         <ListBox ItemsSource="{Binding FilteredTextColors}"
                                  SelectedItem="{Binding SelectedTextColor}"
                                  AutoScrollToSelectedItem="False"
@@ -114,7 +114,7 @@
 
                         <!-- Highlighted Text Color -->
                         <TextBlock Text="Highlighted Text Color" FontSize="{StaticResource FontSizeBody}" Margin="0,4,0,0" />
-                        <TextBox Text="{Binding HighlightSearch}" PlaceholderText="Search by name or hex…" />
+                        <TextBox Text="{Binding HighlightSearch}" AutomationProperties.Name="Search highlight color" PlaceholderText="Search by name or hex…" />
                         <ListBox ItemsSource="{Binding FilteredHighlightColors}"
                                  SelectedItem="{Binding SelectedHighlightColor}"
                                  AutoScrollToSelectedItem="False"
@@ -136,7 +136,7 @@
 
                         <!-- Button Color -->
                         <TextBlock Text="Button Color" FontSize="{StaticResource FontSizeBody}" Margin="0,4,0,0" />
-                        <TextBox Text="{Binding ButtonSearch}" PlaceholderText="Search by name or hex…" />
+                        <TextBox Text="{Binding ButtonSearch}" AutomationProperties.Name="Search button color" PlaceholderText="Search by name or hex…" />
                         <ListBox ItemsSource="{Binding FilteredButtonColors}"
                                  SelectedItem="{Binding SelectedButtonColor}"
                                  AutoScrollToSelectedItem="False"
@@ -233,7 +233,7 @@
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Intiface WebSocket URL" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <TextBox Grid.Column="0" Text="{Binding IntifaceUrl}"
+                                    <TextBox Grid.Column="0" Text="{Binding IntifaceUrl}" AutomationProperties.Name="Address of Intiface"
                                              PlaceholderText="ws://localhost:12345" />
                                     <Button Grid.Column="1" Content="Save" Margin="8,0,0,0"
                                             Command="{Binding SaveIntifaceUrlCommand}" />
@@ -418,11 +418,11 @@
                         <StackPanel Spacing="4">
                             <TextBlock Text="Thumbnail Size (restart required)" FontSize="{StaticResource FontSizeBody}" />
                             <Grid ColumnDefinitions="Auto,Auto,Auto,*">
-                                <NumericUpDown Grid.Column="0" Value="{Binding ThumbnailWidth}"
+                                <NumericUpDown Grid.Column="0" Value="{Binding ThumbnailWidth}" AutomationProperties.Name="Thumbnail width"
                                                Minimum="80" Maximum="1920" Increment="40" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1" Text="×" VerticalAlignment="Center" Margin="8,0,8,0" />
-                                <NumericUpDown Grid.Column="2" Value="{Binding ThumbnailHeight}"
+                                <NumericUpDown Grid.Column="2" Value="{Binding ThumbnailHeight}" AutomationProperties.Name="Thumbnail height"
                                                Minimum="45" Maximum="1080" Increment="45" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="3"
@@ -513,7 +513,7 @@
                                 <ComboBoxItem Content="AI Upscaling / Sharpening →" />
                             </ComboBox>
                             <!-- AI shader sub-selector: only visible when AI mode is active -->
-                            <ComboBox SelectedIndex="{Binding MpvShaderPresetIndex}" Width="260"
+                            <ComboBox SelectedIndex="{Binding MpvShaderPresetIndex}" Width="260" AutomationProperties.Name="AI upscaling"
                                       IsVisible="{Binding IsAiUpscalingMode}">
                                 <ComboBoxItem Content="None — revert to standard filter" />
                                 <ComboBoxItem Content="CAS Sharpen (any GPU)" />

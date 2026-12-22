@@ -78,7 +78,7 @@
             <!-- Seed (optional) -->
             <StackPanel Spacing="4" IsVisible="{Binding IsRandom}">
                 <TextBlock Text="Seed (the same number gives the same pattern again)" FontSize="{StaticResource FontSizeBody}" />
-                <TextBox Text="{Binding SeedText}" PlaceholderText="Leave empty for random"
+                <TextBox Text="{Binding SeedText}" AutomationProperties.Name="Seed" PlaceholderText="Leave empty for random"
                          Width="200" HorizontalAlignment="Left" />
             </StackPanel>
 

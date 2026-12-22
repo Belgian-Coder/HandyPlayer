@@ -137,7 +137,7 @@
                                    FontSize="{StaticResource FontSizeBody}" Opacity="0.7" TextTrimming="CharacterEllipsis" />
                     </Grid>
                     <Grid>
-                        <Slider x:Name="SeekSlider" Classes="seek-slider" Minimum="0"
+                        <Slider x:Name="SeekSlider" AutomationProperties.Name="Position in the video" Classes="seek-slider" Minimum="0"
                                 Maximum="{Binding SeekMaximum}"
                                 Value="{Binding SeekPosition}"
                                 Focusable="False"
@@ -377,7 +377,7 @@
                                       Width="14" Height="14" Opacity="0.6"
                                       IsVisible="{Binding ShowVolumeControl}" />
                             <!-- Volume slider -->
-                            <Slider Minimum="0" Maximum="1"
+                            <Slider AutomationProperties.Name="Volume" Minimum="0" Maximum="1"
                                     Value="{Binding Volume}" Width="80" VerticalAlignment="Center"
                                     IsVisible="{Binding ShowVolumeControl}" />
                           </StackPanel>

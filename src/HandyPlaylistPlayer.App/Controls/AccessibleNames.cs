@@ -57,6 +57,7 @@ public static class AccessibleNames
         }
         return null;
 
-        static bool IsLabel(TextBlock text) => text.TemplatedParent == null && text.Text is { } words && words.Any(char.IsLetter);
+        static bool IsLabel(TextBlock text) => text.TemplatedParent == null && text.Text is { } words && words.Any(char.IsLetter)
+            && text.FindAncestorOfType<Button>() == null && text.FindAncestorOfType<ListBox>() == null; // that is the name of another control
     }
 }

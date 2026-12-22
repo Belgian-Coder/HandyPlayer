@@ -1232,14 +1232,15 @@ public partial class LibraryItemViewModel : ObservableObject
     public string PairingHint => !IsPaired ? "No script found for this video. To choose one: right-click, Pair with Script."
         : IsManualPairing ? "You chose this script yourself"
         : PairingConfidence >= 1 ? "The script has the same name as the video"
-        : $"The names of the script and the video match for {PairingConfidence * 100:F0}%. To choose another: right-click, Pair with Script.";
+        : PairingConfidence >= 0.9 ? "The script is in the same folder and has almost the same name"
+        : "The script has almost the same name, but it is in another folder. To choose another: right-click, Pair with Script.";
 
     public string PairingStatus
     {
         get
         {
             if (!IsPaired) return "No script";
-            return IsManualPairing || PairingConfidence >= 0.9 ? "Script" : "Check script"; // the names only look like each other
+            return IsManualPairing || PairingConfidence >= 0.9 ? "Script" : "Check script"; // from another folder
         }
     }
 

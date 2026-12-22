@@ -68,16 +68,17 @@ public static class AccentColors
             res[key] = _primaryBrush;
         foreach (var key in (string[])["SliderThumbBackgroundPressed", "SliderTrackValueFillPressed"])
             res[key] = _darkBrush;
-        // And for what is chosen: a checked box, a button that is on, the open tab.
-        foreach (var control in (string[])["CheckBoxCheckBackgroundFill", "CheckBoxCheckBackgroundStroke", "ToggleButtonBackground"])
+        // And for what is chosen: a checked box, a button or a switch that is on, the open tab.
+        foreach (var part in (string[])["CheckBoxCheckBackgroundFillChecked", "CheckBoxCheckBackgroundStrokeChecked", "CheckBoxCheckBackgroundFillIndeterminate",
+                     "CheckBoxCheckBackgroundStrokeIndeterminate", "ToggleButtonBackgroundChecked", "ToggleSwitchFillOn", "ToggleSwitchStrokeOn"])
         {
-            res[$"{control}Checked"] = res[$"{control}CheckedPointerOver"] = _primaryBrush;
-            res[$"{control}CheckedPressed"] = _darkBrush;
+            res[part] = res[$"{part}PointerOver"] = _primaryBrush;
+            res[$"{part}Pressed"] = _darkBrush;
         }
-        foreach (var control in (string[])["CheckBoxCheckGlyphForeground", "ToggleButtonForeground"])
+        foreach (var part in (string[])["CheckBoxCheckGlyphForegroundChecked", "CheckBoxCheckGlyphForegroundIndeterminate", "ToggleButtonForegroundChecked", "ToggleSwitchKnobFillOn"])
         {
-            res[$"{control}Checked"] = res[$"{control}CheckedPointerOver"] = _onPrimaryBrush;
-            res[$"{control}CheckedPressed"] = _onDarkBrush;
+            res[part] = res[$"{part}PointerOver"] = _onPrimaryBrush;
+            res[$"{part}Pressed"] = _onDarkBrush;
         }
         res["TabItemHeaderSelectedPipeFill"] = _primaryBrush;
     }
