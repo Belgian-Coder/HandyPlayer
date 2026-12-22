@@ -40,7 +40,12 @@ public sealed class TickPlanner
     private int _lastSentIndex = -1;
     private Part? _planned, _sent; // a part of a long move
     private long _lastMediaMs;
-    private bool _wentBack; // the media jumped back, and no command for its new place has reached the device yet
+    private long? _backFromMs; // the media jumped back from here, and no command for its new place has reached the device yet
+
+    /// <summary>After a jump back the device returns to the script at no more than a whole stroke in half a second.</summary>
+    private const int ReturnMsPerPosition = 5;
+    private const int MinReturnMs = 100;
+    private const int MinReturn = 5;
 
     /// <summary>The device is on its way to keyframe <see cref="Index"/> while the media is between these times.</summary>
     private readonly record struct Part(int Index, long FromMs, long UntilMs, double PlaybackRate);
@@ -51,7 +56,7 @@ public sealed class TickPlanner
     /// <summary>Record that the keyframe from the last <see cref="TickOutcome.Send"/> decision reached the device.</summary>
     public void MarkSent(int index)
     {
-        _wentBack = false;
+        _backFromMs = null;
         _sent = _planned is { } part && part.Index == index ? part : null;
         _lastSentIndex = _sent == null ? index : index - 1;
     }
@@ -61,7 +66,7 @@ public sealed class TickPlanner
         _lastSentIndex = -1;
         _planned = _sent = null;
         _lastMediaMs = 0;
-        _wentBack = false;
+        _backFromMs = null;
     }
 
     /// <param name="playbackRate">Speed of the video: at 2 the media reaches the next keyframe in half the time.</param>
@@ -70,12 +75,15 @@ public sealed class TickPlanner
         // Last keyframe whose timestamp <= media time: the media is in segment [mediaIndex, mediaIndex + 1].
         var mediaIndex = FunscriptInterpolator.FindCurrentIndexCore(mediaTimeMs, actions);
         // A step or loop back can stay inside one stroke, where the keyframe to send is one that was sent already.
-        if (mediaTimeMs < _lastMediaMs - CatchUpWindowMs) _wentBack = true;
+        if (mediaTimeMs < _lastMediaMs - CatchUpWindowMs) _backFromMs ??= _lastMediaMs;
         _lastMediaMs = mediaTimeMs;
         if (mediaIndex < 0)
         {
-            if (_wentBack) Reset(); // the script begins again
-            return new TickDecision(TickOutcome.SkipBefore);
+            if (_backFromMs is not { } fromMs) return new TickDecision(TickOutcome.SkipBefore);
+            // The script begins again. Go to its first keyframe now: at its own time that would be a jump at full speed.
+            var first = actions[0];
+            return new TickDecision(TickOutcome.Send, 0, (int)Math.Clamp((first.At - mediaTimeMs) / playbackRate,
+                Math.Max(MinReturnMs, ReturnMs(fromMs, first.At, actions)), MaxDurationMs), true, first.Pos);
         }
 
         var resynced = false;
@@ -86,7 +94,7 @@ public sealed class TickPlanner
         // counts as its keyframe here: the device is on its way there.
         // Forward: the next keyframe is already further behind the media clock than the catch-up window
         // (seek forward, resume mid-script, long stall) — jump to the current segment.
-        if (_wentBack || mediaIndex < (_sent?.Index ?? _lastSentIndex) - 1
+        if (_backFromMs != null || mediaIndex < (_sent?.Index ?? _lastSentIndex) - 1
             || (sendIdx < Math.Min(mediaIndex + 1, actions.Length - 1) && actions[sendIdx].At < mediaTimeMs - CatchUpWindowMs))
         {
             sendIdx = mediaIndex + 1;
@@ -118,7 +126,16 @@ public sealed class TickPlanner
         // The media can already be halfway, after a small seek or a start in the middle.
         var isAhead = target.At > mediaTimeMs;
         if (mediaMs > longest && isAhead) mediaMs = target.At - mediaTimeMs;
-        if (mediaMs > longest && isAhead)
+        if (_backFromMs is { } backFromMs && isAhead && ReturnMs(backFromMs, mediaTimeMs, actions) * playbackRate is > 0 and var returnMs
+            && returnMs <= mediaMs / 2.0)
+        {
+            // The device is still where the video came from. Without this it goes on from there to the end of the stroke,
+            // and in a loop inside one stroke it is there already and stands still.
+            mediaMs = (long)returnMs;
+            _planned = new Part(sendIdx, mediaTimeMs, mediaTimeMs + mediaMs, playbackRate);
+            position = FunscriptInterpolator.GetPositionAtTimeCore(mediaTimeMs + mediaMs, actions);
+        }
+        else if (mediaMs > longest && isAhead)
         {
             mediaMs = longest;
             _planned = new Part(sendIdx, mediaTimeMs, mediaTimeMs + longest, playbackRate);
@@ -127,5 +144,12 @@ public sealed class TickPlanner
 
         return new TickDecision(TickOutcome.Send, sendIdx,
             (int)Math.Clamp(mediaMs / playbackRate, MinDurationMs, MaxDurationMs), resynced, position);
+    }
+
+    /// <summary>0 when the device is about there already.</summary>
+    private static int ReturnMs(long fromMs, long toMs, ReadOnlySpan<FunscriptAction> actions)
+    {
+        var distance = Math.Abs(FunscriptInterpolator.GetPositionAtTimeCore(fromMs, actions) - FunscriptInterpolator.GetPositionAtTimeCore(toMs, actions));
+        return distance < MinReturn ? 0 : Math.Max(MinReturnMs, distance * ReturnMsPerPosition);
     }
 }
