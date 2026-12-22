@@ -499,26 +499,6 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Equal("online", Assert.Single(await _roots.GetAllAsync()).Status);
     }
 
-    /// <summary>A share can show the old time of a folder for some seconds: the next scan still sees the change.</summary>
-    [Fact]
-    public async Task Scan_ThatSeesAChangeTooLate_RemovesTheVideoTheNextTime()
-    {
-        var path = FilePath("lib", "drive", "a.mp4");
-        FilePath("lib", "b.mp4");
-        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
-        await Scan(rootId);
-        await Task.Delay(20);
-        File.Delete(path);
-        var changed = Directory.GetLastWriteTimeUtc(Path.GetDirectoryName(path)!);
-        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(path)!, changed.AddDays(-1));
-        await Scan(rootId);
-        Assert.NotNull(await _media.GetByPathAsync(path));
-
-        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(path)!, changed);
-        await Scan(rootId);
-        Assert.Null(await _media.GetByPathAsync(path));
-    }
-
     /// <summary>While one drive stays away, another one can come and go.</summary>
     [Fact]
     public async Task Scan_KeepsTheVideosOfASecondDriveThatIsGone()
@@ -534,7 +514,9 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
 
         var second = FilePath("lib", "drive2", "c.mp4");
         await Scan(rootId);
-        Away(second, DateTime.UtcNow.AddSeconds(-30)); // its folder was made just before
+        await Scan(rootId); // it was in the library already when its folder was made again, just before this scan
+        Away(second, DateTime.UtcNow.AddSeconds(-30));
+        await _roots.UpdateStatusAsync(rootId, "partial", DateTime.UtcNow.AddSeconds(-10));
         await Scan(rootId);
         Assert.NotNull(await _media.GetByPathAsync(second));
         Assert.NotNull(await _media.GetByPathAsync(first));
@@ -544,26 +526,6 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     {
         File.Delete(file);
         Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(file)!, folderTime);
-    }
-
-    /// <summary>The clock of a share is often a bit behind: then the folder seems to have changed before the last scan.</summary>
-    [Fact]
-    public async Task Scan_RemovesADeletedVideo_WhenTheClockOfTheShareIsBehind()
-    {
-        var path = FilePath("lib", "a", "a.mp4");
-        FilePath("lib", "b.mp4");
-        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
-        await Scan(rootId);
-        await using (var conn = new SqliteConnection(_config.ConnectionString))
-        {
-            await conn.OpenAsync();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "UPDATE media_files SET created_at = datetime('now', '-1 day')";
-            await cmd.ExecuteNonQueryAsync();
-        }
-        Away(path, DateTime.UtcNow.AddMinutes(-2));
-        await Scan(rootId);
-        Assert.Null(await _media.GetByPathAsync(path));
     }
 
     /// <summary>A link has its own time, that does not change with the files behind it.</summary>
@@ -577,7 +539,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
         await Scan(rootId);
         Assert.NotNull(await _media.GetByPathAsync(Path.Combine(link, "a.mp4")));
-        await Task.Delay(1100); // the library knows the second in which a video came
+        await Task.Delay(20);
         File.Delete(file);
         await Scan(rootId);
         Assert.Null(await _media.GetByPathAsync(Path.Combine(link, "a.mp4")));

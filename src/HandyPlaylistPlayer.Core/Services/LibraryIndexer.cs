@@ -225,7 +225,6 @@ public class LibraryIndexer(
         var foundAnyCase = found.ToLookup(p => p, PathComparer);
         Dictionary<string, int>? ids = null;
         var gone = new Dictionary<string, bool>();
-        ILookup<string, DateTime>? added = null; // when the videos of each folder came into the library
         var folders = new Dictionary<string, bool>(); // a moved folder of thousands of videos is one question to a network share
         foreach (var row in others)
         {
@@ -249,11 +248,7 @@ public class LibraryIndexer(
             else
             {
                 var folder = fileSystem.Path.GetDirectoryName(row.FullPath) ?? "";
-                if (!gone.TryGetValue(folder, out var isGone))
-                {
-                    added ??= others.ToLookup(o => fileSystem.Path.GetDirectoryName(o.FullPath) ?? "", o => o.CreatedAt);
-                    gone[folder] = isGone = IsOnAGoneDrive(folder, root, inUse, added[folder].Max());
-                }
+                if (!gone.TryGetValue(folder, out var isGone)) gone[folder] = isGone = IsOnAGoneDrive(folder, root, inUse);
                 if (isGone) found.Add(row.FullPath);
             }
         }
@@ -274,7 +269,7 @@ public class LibraryIndexer(
     /// folder or a link to nothing is left. When somebody deleted the files, the folder that held them changed after
     /// the last scan.
     /// </summary>
-    private bool IsOnAGoneDrive(string? folder, LibraryRoot root, HashSet<string> inUse, DateTime lastAdded)
+    private bool IsOnAGoneDrive(string? folder, LibraryRoot root, HashSet<string> inUse)
     {
         try
         {
@@ -286,9 +281,9 @@ public class LibraryIndexer(
                     if (root.LastScan is not { } scan) return true;
                     // A link has a time of its own, that does not change with the files behind it.
                     var changed = (fileSystem.Directory.ResolveLinkTarget(folder, true) ?? fileSystem.DirectoryInfo.New(folder)).LastWriteTimeUtc;
-                    // The clock of a share can be some minutes behind. A folder that was made for a drive just before the
-                    // last scan is older than its videos.
-                    return changed <= scan.ToUniversalTime() - ClockDifference || changed <= lastAdded;
+                    // A share whose clock is behind can so leave a deleted video in the list, for Fix Missing. With a margin
+                    // the videos of a drive that was connected just before the last scan would lose their data.
+                    return changed <= scan.ToUniversalTime();
                 }
                 if (fileSystem.DirectoryInfo.New(folder).LinkTarget != null) return true;
                 folder = fileSystem.Path.GetDirectoryName(folder);
@@ -297,8 +292,6 @@ public class LibraryIndexer(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
-
-    private static readonly TimeSpan ClockDifference = TimeSpan.FromMinutes(5);
 
     private static StringComparison PathComparison =>
         OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
