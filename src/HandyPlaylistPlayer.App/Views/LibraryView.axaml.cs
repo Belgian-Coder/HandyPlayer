@@ -90,9 +90,10 @@ public partial class LibraryView : UserControl
     private void OnItemCheckChanged(object? sender, RoutedEventArgs e)
     {
         // Only process item checkboxes (inside ListBoxItems), not the header checkbox
-        if (e.Source is Control source && source.FindAncestorOfType<ListBoxItem>() != null
-            && DataContext is LibraryViewModel vm)
-            vm.OnItemSelectionChanged();
+        if (e.Source is not ToggleButton { DataContext: LibraryItemViewModel item } box || box.FindAncestorOfType<ListBoxItem>() == null
+            || DataContext is not LibraryViewModel vm) return;
+        item.IsSelected = box.IsChecked == true; // the binding only does this after the event
+        vm.OnItemSelectionChanged();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
