@@ -14,8 +14,10 @@ internal sealed class MpvWaits
     /// <summary>
     /// Sends a load and waits until mpv shows the first frame. <paramref name="send"/> returns mpv's number for the file,
     /// so late events of an earlier file do not count. Returns false when a stop, another load or closing ended it.
+    /// After <paramref name="limit"/> a file that mpv has open counts as loaded, only its first frame is late. A file
+    /// that is still opening gets <paramref name="openLimit"/> more; then <paramref name="giveUp"/> is called and the load fails.
     /// </summary>
-    public async Task<bool> LoadAsync(Func<long> send, TimeSpan limit)
+    public async Task<bool> LoadAsync(Func<long> send, Action giveUp, TimeSpan limit, TimeSpan openLimit)
     {
         var load = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock) // held while sending: the first events can come before the number is known
@@ -25,8 +27,25 @@ internal sealed class MpvWaits
             _opened = false;
             _load = load;
         }
-        if (await Task.WhenAny(load.Task, Task.Delay(limit)) != load.Task) load.TrySetResult(true);
+        if (await Task.WhenAny(load.Task, Task.Delay(limit)) != load.Task && !CompleteIfOpen(load)
+            && await Task.WhenAny(load.Task, Task.Delay(openLimit)) != load.Task && !CompleteIfOpen(load))
+        {
+            lock (_lock) // no other load can begin between the two steps
+            {
+                if (load.TrySetException(new IOException("This video did not open in time."))) giveUp();
+            }
+        }
         return await load.Task;
+    }
+
+    private bool CompleteIfOpen(TaskCompletionSource<bool> load)
+    {
+        lock (_lock)
+        {
+            if (_load == load && !_opened) return false;
+            load.TrySetResult(true); // no effect when it was ended already
+            return true;
+        }
     }
 
     /// <summary>

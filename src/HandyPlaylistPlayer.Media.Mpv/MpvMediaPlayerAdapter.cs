@@ -238,12 +238,23 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         _stoppedAtMs = 0;
 
         // Waits for MPV_EVENT_PLAYBACK_RESTART (fires after FILE_LOADED and after --pause=yes is applied).
-        // Throws when mpv could not open the file.
+        // Throws when mpv could not open the file: the device must not move without a video.
         return await _waits.LoadAsync(() =>
         {
-            MpvInterop.Command(_mpv, "loadfile", filePath, "replace");
+            var err = MpvInterop.Command(_mpv, "loadfile", filePath, "replace");
+            if (err < 0) throw new IOException($"This video cannot be played ({MpvInterop.GetErrorString(err)}).");
             return long.TryParse(MpvInterop.GetPropertyString(_mpv, "playlist/0/id"), out var id) ? id : 0;
-        }, TimeSpan.FromSeconds(10));
+        }, giveUp: () => MpvInterop.Command(_mpv, "stop"), limit: TimeSpan.FromSeconds(10), openLimit: TimeSpan.FromSeconds(20));
+    }
+
+    private static async Task FailLoadAsync(TaskCompletionSource<bool> load, string? path, string error)
+    {
+        // For a network folder that is gone the answer can take a long time.
+        var exists = Task.Run(() => File.Exists(path));
+        var missing = await Task.WhenAny(exists, Task.Delay(2000)) == exists && !await exists;
+        load.TrySetException(missing
+            ? new FileNotFoundException("Video file not found.")
+            : new IOException($"This video cannot be played ({error})."));
     }
 
     public async Task PlayAsync()
@@ -365,11 +376,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                         var error = MpvInterop.GetErrorString(endFile.Error);
                         _logger.LogWarning("mpv could not play {Path}: {Error}", _currentFilePath, error);
                         SetState(PlaybackState.Stopped);
-                        // Not on this thread: for a network folder that is gone the answer can take a long time.
-                        var path = _currentFilePath;
-                        _ = Task.Run(() => loading?.TrySetException(File.Exists(path)
-                            ? new IOException($"This video cannot be played ({error}).")
-                            : new FileNotFoundException("Video file not found.")));
+                        if (loading != null) _ = FailLoadAsync(loading, _currentFilePath, error);
                     }
                     break;
 

@@ -7,7 +7,12 @@ namespace HandyPlaylistPlayer.Tests;
 public class MpvWaitsTests
 {
     private static readonly TimeSpan Long = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Short = TimeSpan.FromMilliseconds(1);
     private readonly MpvWaits _waits = new();
+    private int _gaveUp;
+
+    private Task<bool> LoadAsync(long id, TimeSpan? limit = null, TimeSpan? openLimit = null) =>
+        _waits.LoadAsync(() => id, () => _gaveUp++, limit ?? Long, openLimit ?? Long);
 
     [Fact]
     public async Task Seek_WaitsUntilMpvHasFinishedIt()
@@ -46,11 +51,11 @@ public class MpvWaitsTests
     [Fact]
     public async Task Load_IgnoresTheEventsOfAnEarlierFile()
     {
-        var stopped = _waits.LoadAsync(() => 1, Long);
+        var stopped = LoadAsync(1);
         _waits.End();
         Assert.False(await stopped); // not opened
 
-        var load = _waits.LoadAsync(() => 2, Long);
+        var load = LoadAsync(2);
         _waits.OnStartFile(1);
         _waits.OnFileLoaded();
         _waits.OnPlaybackRestart(0, seeking: false, atEnd: false);
@@ -68,16 +73,43 @@ public class MpvWaitsTests
     [Fact]
     public async Task Load_FailsWithItsOwnFile_AndFollowsAList()
     {
-        var broken = _waits.LoadAsync(() => 1, Long);
+        var broken = LoadAsync(1);
         _waits.OnEndFile(1, MpvEndFileReason.Error, 0)!.SetException(new IOException());
         await Assert.ThrowsAsync<IOException>(() => broken);
 
-        var list = _waits.LoadAsync(() => 2, Long);
+        var list = LoadAsync(2);
         _waits.OnEndFile(2, MpvEndFileReason.Redirect, 3);
         _waits.OnStartFile(3);
         _waits.OnFileLoaded();
         _waits.OnPlaybackRestart(0, seeking: false, atEnd: false);
         Assert.True(await list);
+    }
+
+    [Fact]
+    public async Task Load_ThatNeverOpens_Fails_AndMpvIsTold()
+    {
+        await Assert.ThrowsAsync<IOException>(() => LoadAsync(1, Short, Short));
+        Assert.Equal(1, _gaveUp);
+    }
+
+    [Fact]
+    public async Task Load_OfASlowFile_StillSucceeds()
+    {
+        // Open, but its first frame is later than the limit.
+        var opened = LoadAsync(1, TimeSpan.FromMilliseconds(200));
+        _waits.OnStartFile(1);
+        _waits.OnFileLoaded();
+        Assert.True(await opened);
+
+        // Not even open at the limit.
+        var opening = LoadAsync(2, Short);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(opening.IsCompleted);
+        _waits.OnStartFile(2);
+        _waits.OnFileLoaded();
+        _waits.OnPlaybackRestart(0, seeking: false, atEnd: false);
+        Assert.True(await opening);
+        Assert.Equal(0, _gaveUp);
     }
 
     [Fact]
