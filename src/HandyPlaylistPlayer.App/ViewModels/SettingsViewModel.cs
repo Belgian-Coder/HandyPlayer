@@ -904,7 +904,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         var api = value switch { 1 => "d3d11", 2 => "vulkan", 3 => "opengl", _ => "auto" };
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvGpuApi, api));
-        _ = _mpvAdapter.ReinitVoAsync("gpu-api", api);
+        StatusText = "The GPU rendering API changes after a restart.";
     }
 
     partial void OnMpvDebandChanged(bool value)
@@ -954,7 +954,7 @@ public partial class SettingsViewModel : ObservableObject
     partial void OnMpvIccProfileChanged(bool value)
     {
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvIccProfile, value ? "true" : "false"));
-        _ = _mpvAdapter.ReinitVoAsync("icc-profile-auto", value ? "yes" : "no");
+        StatusText = "The ICC color profile changes after a restart.";
     }
 
     partial void OnMpvToneMappingIndexChanged(int value)

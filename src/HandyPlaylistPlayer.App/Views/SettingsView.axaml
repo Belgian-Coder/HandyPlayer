@@ -470,7 +470,7 @@
                                     <ComboBoxItem Content="OpenGL" />
                                 </ComboBox>
                                 <TextBlock Grid.Column="1"
-                                           Text="GPU rendering back-end. Auto lets mpv pick the best for your platform. Reloads current video to apply."
+                                           Text="GPU rendering back-end. Auto lets mpv pick the best for your platform. Requires restart."
                                            FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                             </Grid>
                         </StackPanel>
@@ -625,7 +625,7 @@
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="ICC Color Profile (Monitor Calibration)" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Use the monitor's ICC profile for accurate colors on calibrated displays. Windows / macOS only. Reloads current video to apply."
+                                <TextBlock Text="Use the monitor's ICC profile for accurate colors on calibrated displays. Windows / macOS only. Requires restart."
                                            FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MpvIccProfile}"

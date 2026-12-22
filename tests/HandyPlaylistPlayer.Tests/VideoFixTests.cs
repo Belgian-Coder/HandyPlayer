@@ -5,6 +5,7 @@ using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Dispatching;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
+using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
@@ -114,7 +115,6 @@ public sealed class VideoFixTests : IClassFixture<AvaloniaTestFixture>
             Assert.Equal(1, vm.MpvVoBackendIndex);
             Assert.Equal(200, vm.MpvVolumeMax);
             Assert.Equal(0, vm.MpvShaderPresetIndex);
-            video.DidNotReceive().ReinitVoAsync(Arg.Any<string>(), Arg.Any<string>());
             video.DidNotReceive().UpdateVolumeMax(Arg.Any<int>());
             Assert.DoesNotContain("restart", vm.StatusText ?? "");
             Assert.Equal(0.8, player.Volume, 6);
@@ -126,6 +126,28 @@ public sealed class VideoFixTests : IClassFixture<AvaloniaTestFixture>
             vm.MpvVolumeMax = 800;
             player.HandleToggleMute();
             Assert.Equal(0.2, player.Volume, 6);
+        });
+    }
+
+    [Fact]
+    public void GpuApiAndIccProfile_LeaveThePlayingVideoAlone_AndAskForARestart()
+    {
+        var dispatcher = CreateDispatcher(new Dictionary<string, string?>());
+        var video = Substitute.For<IVideoPlayer>();
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, _) = LoadSettingsViewModel(dispatcher, video);
+            video.ClearReceivedCalls();
+
+            vm.MpvGpuApiIndex = 2;
+            Assert.Contains("restart", vm.StatusText);
+            vm.StatusText = "";
+            vm.MpvIccProfile = true;
+            Assert.Contains("restart", vm.StatusText);
+
+            Assert.Empty(video.ReceivedCalls());
+            dispatcher.Received().SendAsync(new SaveSettingCommand(SettingKeys.MpvGpuApi, "vulkan"), Arg.Any<CancellationToken>());
+            dispatcher.Received().SendAsync(new SaveSettingCommand(SettingKeys.MpvIccProfile, "true"), Arg.Any<CancellationToken>());
         });
     }
 

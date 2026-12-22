@@ -590,35 +590,6 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         SetLiveProperty("audio-pitch-correction", enabled ? "yes" : "no");
     }
 
-    /// <summary>
-    /// Applies a VO-level option (e.g. gpu-api, icc-profile-auto) that cannot be changed
-    /// via a simple property set. Saves the current position and play/pause state, reloads
-    /// the current file so mpv reinitializes its video output with the new option, then
-    /// restores position. If no file is loaded the option is queued for the next load.
-    /// </summary>
-    public async Task ReinitVoAsync(string optionName, string optionValue)
-    {
-        _logger.LogInformation("ReinitVo: {Option}={Value}", optionName, optionValue);
-        MpvInterop.SetOptionString(_mpv, optionName, optionValue);
-
-        if (_currentFilePath == null || _state == PlaybackState.Stopped)
-            return;
-
-        var posMs  = PositionMs;
-        var resume = _state == PlaybackState.Playing;
-
-        await LoadAsync(_currentFilePath);   // reloads file → mpv reinits VO with new option
-
-        if (posMs > 1000)
-        {
-            var secs = (posMs / 1000.0).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
-            MpvInterop.Command(_mpv, "seek", secs, "absolute", "exact");
-        }
-
-        if (resume)
-            MpvInterop.SetPropertyString(_mpv, "pause", "no");
-    }
-
     // ── Software render API (macOS) ──────────────────────────────────────
 
     private void CreateSoftwareRenderContext()
