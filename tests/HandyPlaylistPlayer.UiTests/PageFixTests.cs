@@ -115,23 +115,25 @@ public sealed class PageFixTests(UiFixture ui)
         await d.ClickAsync("Library.AddFolder");
         await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == "doubleclick"), "doubleclick.mp4 listed");
         var (search, grid) = (library.SearchText, library.IsGridView);
-        library.SearchText = "doubleclick";
-        library.IsGridView = false;
-        await d.WaitUntilAsync(() => library.Items.Count == 1, "one video shown");
-        var list = d.FindByName<ListBox>("LibraryList");
-        await d.WaitUntilAsync(() => list.ContainerFromIndex(0) != null, "its row is shown");
-        list.SelectedItem = library.Items[0];
-        ui.Player.Calls.Clear();
+        try
+        {
+            library.SearchText = "doubleclick";
+            library.IsGridView = false;
+            await d.WaitUntilAsync(() => library.Items.Count == 1, "one video shown");
+            var list = d.FindByName<ListBox>("LibraryList");
+            await d.WaitUntilAsync(() => list.ContainerFromIndex(0) != null, "its row is shown");
+            list.SelectedItem = library.Items[0];
+            ui.Player.Calls.Clear();
 
-        DoubleClick(d, list.TranslatePoint(new(list.Bounds.Width / 2, list.Bounds.Height - 10), d.Window)!.Value);
-        Assert.IsType<LibraryViewModel>(d.Main.OverlayPage);
-        Assert.Empty(ui.Player.Calls);
+            DoubleClick(d, list.TranslatePoint(new(list.Bounds.Width / 2, list.Bounds.Height - 10), d.Window)!.Value);
+            Assert.IsType<LibraryViewModel>(d.Main.OverlayPage);
+            Assert.Empty(ui.Player.Calls);
 
-        var row = list.ContainerFromIndex(0)!;
-        DoubleClick(d, row.TranslatePoint(new(row.Bounds.Width / 2, row.Bounds.Height / 2), d.Window)!.Value);
-        await d.WaitUntilAsync(() => ui.Player.LoadedPath == Path.Combine(folder, "doubleclick.mp4"), "a double click on the video plays it");
-
-        (library.SearchText, library.IsGridView) = (search, grid);
+            var row = list.ContainerFromIndex(0)!;
+            DoubleClick(d, row.TranslatePoint(new(row.Bounds.Width / 2, row.Bounds.Height / 2), d.Window)!.Value);
+            await d.WaitUntilAsync(() => ui.Player.LoadedPath == Path.Combine(folder, "doubleclick.mp4"), "a double click on the video plays it");
+        }
+        finally { (library.SearchText, library.IsGridView) = (search, grid); } // the next tests look for their own videos
         await d.ClickAsync("Nav.NowPlaying");
         await d.ClickAsync("Player.EmergencyStop");
     });
