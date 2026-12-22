@@ -15,5 +15,10 @@ public class TransformSettings
     /// <summary>Edging: factor to reduce movements that exceed the threshold (0.0-1.0).</summary>
     public double EdgeReduction { get; set; } = 0.5;
 
+    /// <summary>
+    /// How long a move to 0 takes, from wherever the device is: half a second, or longer to stay within the speed limit.
+    /// </summary>
+    public int MoveToBottomMs => SpeedLimit is > 0 and var limit ? (int)Math.Clamp(100_000 / limit, 500, 10_000) : 500;
+
     public static TransformSettings Default => new();
 }

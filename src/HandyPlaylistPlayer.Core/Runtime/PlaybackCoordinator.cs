@@ -412,7 +412,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
                 if (IsLatest(intent))
                 {
-                    await _deviceBackend!.SendPositionAsync(0, 500);
+                    await _deviceBackend!.SendPositionAsync(0, TransformSettings.MoveToBottomMs);
                     if (IsLatest(intent)) _positionUnknown = false;
                 }
             }
@@ -818,7 +818,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                     await _deviceBackend!.StopPlaybackAsync();
                 // Send device to bottom position
                 if (IsLatest(intent))
-                    await _deviceBackend!.SendPositionAsync(0, 500);
+                    await _deviceBackend!.SendPositionAsync(0, TransformSettings.MoveToBottomMs);
             }
             catch (Exception ex)
             {
