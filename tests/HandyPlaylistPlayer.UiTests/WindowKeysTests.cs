@@ -56,6 +56,48 @@ public sealed class WindowKeysTests(UiFixture ui)
         ui.Device.Calls.Clear();
     }
 
+    /// <summary>The key was only marked as used after the play had finished, so the focused button got it too and paused.</summary>
+    [Fact]
+    public Task Space_WhileThePlayTakesLong_DoesNotAlsoPressTheButton() => ui.RunAsync(async d =>
+    {
+        await PlayAsync(d, ui);
+        var coordinator = d.Service<IPlaybackCoordinator>();
+        await coordinator.StopAsync();
+        await coordinator.LoadAsync("/none/slow.mp4", null);
+        await d.WaitUntilAsync(() => !d.Main.Player.IsPlaying, "it is paused");
+        await d.ClickAsync("Nav.NowPlaying");
+        Assert.True(d.Find("Player.PlayPause").Focus());
+        var play = new TaskCompletionSource();
+        ui.Player.PlayTakes = play.Task;
+        ui.Player.Calls.Clear();
+        try
+        {
+            d.Press(Key.Space, PhysicalKey.Space);
+            await d.WaitUntilAsync(() => ui.Player.Calls.Contains("Play"), "the play");
+        }
+        finally
+        {
+            ui.Player.PlayTakes = Task.CompletedTask;
+            play.SetResult();
+        }
+        UiDriver.Pump();
+        Assert.DoesNotContain("Pause", ui.Player.Calls);
+        await coordinator.StopAsync();
+    });
+
+    [Fact]
+    public Task Tab_StaysOutOfThePlayer_BehindAnotherPage() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Statistics");
+        for (var i = 0; i < 60; i++)
+        {
+            d.Press(Key.Tab, PhysicalKey.Tab);
+            var focused = d.Window.FocusManager?.GetFocusedElement() as Avalonia.Visual;
+            Assert.Null(focused?.FindAncestorOfType<PlayerView>());
+        }
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
     /// <summary>A question is a window of its own: the key did nothing while it was open.</summary>
     [Fact]
     public Task EmergencyStop_WorksWhileAQuestionIsOpen() => ui.RunAsync(async d =>
@@ -113,15 +155,13 @@ public sealed class WindowKeysTests(UiFixture ui)
     });
 
     [Fact]
-    public Task FullScreen_LeftWithAButtonOfTheSystem_ShowsTheSidebarAgain() => ui.RunAsync(d =>
+    public Task FullScreen_LeftWithAButtonOfTheSystem_ShowsTheSidebarAgain() => ui.RunAsync(async d =>
     {
         var window = (MainWindow)d.Window;
         window.SetFullscreen(d.Main, true);
         window.WindowState = WindowState.Normal;
-        UiDriver.Pump();
-        Assert.False(d.Main.IsFullscreen);
+        await d.WaitUntilAsync(() => !d.Main.IsFullscreen, "the app is out of fullscreen too");
         Assert.False(d.Main.Player.IsFullscreen);
-        return Task.CompletedTask;
     });
 
     [Fact]
@@ -133,6 +173,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         panel.IsVisible = true;
         try
         {
+            queue.Clear(); // another test can have left a video
             d.Screenshot("queue empty");
             queue.Enqueue(Enumerable.Range(1, 6).Select(i => new QueueItem
             {

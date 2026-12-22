@@ -34,7 +34,9 @@ public sealed class FakeVideoPlayer : IVideoPlayer
         return Task.CompletedTask;
     }
 
-    public Task PlayAsync() { Calls.Enqueue("Play"); SetState(PlaybackState.Playing); return Task.CompletedTask; }
+    /// <summary>A play that takes a while, such as one on a slow network.</summary>
+    public Task PlayTakes { get; set; } = Task.CompletedTask;
+    public Task PlayAsync() { Calls.Enqueue("Play"); SetState(PlaybackState.Playing); return PlayTakes; }
     public Task PauseAsync() { Calls.Enqueue("Pause"); SetState(PlaybackState.Paused); return Task.CompletedTask; }
     public Task StopAsync() { Calls.Enqueue("Stop"); SetState(PlaybackState.Stopped); return Task.CompletedTask; }
 

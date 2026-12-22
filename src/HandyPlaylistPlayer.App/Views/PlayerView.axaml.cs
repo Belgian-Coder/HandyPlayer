@@ -413,12 +413,14 @@ public partial class PlayerView : UserControl
     {
         TransportControls.Opacity = 1;
         TransportControls.IsHitTestVisible = true;
+        KeyboardNavigation.SetTabNavigation(TransportControls, KeyboardNavigationMode.Continue);
     }
 
     private void HideTransportControls()
     {
         TransportControls.Opacity = 0;
         TransportControls.IsHitTestVisible = false;
+        KeyboardNavigation.SetTabNavigation(TransportControls, KeyboardNavigationMode.None);
     }
 
     private void OnPointerMovedForAutoHide(object? sender, PointerEventArgs e)

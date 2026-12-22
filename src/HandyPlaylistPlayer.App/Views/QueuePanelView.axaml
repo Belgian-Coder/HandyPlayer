@@ -95,9 +95,6 @@
 
             <!-- Queue items -->
             <Panel Grid.Row="2">
-                <TextBlock Text="The queue is empty. Play a video or a playlist, or add videos from the library."
-                           TextWrapping="Wrap" TextAlignment="Center" Opacity="0.6" Margin="16,24" IsHitTestVisible="False"
-                           IsVisible="{Binding !Items.Count}" />
                 <ListBox x:Name="QueueList"
                          ItemsSource="{Binding Items}"
                          SelectedItem="{Binding SelectedItem}"
@@ -191,6 +188,10 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                <!-- After the list: its background would cover the text -->
+                <TextBlock Text="The queue is empty. Play a video or a playlist, or add videos from the library."
+                           TextWrapping="Wrap" TextAlignment="Center" Opacity="0.6" Margin="16,24" IsHitTestVisible="False"
+                           IsVisible="{Binding !Items.Count}" />
 
                 <!-- Drop indicator line — positioned by code-behind during drag -->
                 <Border x:Name="DropIndicator" IsVisible="False" IsHitTestVisible="False"

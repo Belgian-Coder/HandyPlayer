@@ -106,27 +106,27 @@ public partial class MainWindow : Window
             switch (action)
             {
                 case nameof(KeybindingMap.PlayPause):
+                    e.Handled = true; // before the wait: the focused button must not get this key too
                     await player.PlayPauseCommand.ExecuteAsync(null);
-                    e.Handled = true;
                     break;
                 case nameof(KeybindingMap.Escape):
+                    e.Handled = true;
                     if (mainVm.IsFullscreen)
                         SetFullscreen(mainVm, false);
                     else
                         await player.EmergencyStopActionCommand.ExecuteAsync(null);
-                    e.Handled = true;
                     break;
                 case nameof(KeybindingMap.Fullscreen):
                     SetFullscreen(mainVm, !mainVm.IsFullscreen);
                     e.Handled = true;
                     break;
                 case nameof(KeybindingMap.SeekForward):
-                    await player.HandleSeekForward();
                     e.Handled = true;
+                    await player.HandleSeekForward();
                     break;
                 case nameof(KeybindingMap.SeekBackward):
-                    await player.HandleSeekBackward();
                     e.Handled = true;
+                    await player.HandleSeekBackward();
                     break;
                 case nameof(KeybindingMap.NextTrack):
                     player.NextTrackCommand.Execute(null);
@@ -186,7 +186,7 @@ public partial class MainWindow : Window
     }
 
     private static bool IsMoving(MainViewModel vm) =>
-        vm.Player.IsPlaying || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+        vm.Player.IsPlaying || vm.Player.IsDeviceStopMissing || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
 
     private static bool IsListKey(Key key, bool onPlayerPage) => key switch
     {
@@ -201,6 +201,7 @@ public partial class MainWindow : Window
         if (DataContext is not MainViewModel vm || _keybindings.GetAction(e.Key.ToString()) != nameof(KeybindingMap.Escape)) return;
         // Not while typing a name; and with nothing moving, Escape only closes the question.
         if (e.Key == Key.Escape ? !IsMoving(vm) : e.Source is TextBox) return;
+        e.Handled = e.Key != Key.Escape; // Escape also closes the question; another key must not press its button
         _ = vm.Player.EmergencyStopActionCommand.ExecuteAsync(null);
     }
 
@@ -208,10 +209,16 @@ public partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
         // Left with a button or key of the system, for example the green button of macOS: show the sidebar again.
-        if (change.Property == WindowStateProperty && !_changesFullscreen
-            && WindowState is (WindowState.Normal or WindowState.Maximized) && DataContext is MainViewModel { IsFullscreen: true } vm)
-            vm.ToggleFullscreenCommand.Execute(null);
+        if (change.Property != WindowStateProperty || _changesFullscreen || !LeftFullscreen()) return;
+        // Not at once: on the way to fullscreen Linux and macOS can report another state for a moment.
+        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            if (LeftFullscreen()) ((MainViewModel)DataContext!).ToggleFullscreenCommand.Execute(null);
+        }, TimeSpan.FromMilliseconds(500));
     }
+
+    private bool LeftFullscreen() =>
+        WindowState is WindowState.Normal or WindowState.Maximized && DataContext is MainViewModel { IsFullscreen: true };
 
     private bool _changesFullscreen;
 

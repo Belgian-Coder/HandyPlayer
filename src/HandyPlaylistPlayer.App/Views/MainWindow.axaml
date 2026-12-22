@@ -98,7 +98,14 @@
         <!-- Main Content Area — PlayerView always alive, other pages overlay on top -->
         <Panel Grid.Column="1">
             <!-- Player always stays in the visual tree so VLC VideoView is never destroyed -->
-            <ContentControl Content="{Binding Player}" />
+            <ContentControl Content="{Binding Player}" Classes.covered="{Binding IsOverlayVisible}">
+                <ContentControl.Styles>
+                    <!-- Behind another page nobody sees its buttons, so Tab must not go there -->
+                    <Style Selector="ContentControl.covered">
+                        <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+                    </Style>
+                </ContentControl.Styles>
+            </ContentControl>
 
             <!-- Overlay for non-player pages — opaque background so player doesn't show through -->
             <Border IsVisible="{Binding IsOverlayVisible}"
