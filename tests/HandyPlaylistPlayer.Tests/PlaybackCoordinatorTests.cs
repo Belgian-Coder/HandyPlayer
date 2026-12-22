@@ -23,6 +23,15 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public void OnlyANewOffset_IsSentSoon()
+    {
+        _coordinator.SetDeviceBackend(_backend);
+        _coordinator.TransformSettings = new TransformSettings { OffsetMs = 50 };
+        _coordinator.TransformSettings = new TransformSettings { OffsetMs = 50, RangeMax = 80 };
+        _backend.Received(1).ResyncSoon();
+    }
+
+    [Fact]
     public void InitialState_IsStopped()
     {
         Assert.Equal(PlaybackState.Stopped, _coordinator.State);

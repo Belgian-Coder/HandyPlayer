@@ -199,12 +199,13 @@ public sealed class StorageTests : IAsyncLifetime
         var video = Video(rootId, "/lib/a.mp4");
         video.FileSize = 100;
         var id = await media.UpsertAsync(video);
-        await media.SaveDurationAsync(id, 61_000);
+        await media.SaveDurationAsync(id, 100, 61_000);
         await media.UpsertAsync(video);
         Assert.Equal(61_000, (await media.GetByIdAsync(id))!.DurationMs);
 
         video.FileSize = 200;
         await media.UpsertAsync(video);
+        await media.SaveDurationAsync(id, 100, 61_000); // measured on the file that was here before
         Assert.Null((await media.GetByIdAsync(id))!.DurationMs);
     }
 

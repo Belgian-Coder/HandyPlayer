@@ -196,6 +196,46 @@ public class TickPlannerTests
     }
 
     [Fact]
+    public void SeekIntoAVeryLongMove_GoesToItsEnd_NotPastIt()
+    {
+        FunscriptAction[] script = [new(0, 0), new(1000, 100), new(21_000, 0), new(22_000, 100)];
+        var planner = new TickPlanner();
+        planner.MarkSent(planner.Plan(0, script).Index);
+        planner.MarkSent(planner.Plan(500, script).Index);
+
+        var sought = planner.Plan(19_000, script);
+
+        Assert.Equal((2, 0, 2000), (sought.Index, sought.Position, sought.DurationMs));
+    }
+
+    [Fact]
+    public void SeekBackFromAVeryLongMove_FollowsTheScriptAtOnce()
+    {
+        FunscriptAction[] script = [new(0, 0), new(10_000, 100), new(30_000, 0)];
+        var planner = new TickPlanner();
+        planner.MarkSent(planner.Plan(15_000, script).Index);
+
+        var back = planner.Plan(6_000, script);
+
+        Assert.Equal((TickOutcome.Send, 1, 100, 4000), (back.Outcome, back.Index, back.Position, back.DurationMs));
+    }
+
+    [Fact]
+    public void NewSpeedInAVeryLongMove_PlansTheRestAgain()
+    {
+        FunscriptAction[] script = [new(0, 0), new(12_000, 100)];
+        var planner = new TickPlanner();
+        planner.MarkSent(planner.Plan(0, script, 0.5).Index);
+        planner.MarkSent(planner.Plan(10, script, 0.5).Index);
+        Assert.Equal(TickOutcome.SkipWait, planner.Plan(500, script, 0.5).Outcome);
+
+        var faster = planner.Plan(500, script, 2.0);
+
+        Assert.Equal((TickOutcome.Send, 5000), (faster.Outcome, faster.DurationMs));
+        Assert.InRange(faster.Position, 86, 89); // where the script is at 10.5 s
+    }
+
+    [Fact]
     public void RealScript_EveryKeyframeSentOnceWithScriptedTargets()
     {
         FunscriptAction[] real =

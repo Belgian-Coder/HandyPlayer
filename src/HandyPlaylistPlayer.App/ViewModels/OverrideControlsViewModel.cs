@@ -167,6 +167,9 @@ public partial class OverrideControlsViewModel : ObservableObject
         }
     }
 
+    /// <summary>The app chose the offset, not the user.</summary>
+    internal bool IsOffsetAutomatic { get; set; }
+
     [RelayCommand]
     private async Task SavePreset(string name)
     {
@@ -178,7 +181,7 @@ public partial class OverrideControlsViewModel : ObservableObject
                 Name = name,
                 RangeMin = RangeMin,
                 RangeMax = RangeMax,
-                OffsetMs = OffsetMs,
+                OffsetMs = IsOffsetAutomatic ? 0 : OffsetMs, // it depends on the network and the protocol
                 SpeedLimit = SpeedLimit > 0 ? SpeedLimit : null,
                 Intensity = Intensity != 100 ? Intensity / 100.0 : null,
                 Invert = Invert,

@@ -37,6 +37,8 @@ public partial class MainWindow : Window
 
     public void ReloadKeybindings(KeybindingMap map) => _keybindings = map;
 
+    private WindowState _stateBeforeFullscreen;
+
     private async void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel mainVm) return;
@@ -46,6 +48,11 @@ public partial class MainWindow : Window
         var player = mainVm.Player;
         var action = _keybindings.GetAction(e.Key.ToString());
         if (action == null) return;
+
+        // On the other pages Space and Enter press the button that has the focus. On the player page the last clicked
+        // button keeps the focus, and Space must play or pause.
+        if (mainVm.OverlayPage != null && e.Source is Button && e.Key is (Key.Space or Key.Enter)
+            && action != nameof(KeybindingMap.Escape)) return;
 
         // Don't intercept keys when focus is in input controls or interactive widgets.
         // Space/Enter in a ListBox should select items, not toggle play/pause.
@@ -156,13 +163,14 @@ public partial class MainWindow : Window
 
         if (fullscreen)
         {
+            _stateBeforeFullscreen = WindowState;
             WindowState = WindowState.FullScreen;
             vm.ToggleFullscreenCommand.Execute(null);
         }
         else
         {
             vm.ToggleFullscreenCommand.Execute(null);
-            WindowState = WindowState.Normal;
+            WindowState = _stateBeforeFullscreen;
         }
     }
 }

@@ -18,12 +18,17 @@ public sealed class NarrowWindowTests(UiFixture ui)
     {
         await d.ClickAsync("Nav.NowPlaying");
         var player = d.Window.GetVisualDescendants().OfType<PlayerView>().Single();
-        var queue = ((PlayerViewModel)player.DataContext!).QueuePanel;
+        var vm = (PlayerViewModel)player.DataContext!;
+        var queue = vm.QueuePanel;
         var (width, height, wasOpen) = (d.Window.Width, d.Window.Height, queue.IsVisible);
         try
         {
             (d.Window.Width, d.Window.Height) = (d.Window.MinWidth, d.Window.MinHeight);
             queue.IsVisible = queueOpen;
+            // Everything that can be in the bar
+            vm.IsDeviceConnected = true;
+            vm.CurrentScript = new() { Actions = [new(0, 0), new(1000, 100)] };
+            (vm.LoopStartMs, vm.LoopEndMs) = (3_600_000, 3_700_000);
             UiDriver.Pump();
             d.Screenshot(queueOpen ? "queue open" : "queue closed");
             var bar = player.FindControl<StackPanel>("TransportControls")!;
@@ -39,6 +44,9 @@ public sealed class NarrowWindowTests(UiFixture ui)
         {
             (d.Window.Width, d.Window.Height) = (width, height);
             queue.IsVisible = wasOpen;
+            vm.IsDeviceConnected = false;
+            vm.CurrentScript = null;
+            vm.LoopStartMs = vm.LoopEndMs = null;
             UiDriver.Pump();
         }
     });

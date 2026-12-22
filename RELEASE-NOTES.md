@@ -16,6 +16,8 @@ dependencies.
 - The buttons for the queue, script settings, picture and audio now have a name. The
   picture sliders show their full names.
 - "Play Pattern" is only available when a device is connected, and says so.
+- Space presses the button that has the focus on every page except the player.
+- Leaving full screen goes back to a maximized window when it was maximized.
 - The app no longer prepares four video decoders for pictures at every start, only when a
   picture is needed.
 
@@ -23,7 +25,8 @@ dependencies.
 
 - The automatic offset now cancels the network delay. It had the wrong sign, so in
   streaming mode every move came later instead of earlier. If you corrected this by hand,
-  check your offset once: your own offsets work as before.
+  check your offset once: your own offsets work as before. Presets also stored the
+  automatic offset. If a preset now moves too late, choose the offset and save it again.
 - In streaming mode the device now follows the playback speed. At 2x its moves took twice
   as long as the video.
 - The speed limit and edging now look at the move itself. They used the pause since the

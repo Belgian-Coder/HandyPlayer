@@ -27,11 +27,16 @@ public sealed class ContrastTests(UiFixture ui)
         Check("", "Emergency Stop, mouse over", stop);
         try
         {
-            foreach (var accent in AccentColors.Options.Select(o => (Name: o.Name, Primary: o.Primary)).Append((Name: "Dark custom", Primary: Color.Parse("#1A237E"))))
+            foreach (var accent in AccentColors.Options.Append(new AccentColorOption("Dark custom", Color.Parse("#1A237E"), default)))
             {
-                AccentColors.ApplyCustomColor(accent.Primary);
+                if (accent.Dark == default) AccentColors.ApplyCustomColor(accent.Primary);
+                else AccentColors.Apply(accent);
                 d.Window.MouseMove(new(700, 20));
                 Check(accent.Name, "selected page", nav);
+                MoveTo(nav);
+                d.Window.MouseDown(nav.TranslatePoint(new(nav.Bounds.Width / 2, nav.Bounds.Height / 2), d.Window)!.Value, Avalonia.Input.MouseButton.Left);
+                Check(accent.Name, "selected page, mouse down", nav);
+                d.Window.MouseUp(nav.TranslatePoint(new(nav.Bounds.Width / 2, nav.Bounds.Height / 2), d.Window)!.Value, Avalonia.Input.MouseButton.Left);
                 Check(accent.Name, "Connect", connect);
                 var thumb = thumbs.First(t => t.IsEffectivelyVisible);
                 if ((thumb.Background as ISolidColorBrush)?.Color != accent.Primary) low.Add($"{accent.Name}, slider: {thumb.Background}");

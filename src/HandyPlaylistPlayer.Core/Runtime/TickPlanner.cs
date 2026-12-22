@@ -41,7 +41,7 @@ public sealed class TickPlanner
     private Part? _planned, _sent; // a part of a long move
 
     /// <summary>The device is on its way to keyframe <see cref="Index"/> while the media is between these times.</summary>
-    private readonly record struct Part(int Index, long FromMs, long UntilMs);
+    private readonly record struct Part(int Index, long FromMs, long UntilMs, double PlaybackRate);
 
     /// <summary>Index of the last keyframe confirmed sent, or -1.</summary>
     public int LastSentIndex => _lastSentIndex;
@@ -71,10 +71,11 @@ public sealed class TickPlanner
         var sendIdx = _lastSentIndex + 1;
 
         // Steady state: after sending keyframe k the media is still in segment [k-1, k], so
-        // mediaIndex == _lastSentIndex - 1. Only a smaller mediaIndex is a real backward seek.
+        // mediaIndex == _lastSentIndex - 1. Only a smaller mediaIndex is a real backward seek. A part of a long move
+        // counts as its keyframe here: the device is on its way there.
         // Forward: the next keyframe is already further behind the media clock than the catch-up window
         // (seek forward, resume mid-script, long stall) — jump to the current segment.
-        if (mediaIndex < _lastSentIndex - 1
+        if (mediaIndex < (_sent?.Index ?? _lastSentIndex) - 1
             || (sendIdx < mediaIndex && actions[sendIdx].At < mediaTimeMs - CatchUpWindowMs))
         {
             sendIdx = mediaIndex + 1;
@@ -89,7 +90,8 @@ public sealed class TickPlanner
             return new TickDecision(TickOutcome.SkipWait);
 
         var goesOn = _sent is { } sent && sent.Index == sendIdx && !resynced;
-        if (goesOn && mediaTimeMs >= _sent!.Value.FromMs && mediaTimeMs < _sent.Value.UntilMs)
+        if (goesOn && mediaTimeMs >= _sent!.Value.FromMs && mediaTimeMs < _sent.Value.UntilMs
+            && _sent.Value.PlaybackRate == playbackRate) // at a new speed the rest is planned again
             return new TickDecision(TickOutcome.SkipWait);
 
         var target = actions[sendIdx];
@@ -102,10 +104,12 @@ public sealed class TickPlanner
         var position = target.Pos;
         var longest = (long)(MaxDurationMs * playbackRate);
         _planned = null;
+        // The media can already be halfway, after a small seek or a start in the middle.
+        if (mediaMs > longest) mediaMs = target.At - mediaTimeMs;
         if (mediaMs > longest)
         {
             mediaMs = longest;
-            _planned = new Part(sendIdx, mediaTimeMs, mediaTimeMs + longest);
+            _planned = new Part(sendIdx, mediaTimeMs, mediaTimeMs + longest, playbackRate);
             position = FunscriptInterpolator.GetPositionAtTimeCore(mediaTimeMs + longest, actions);
         }
 

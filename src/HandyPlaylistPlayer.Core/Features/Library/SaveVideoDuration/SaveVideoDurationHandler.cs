@@ -7,7 +7,7 @@ public class SaveVideoDurationHandler(IMediaFileRepository mediaRepo) : ICommand
 {
     public async Task<Unit> HandleAsync(SaveVideoDurationCommand command, CancellationToken ct = default)
     {
-        await mediaRepo.SaveDurationAsync(command.VideoId, command.DurationMs);
+        await mediaRepo.SaveDurationAsync(command.VideoId, command.FileSize, command.DurationMs);
         return Unit.Value;
     }
 }

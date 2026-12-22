@@ -270,8 +270,9 @@ public partial class PlayerViewModel : ObservableObject
         // go through ApplyOffset, which sets the pin state explicitly and suppresses this handler.
         OverrideControls.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(OverrideControlsViewModel.OffsetMs) && !_applyingOffset)
-                _offsetPinned = true;
+            if (e.PropertyName != nameof(OverrideControlsViewModel.OffsetMs) || _applyingOffset) return;
+            _offsetPinned = true;
+            OverrideControls.IsOffsetAutomatic = false;
         };
         QueuePanel = queuePanel;
         QueuePanel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(QueuePanelViewModel.IsVisible)) OnPropertyChanged(nameof(IsQueueVisible)); };
@@ -593,6 +594,7 @@ public partial class PlayerViewModel : ObservableObject
         try { OverrideControls.OffsetMs = offsetMs; }
         finally { _applyingOffset = false; }
         _offsetPinned = pinned;
+        OverrideControls.IsOffsetAutomatic = !pinned;
     }
 
     /// <summary>Applies a default offset the user just chose in Settings; 0 returns to the automatic offset.</summary>
@@ -840,7 +842,7 @@ public partial class PlayerViewModel : ObservableObject
             if (files.Count > 0)
             {
                 var videoPath = files[0].Path.LocalPath;
-                ErrorText = string.Empty;
+                ClearMediaError();
 
                 // Try to auto-find a paired .funscript
                 var dir = Path.GetDirectoryName(videoPath);
@@ -914,7 +916,7 @@ public partial class PlayerViewModel : ObservableObject
             ErrorText = "Open a video first, then its script.";
             return;
         }
-        ErrorText = string.Empty;
+        ClearMediaError();
         var load = _loadVersion;
         var playing = IsVideoPlaying;
         var positionMs = (long)SeekPosition;
@@ -985,6 +987,7 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     private void DismissError()
     {
+        _deviceProblem = null;
         ErrorText = string.Empty;
     }
 
@@ -1110,7 +1113,7 @@ public partial class PlayerViewModel : ObservableObject
         IsScriptUnreadable = false;
         CurrentVideoPath = item.Video.FullPath;
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
-        ErrorText = _coordinator.DeviceState == DeviceConnectionState.Error ? _deviceProblem ?? string.Empty : string.Empty;
+        ClearMediaError();
         await _dispatcher.SendAsync(new LoadMediaCommand(
             CurrentVideoPath, string.IsNullOrEmpty(CurrentScriptPath) ? null : CurrentScriptPath));
         if (load != _loadVersion) return;
@@ -1153,11 +1156,11 @@ public partial class PlayerViewModel : ObservableObject
             if (load != _loadVersion) return;
             SeekPosition = resumePos.Value;
         }
-        if (item.Video.Id > 0 && _coordinator.DurationMs is > 0 and var length && item.Video.DurationMs != length)
+        // From the video itself: the coordinator gives the length of a pattern when one was started meanwhile.
+        if (item.Video.Id > 0 && _mpvAdapter.DurationMs is > 0 and var length && item.Video.DurationMs != length)
         {
-            item.Video.DurationMs = length;
-            QueuePanel.ShowDuration(item);
-            _ = SaveDurationAsync(item.Video.Id, length);
+            QueuePanel.SetDuration(item.Video.Id, length);
+            _ = SaveDurationAsync(item.Video, length);
         }
         // Only now: closing the app before the resume position is reached must not save 0 over it.
         _currentMediaFileId = item.Video.Id;
@@ -1266,6 +1269,10 @@ public partial class PlayerViewModel : ObservableObject
         "The Handy did not take the script, so it does not move. Check your internet connection. HandyPlayer tries again while the video plays.";
     private string? _deviceProblem;
 
+    /// <summary>For another video or script. A lost connection stays lost, so that message stays.</summary>
+    private void ClearMediaError() =>
+        ErrorText = _coordinator.DeviceState == DeviceConnectionState.Error ? _deviceProblem ?? string.Empty : string.Empty;
+
     /// <summary>Shows what is wrong with the device, and removes the text by itself when it is solved.</summary>
     private void ShowDeviceProblem(string? text)
     {
@@ -1274,10 +1281,10 @@ public partial class PlayerViewModel : ObservableObject
         _deviceProblem = text;
     }
 
-    private async Task SaveDurationAsync(int videoId, long durationMs)
+    private async Task SaveDurationAsync(MediaItem video, long durationMs)
     {
-        try { await _mediaFileRepo.SaveDurationAsync(videoId, durationMs); }
-        catch (Exception ex) { _logger.LogWarning(ex, "Failed to save the length of video {Id}", videoId); }
+        try { await _mediaFileRepo.SaveDurationAsync(video.Id, video.FileSize, durationMs); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Failed to save the length of video {Id}", video.Id); }
     }
 
     private void ShowError(Exception ex, string context)

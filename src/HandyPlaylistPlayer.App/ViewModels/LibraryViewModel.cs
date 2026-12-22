@@ -1130,6 +1130,7 @@ public partial class LibraryViewModel : ObservableObject
     {
         var items = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
             () => _allItems.Where(i => !i.MediaItem.IsScript).ToList());
+        var lengths = 0;
         try
         {
             await Parallel.ForEachAsync(items,
@@ -1141,9 +1142,15 @@ public partial class LibraryViewModel : ObservableObject
                         var video = item.MediaItem;
                         if (await _thumbnailService.PrepareAsync(video.Id, video.FullPath, video.DurationMs is not > 0, token) is not { } length)
                             return;
-                        await _dispatcher.SendAsync(new SaveVideoDurationCommand(video.Id, length));
-                        // The page can have been loaded again meanwhile, with new items.
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() => _allItems.Find(i => i.MediaItem.Id == video.Id)?.SetDuration(length));
+                        await _dispatcher.SendAsync(new SaveVideoDurationCommand(video.Id, video.FileSize, length));
+                        Interlocked.Increment(ref lengths);
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        {
+                            // The page can have been loaded again meanwhile, with new items.
+                            if (_allItems.Find(i => i.MediaItem.Id == video.Id) is { } shown && shown.MediaItem.FileSize == video.FileSize)
+                                shown.SetDuration(length);
+                            _queuePanel.SetDuration(video.Id, length);
+                        });
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex)
@@ -1154,6 +1161,8 @@ public partial class LibraryViewModel : ObservableObject
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _logger.LogDebug(ex, "Background thumbnail generation loop failed"); }
+        if (lengths > 0)
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_sortColumn == "Duration") ShowItems(); });
     }
 
     [RelayCommand]

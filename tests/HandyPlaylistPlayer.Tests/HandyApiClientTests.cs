@@ -93,6 +93,62 @@ public class HandyApiClientTests
     }
 
     [Fact]
+    public async Task ALargeNewOffset_WaitsForTheSlider_AndRestartsOnce()
+    {
+        var (client, http) = CreateHssp();
+        await client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+        client.ResyncSoon();
+        await client.ResyncAsync(1000, TestContext.Current.CancellationToken);
+        Assert.Single(http.PlayBodies());
+
+        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await client.ResyncAsync(1600, TestContext.Current.CancellationToken);
+        await client.ResyncAsync(1610, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1600, http.PlayBodies().Last().GetProperty("startTime").GetInt64());
+        Assert.Equal(2, http.PlayBodies().Count());
+    }
+
+    [Fact]
+    public async Task ASpeedAndOffset_ChosenWhilePlayIsOnItsWay_ReachTheDevice()
+    {
+        var reply = new TaskCompletionSource();
+        var plays = new List<string>();
+        var syncs = 0;
+        var http = new ScriptedHandler(async (request, ct) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/hssp/play", StringComparison.Ordinal))
+            {
+                plays.Add(await request.Content!.ReadAsStringAsync(ct));
+                await reply.Task;
+            }
+            if (path.EndsWith("/hssp/synctime", StringComparison.Ordinal)) syncs++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") };
+        });
+        var client = new HandyApiClient(Substitute.For<IScriptHostingService>(), new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+
+        var start = client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+        client.ResyncSoon();
+        await client.SetPlaybackRateAsync(0.5);
+        reply.SetResult();
+        await start;
+        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await client.ResyncAsync(300, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, plays.Count);
+        Assert.Equal(0.5, JsonDocument.Parse(plays[1]).RootElement.GetProperty("playbackRate").GetDouble());
+
+        client.ResyncSoon();
+        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await client.ResyncAsync(600, TestContext.Current.CancellationToken);
+        Assert.Equal(1, syncs);
+    }
+
+    [Fact]
     public async Task Resync_SmallDriftWithinInterval_SendsNothing()
     {
         var (client, http) = CreateHssp();

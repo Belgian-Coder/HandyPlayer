@@ -397,6 +397,8 @@ public class HandyApiClient : IDeviceBackend
     private long _hsspLastUpdateTicks;
     private long _hsspLastResyncTicks;
     private long _hsspRetryAtTicks;
+    private long _hsspNewOffsetAtTicks; // when a new offset must be sent; 0 = nothing to send
+    private double _hsspSentRate = 1.0;
     private int _hsspResyncFailures;
     private volatile bool _hsspPlaying;
     private const long HsspMaxDriftMs = 500;
@@ -439,11 +441,13 @@ public class HandyApiClient : IDeviceBackend
         ExceptionDispatchInfo? failure = null;
         var key = _connectionKey;
         var sent = false;
+        var rate = _playbackRate;
         try
         {
             await RetryAsync(async () =>
             {
                 if (!IsCurrent(epoch)) throw new SupersededException();
+                rate = _playbackRate;
                 _deviceMayMove = sent = true;
                 return await client.PutAsJsonAsync("hssp/play",
                     new HandyHsspPlayRequest
@@ -451,7 +455,7 @@ public class HandyApiClient : IDeviceBackend
                         EstimatedServerTime = _timeSync.GetEstimatedServerTime(),
                         StartTime = positionMs,
                         Loop = false,
-                        PlaybackRate = _playbackRate
+                        PlaybackRate = rate
                     }, HandyApiJson.Options, ct);
             }, ct, attempts);
         }
@@ -469,6 +473,7 @@ public class HandyApiClient : IDeviceBackend
             {
                 failure?.Throw();
                 _hsspPlaying = true;
+                Volatile.Write(ref _hsspSentRate, rate);
                 Interlocked.Exchange(ref _hsspLastKnownTimeMs, positionMs);
                 var now = System.Diagnostics.Stopwatch.GetTimestamp();
                 Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
@@ -728,15 +733,21 @@ public class HandyApiClient : IDeviceBackend
 
             var drift = Math.Abs(EstimateHsspPositionMs() - mediaTimeMs);
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            // The slider can still move. The estimate stays as it is, so the whole change is seen as drift afterwards.
+            var newOffsetAt = Interlocked.Read(ref _hsspNewOffsetAtTicks);
+            if (now < newOffsetAt) return;
+            // A speed chosen while the play command was on its way did not reach the device.
+            var otherRate = Volatile.Read(ref _hsspSentRate) != _playbackRate;
             Interlocked.Exchange(ref _hsspLastKnownTimeMs, mediaTimeMs);
             Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
 
             var sinceLastResyncMs = (now - Interlocked.Read(ref _hsspLastResyncTicks)) * 1000
                 / System.Diagnostics.Stopwatch.Frequency;
 
-            if (drift > HsspMaxDriftMs)
+            if (newOffsetAt != 0) Interlocked.CompareExchange(ref _hsspNewOffsetAtTicks, 0, newOffsetAt);
+            if (drift > HsspMaxDriftMs || otherRate)
                 await HardResyncAsync(client, mediaTimeMs, drift, epoch, ct);
-            else if (sinceLastResyncMs > HsspResyncIntervalMs)
+            else if (sinceLastResyncMs > HsspResyncIntervalMs || newOffsetAt != 0)
                 await SoftResyncAsync(client, mediaTimeMs, drift, ct);
         }
         finally
@@ -748,8 +759,8 @@ public class HandyApiClient : IDeviceBackend
     /// <summary>Stop + play at the current media position.</summary>
     private async Task HardResyncAsync(HttpClient client, long mediaTimeMs, long drift, int epoch, CancellationToken ct)
     {
-        _logger.LogWarning("HSSP hard resync: drift={Drift}ms (>{Max}ms), restarting at {Time}ms",
-            drift, HsspMaxDriftMs, mediaTimeMs);
+        _logger.LogWarning("HSSP hard resync: drift={Drift}ms (max {Max}ms), rate {Rate}, restarting at {Time}ms",
+            drift, HsspMaxDriftMs, _playbackRate, mediaTimeMs);
         try
         {
             using (var stop = await client.PutAsync("hssp/stop", null, ct))
@@ -780,9 +791,8 @@ public class HandyApiClient : IDeviceBackend
     public void ResyncSoon()
     {
         // Half a second after the last change, so that dragging the offset slider does not flood the server.
-        var frequency = System.Diagnostics.Stopwatch.Frequency;
-        Interlocked.Exchange(ref _hsspLastResyncTicks,
-            System.Diagnostics.Stopwatch.GetTimestamp() - (HsspResyncIntervalMs - 500) * frequency / 1000);
+        Interlocked.Exchange(ref _hsspNewOffsetAtTicks,
+            System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 2);
     }
 
     /// <summary>Adjusts the device clock without stopping.</summary>

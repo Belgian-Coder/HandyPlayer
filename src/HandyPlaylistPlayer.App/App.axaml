@@ -291,6 +291,9 @@
         <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Foreground" Value="{DynamicResource HighlightTextBrush}" />
         </Style>
+        <Style Selector="ListBoxItem:selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentDarkBrush}" />
+        </Style>
 
     </Application.Styles>
 </Application>

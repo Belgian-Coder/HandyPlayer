@@ -1657,7 +1657,7 @@ public partial class SettingsViewModel : ObservableObject
             // The same preset can exist once for every playlist. A file of an older version does not name the playlist.
             var stored = await _playlistRepo.GetAllAsync();
             var existing = (await _presetRepo.GetAllAsync()).Select(x => (Values: PresetKey(x),
-                Playlist: stored.Find(l => l.Id == x.PlaylistId) is { } l ? (object)(l.Name, l.Type, l.FolderPath, l.FilterJson) : null)).ToHashSet();
+                Playlist: stored.Find(l => l.Id == x.PlaylistId) is { } own ? (object)(own.Name, own.Type, own.FolderPath, own.FilterJson) : null)).ToHashSet();
             var values = existing.Select(x => x.Values).ToHashSet();
             foreach (var p in presets.EnumerateArray())
             {
