@@ -125,6 +125,7 @@ public partial class PlayerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(SpeedDisplay))]
     [NotifyPropertyChangedFor(nameof(CanDecreaseSpeed))]
     [NotifyPropertyChangedFor(nameof(CanIncreaseSpeed))]
+    [NotifyCanExecuteChangedFor(nameof(DecreaseSpeedCommand), nameof(IncreaseSpeedCommand))]
     private double _playbackSpeed = 1.0;
 
     private static readonly double[] SpeedPresets = [0.50, 0.75, 1.00, 1.25, 1.50, 2.00];
@@ -199,13 +200,13 @@ public partial class PlayerViewModel : ObservableObject
 
     partial void OnSelectedAudioTrackChanged(MpvTrack? value)
     {
-        if (value != null && _mpvAdapter != null)
+        if (value != null && _mpvAdapter != null && !_showsTracks)
             _mpvAdapter.SelectAudioTrack(value.Id);
     }
 
     partial void OnSelectedSubtitleTrackChanged(MpvTrack? value)
     {
-        if (_mpvAdapter == null) return;
+        if (_mpvAdapter == null || _showsTracks) return;
         if (value == null || value.Id == -1) _mpvAdapter.DisableSubtitles();
         else _mpvAdapter.SelectSubtitleTrack(value.Id);
     }
@@ -213,8 +214,15 @@ public partial class PlayerViewModel : ObservableObject
     private void RefreshTracks()
     {
         if (_mpvAdapter == null) return;
-        var all = _mpvAdapter.GetTracks();
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        FillTracks(_mpvAdapter.GetTracks());
+    }
+
+    private bool _showsTracks; // the choice changes because the lists do, not because of the user
+
+    private void FillTracks(List<MpvTrack> all)
+    {
+        _showsTracks = true;
+        try
         {
             AudioTracks.Clear();
             var noSub = new MpvTrack("sub", -1, "None", "", "", false);
@@ -228,7 +236,8 @@ public partial class PlayerViewModel : ObservableObject
             SelectedAudioTrack    = AudioTracks.FirstOrDefault(t => t.IsSelected);
             SelectedSubtitleTrack = SubtitleTracks.FirstOrDefault(t => t.IsSelected) ?? noSub;
             OnPropertyChanged(nameof(HasMultipleTracks));
-        });
+        }
+        finally { _showsTracks = false; }
     }
 
     // Script movement visualizer
@@ -1250,6 +1259,12 @@ public partial class PlayerViewModel : ObservableObject
             await _dispatcher.SendAsync(new LoadMediaCommand(
                 CurrentVideoPath, string.IsNullOrEmpty(CurrentScriptPath) ? null : CurrentScriptPath));
         }
+        catch when (load == _loadVersion)
+        {
+            CurrentScript = null; // of the video before
+            FillTracks([]);
+            throw;
+        }
         finally
         {
             if (load == _loadVersion) _opening = null;
@@ -1271,7 +1286,7 @@ public partial class PlayerViewModel : ObservableObject
         _ = Task.Run(async () =>
         {
             await Task.Delay(400);
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(RefreshTracks);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { if (load == _loadVersion) RefreshTracks(); });
         });
 
         // Resume from saved position if available (skip if near start or end).

@@ -156,8 +156,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         }
 
         // Subtitle auto-load
-        if (settings.SubAuto)
-            MpvInterop.SetOptionString(_mpv, "sub-auto", "fuzzy");
+        MpvInterop.SetOptionString(_mpv, "sub-auto", settings.SubAuto ? "fuzzy" : "no"); // without it mpv loads the exact name
 
         _volumeMax = settings.VolumeMax;
         _shaderPreset = settings.ShaderPreset;

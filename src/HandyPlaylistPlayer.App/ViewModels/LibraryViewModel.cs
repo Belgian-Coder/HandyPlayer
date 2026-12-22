@@ -1226,7 +1226,7 @@ public partial class LibraryItemViewModel : ObservableObject
     public string DisplayName => MediaItem.Filename;
     public string Folder { get; }
     public string Extension => MediaItem.Extension;
-    public string DateAddedDisplay => MediaItem.CreatedAt.ToString("yyyy-MM-dd");
+    public string DateAddedDisplay => DateTime.SpecifyKind(MediaItem.CreatedAt, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd");
 
     /// <summary>What <see cref="PairingStatus"/> means, for a tooltip.</summary>
     public string PairingHint => !IsPaired ? "No script found for this video. To choose one: right-click, Pair with Script."

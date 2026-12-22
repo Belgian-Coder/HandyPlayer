@@ -73,6 +73,7 @@ public class QueueService : IQueueService
     public void Remove(int index)
     {
         if (index < 0 || index >= Items.Count) return;
+        _playNext.Remove(Items[index]);
         Items.RemoveAt(index);
         ReindexFrom(index);
 
@@ -283,6 +284,7 @@ public class QueueService : IQueueService
     {
         CurrentIndex = index;
         CurrentItem = index >= 0 && index < Items.Count ? Items[index] : null;
+        if (CurrentItem != null) _playNext.Remove(CurrentItem); // it had its turn
         CurrentItemChanged?.Invoke(this, CurrentItem);
     }
 

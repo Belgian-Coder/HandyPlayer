@@ -256,8 +256,8 @@ public class MpvThumbnailGenerator : IThumbnailService
     private static async Task<bool?> WaitForEventAsync(IntPtr mpv, MpvEventId targetEvent,
         int timeoutMs, CancellationToken ct, bool afterStart = false)
     {
-        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-        while (DateTime.UtcNow < deadline)
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (Environment.TickCount64 < deadline)
         {
             if (ct.IsCancellationRequested) return null;
             var eventPtr = MpvInterop.mpv_wait_event(mpv, 0.05);

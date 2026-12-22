@@ -312,19 +312,18 @@ public partial class PlaylistListViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task MoveItemUp(MediaItem? item)
-    {
-        if (item == null) return;
-        var index = SelectedPlaylistItems.IndexOf(item);
-        if (index > 0) await MoveItemAsync(index, index - 1);
-    }
+    private Task MoveItemUp(MediaItem? item) => MoveItemPastAsync(item, -1);
 
     [RelayCommand]
-    private async Task MoveItemDown(MediaItem? item)
+    private Task MoveItemDown(MediaItem? item) => MoveItemPastAsync(item, 1);
+
+    /// <summary>Past the next one that is shown: with a search, the ones between them are not.</summary>
+    private async Task MoveItemPastAsync(MediaItem? item, int step)
     {
         if (item == null) return;
-        var index = SelectedPlaylistItems.IndexOf(item);
-        if (index >= 0) await MoveItemAsync(index, index + 1);
+        var shown = FilteredPlaylistItems.IndexOf(item);
+        if (shown < 0 || shown + step < 0 || shown + step >= FilteredPlaylistItems.Count) return;
+        await MoveItemAsync(SelectedPlaylistItems.IndexOf(item), SelectedPlaylistItems.IndexOf(FilteredPlaylistItems[shown + step]));
     }
 
     [RelayCommand]

@@ -80,7 +80,7 @@ internal static class SingleInstance
     {
         Directory.CreateDirectory(dataDir);
         var path = Path.Combine(dataDir, "app.lock");
-        var deadline = DateTime.UtcNow + patience;
+        var deadline = Environment.TickCount64 + patience.TotalMilliseconds;
         while (true)
         {
             try
@@ -89,7 +89,7 @@ internal static class SingleInstance
             }
             catch (IOException ex) when (IsLocked(ex))
             {
-                if (DateTime.UtcNow >= deadline) throw new AlreadyRunningException();
+                if (Environment.TickCount64 >= deadline) throw new AlreadyRunningException();
                 Thread.Sleep(200);
             }
         }

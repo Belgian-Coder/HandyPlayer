@@ -249,8 +249,10 @@ public partial class QueuePanelViewModel : ObservableObject
         {
             var name = $"Queue {DateTime.Now:yyyy-MM-dd HH:mm}";
             var playlistId = await _dispatcher.SendAsync(new CreatePlaylistCommand(name));
-            var left = await _dispatcher.SendAsync(new AddPlaylistItemsCommand(playlistId, _queue.Items.Select(i => i.Video.Id).ToList()));
-            SaveStatus = left == 0 ? $"Saved as '{name}'" : $"Saved as '{name}', without {left} not in the library";
+            var ids = _queue.Items.Select(i => i.Video.Id).ToList();
+            var left = await _dispatcher.SendAsync(new AddPlaylistItemsCommand(playlistId, ids));
+            var isTwice = ids.Where(id => id != 0).GroupBy(id => id).Any(same => same.Count() > 1);
+            SaveStatus = $"Saved as '{name}'" + (left == 0 ? "" : $", without {left} not in the library") + (isTwice ? ", each video once" : "");
             _ = ClearSaveStatusAfterDelay();
         }
         catch (Exception)

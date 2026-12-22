@@ -1164,6 +1164,53 @@ public class PlaybackCoordinatorTests
         Assert.True(_coordinator.IsPatternMode);
     }
 
+    /// <summary>The player shows the video, so its Play button must not start the pattern again.</summary>
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("emergency")]
+    [InlineData("end")]
+    public async Task AfterAPattern_PlayStartsTheVideo_WithItsOwnScript(string how)
+    {
+        var script = UseScript();
+        _backend.IsStreamingMode.Returns(true);
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadAsync("a.mp4", "a.funscript", TestContext.Current.CancellationToken);
+        foreach (var length in (int[])[400, 300]) // also after a second pattern
+        {
+            await _coordinator.LoadPatternAsync(new FunscriptDocument { Actions = [new(0, 0), new(length, 100)] }, TestContext.Current.CancellationToken);
+            await _coordinator.PlayAsync();
+        }
+        Assert.True(_coordinator.IsPatternMode);
+
+        if (how == "stop") await _coordinator.StopAsync();
+        if (how == "emergency") await _coordinator.EmergencyStopAsync();
+        for (var i = 0; i < 300 && _coordinator.State == PlaybackState.Playing; i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.False(_coordinator.IsPatternMode);
+        await _player.DidNotReceive().PlayAsync();
+
+        await _coordinator.PlayAsync();
+        await _player.Received(1).PlayAsync();
+        Assert.Same(script, _coordinator.CurrentScript);
+        await _coordinator.StopAsync();
+    }
+
+    [Fact]
+    public async Task AfterAPauseOfAPattern_PlayGoesOnWithIt()
+    {
+        _backend.IsStreamingMode.Returns(true);
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadPatternAsync(new FunscriptDocument { Actions = [new(0, 0), new(5000, 100)] }, TestContext.Current.CancellationToken);
+        await _coordinator.PlayAsync();
+        await _coordinator.PauseAsync();
+        await _coordinator.PlayAsync();
+        Assert.True(_coordinator.IsPatternMode);
+        await _player.DidNotReceive().PlayAsync();
+        await _coordinator.StopAsync();
+    }
+
     [Fact]
     public async Task PatternMode_StopsAtTheEndOfThePattern()
     {

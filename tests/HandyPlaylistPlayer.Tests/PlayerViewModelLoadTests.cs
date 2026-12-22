@@ -33,6 +33,8 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     private readonly IDispatcher _dispatcher = CreateDispatcher(
         new Dictionary<string, string?> { [SettingKeys.SaveLastPosition] = "true" });
     private PlayerViewModel _player = null!;
+    private readonly IVideoPlayer _mpv = Substitute.For<IVideoPlayer>();
+    private List<MpvTrack> _tracks = [];
 
     private readonly IPairingRepository _pairs = Substitute.For<IPairingRepository>();
 
@@ -40,8 +42,8 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     {
         _queue.Items.Returns(new ObservableCollection<QueueItem>());
         queue ??= _queue;
-        var mpv = Substitute.For<IVideoPlayer>();
-        mpv.GetTracks().Returns(new List<MpvTrack>());
+        var mpv = _mpv;
+        mpv.GetTracks().Returns(_ => _tracks);
         _player = new PlayerViewModel(_dispatcher, _coordinator, queue, CreateHandy(), mpv,
             new OverrideControlsViewModel(_coordinator, _dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
             new QueuePanelViewModel(queue, _dispatcher), _media,
@@ -93,6 +95,61 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Pump();
         _dispatcher.ClearReceivedCalls();
         return queue;
+    }
+
+    /// <summary>The list of tracks was filled again while the video played: the subtitles went off and on.</summary>
+    [Fact]
+    public async Task ShowingTheTracks_ChangesNothingInTheVideo()
+    {
+        _tracks = [new("audio", 1, "", "en", "", true), new("sub", 1, "", "en", "", true)];
+        await PlayFromAQueue();
+        await Task.Delay(600, TestContext.Current.CancellationToken); // they are read again after a moment
+        await Pump();
+
+        Assert.Equal((1, 1), (_player.SelectedAudioTrack?.Id, _player.SelectedSubtitleTrack?.Id));
+        _mpv.DidNotReceive().DisableSubtitles();
+        _mpv.DidNotReceive().SelectSubtitleTrack(Arg.Any<int>());
+        _mpv.DidNotReceive().SelectAudioTrack(Arg.Any<int>());
+
+        avalonia.RunOnUiThread(() => _player.SelectedSubtitleTrack = _player.SubtitleTracks[0]); // the user
+        _mpv.Received(1).DisableSubtitles();
+    }
+
+    [Fact]
+    public async Task AVideoThatCannotBeOpened_DoesNotShowTheScriptAndTracksOfTheOneBefore()
+    {
+        _tracks = [new("audio", 1, "", "en", "", true), new("audio", 2, "", "nl", "", false)];
+        _coordinator.CurrentScript.Returns(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] });
+        var queue = await PlayFromAQueue();
+        Assert.NotNull(_player.CurrentScript);
+        Assert.True(_player.HasMultipleTracks);
+
+        _dispatcher.SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == "/v/2.mp4"), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<Unit>(new InvalidOperationException("cannot be opened")));
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(2)]);
+            queue.Next();
+        });
+        await Pump();
+
+        Assert.Equal("/v/2.mp4", _player.CurrentVideoPath);
+        Assert.Null(_player.CurrentScript);
+        Assert.False(_player.HasMultipleTracks);
+    }
+
+    [Fact]
+    public void TheSpeedButtons_StopAtTheEnds()
+    {
+        CreateViewModel();
+        avalonia.RunOnUiThread(() =>
+        {
+            var changes = 0;
+            _player.IncreaseSpeedCommand.CanExecuteChanged += (_, _) => changes++;
+            while (_player.CanIncreaseSpeed) _player.IncreaseSpeedCommand.Execute(null);
+            Assert.False(_player.IncreaseSpeedCommand.CanExecute(null));
+            Assert.True(changes > 0); // the button hears it
+        });
     }
 
     [Theory]

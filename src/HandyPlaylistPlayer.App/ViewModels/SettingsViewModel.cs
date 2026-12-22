@@ -1925,6 +1925,7 @@ public partial class SettingsViewModel : ObservableObject
     public void ApplyCapturedKey(string keyName)
     {
         if (EditingKeybinding == null) return;
+        keyName = KeybindingMap.KeyName(keyName);
 
         if (ActionUsing(keyName, EditingKeybinding.Action) is { } other)
         {
@@ -1946,8 +1947,15 @@ public partial class SettingsViewModel : ObservableObject
 
     private string? ActionUsing(string keyName, string except)
     {
+        // As nudge keys, + and - are also the ones of the number pad.
+        var alsoTaken = (except, keyName) switch
+        {
+            (nameof(KeybindingMap.NudgePlus), "OemPlus") => "Add",
+            (nameof(KeybindingMap.NudgeMinus), "OemMinus") => "Subtract",
+            _ => keyName,
+        };
         var owner = KeybindingMap.ActionDisplayNames.Keys.FirstOrDefault(action => action != except
-            && (string?)typeof(KeybindingMap).GetProperty(action)?.GetValue(_keybindingMap) == keyName);
+            && typeof(KeybindingMap).GetProperty(action)?.GetValue(_keybindingMap) is string key && (key == keyName || key == alsoTaken));
         // The number pad's + and - count as the nudge keys without being saved.
         if (owner == null && keyName is "Add" or "Subtract") owner = _keybindingMap.GetAction(keyName);
         return owner == except ? null : owner;

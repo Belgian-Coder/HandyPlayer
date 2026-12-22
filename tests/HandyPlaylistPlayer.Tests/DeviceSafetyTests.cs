@@ -958,6 +958,24 @@ public class DeviceSafetyTests
         public override void Post(SendOrPostCallback d, object? state) { }
     }
 
+    /// <summary>Half of the rounds had the old time: the result was in the middle, and nothing noticed it later.</summary>
+    [Fact]
+    public async Task AJumpOfTheClock_DuringTheTimeSync_IsMeasuredAgain()
+    {
+        var clock = DateTimeOffset.UtcNow;
+        var sync = new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance) { UtcNow = () => clock };
+        var api = new FakeApi();
+        using var http = new HttpClient(api) { BaseAddress = new Uri("https://localhost/") };
+        await sync.SyncAsync(http, rounds: 6, ct: Ct);
+        var before = sync.GetEstimatedServerTime();
+        var rounds = 0;
+        api.OnTime = () => { if (++rounds == 3) clock += TimeSpan.FromSeconds(90); return Task.CompletedTask; };
+
+        await sync.SyncAsync(http, rounds: 6, ct: Ct);
+
+        Assert.InRange(sync.GetEstimatedServerTime() - before, -500, 500);
+    }
+
     /// <summary>Otherwise every play would measure again, and wait for it again.</summary>
     [Fact]
     public async Task AMeasurementThatIsCutShort_StillCorrectsTheClock()

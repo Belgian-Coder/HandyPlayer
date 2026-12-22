@@ -288,6 +288,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await StopCoreAsync();
             ScriptSetupFailed = false;
             _pipeline.Reset();
+            if (!_isPatternMode) _videoScript = _currentScript;
             _currentScript = pattern;
             _isPatternMode = true;
             _ = _deviceBackend?.SetPlaybackRateAsync(1.0);
@@ -303,6 +304,18 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             _loadLock.Release();
         }
+    }
+
+    private FunscriptDocument? _videoScript; // waits until the pattern is over
+
+    /// <summary>After a pattern stopped, Play is for the video that the player shows, not for the pattern again.</summary>
+    private void LeavePattern(int intent)
+    {
+        if (!_isPatternMode || !IsLatest(intent)) return;
+        _currentScript = _videoScript;
+        _videoScript = null;
+        _isPatternMode = false;
+        _ = _deviceBackend?.SetPlaybackRateAsync(PlaybackRate);
     }
 
     private volatile FunscriptDocument? _deviceScript; // the script that the device has; it plays that one, whatever the video
@@ -488,6 +501,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (IsLatest(intent))
         {
             _pipeline.Reset();
+            LeavePattern(intent);
             SetState(PlaybackState.Stopped);
         }
         mediaError?.Throw();
@@ -497,7 +511,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         _logger.LogWarning("Emergency stop triggered on coordinator");
         Interlocked.Increment(ref _stopCount);
-        NewIntent(play: false);
+        var intent = NewIntent(play: false);
 
         // Device first: stopping physical motion is the point of an emergency stop, so neither the tick engine
         // nor the media player may prevent it. Every step is isolated; one failure never skips the next.
@@ -542,6 +556,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
 
         _pipeline.Reset();
+        LeavePattern(intent);
         SetState(PlaybackState.Stopped);
 
         if (deviceStop != null && await deviceStop is { } deviceError)

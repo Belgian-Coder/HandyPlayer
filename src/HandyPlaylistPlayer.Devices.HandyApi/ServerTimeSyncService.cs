@@ -40,10 +40,12 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
         get
         {
             lock (_measuredLock)
-                return _measured is { } then
-                    && Math.Abs((UtcNow() - then.Clock - Stopwatch.GetElapsedTime(then.Timer)).TotalMilliseconds) > ClockJumpMs;
+                return _measured is { } then && HasJumpedSince(then);
         }
     }
+
+    private bool HasJumpedSince((DateTimeOffset Clock, long Timer) then) =>
+        Math.Abs((UtcNow() - then.Clock - Stopwatch.GetElapsedTime(then.Timer)).TotalMilliseconds) > ClockJumpMs;
 
     /// <summary>
     /// Quick RTT probe (5 rounds) — updates AvgRoundTripMs without full time sync. When the clock of the computer
@@ -92,6 +94,15 @@ public class ServerTimeSyncService(ILogger<ServerTimeSyncService> logger)
     }
 
     public async Task SyncAsync(HttpClient client, int rounds = 30, CancellationToken ct = default)
+    {
+        var start = (UtcNow(), Stopwatch.GetTimestamp());
+        await SyncOnceAsync(client, rounds, ct);
+        if (!_synced || !HasJumpedSince(start)) return;
+        logger.LogWarning("The clock of this computer jumped during the time sync; it is done again");
+        await SyncOnceAsync(client, rounds, ct);
+    }
+
+    private async Task SyncOnceAsync(HttpClient client, int rounds, CancellationToken ct)
     {
         var offsets = new List<long>(rounds);
         var rtds = new List<long>(rounds);

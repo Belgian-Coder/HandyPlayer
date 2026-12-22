@@ -408,6 +408,31 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         });
     }
 
+    /// <summary>With a search it changed places with a video that was not shown, so nothing seemed to happen.</summary>
+    [Fact]
+    public void MoveUpAndDown_WithASearch_GoPastTheNextOneThatIsShown()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, _, _) = SelectPlaylist(PlaylistTypes.Static);
+            foreach (var (item, name) in vm.SelectedPlaylistItems.Zip(["clip1", "other", "clip2"])) item.Filename = name;
+            vm.PlaylistItemFilter = "clip";
+            WaitFor(vm.MoveItemUpCommand.ExecuteAsync(vm.SelectedPlaylistItems[2]));
+            Assert.Equal(["clip2", "clip1"], vm.FilteredPlaylistItems.Select(i => i.Filename));
+            WaitFor(vm.MoveItemDownCommand.ExecuteAsync(vm.FilteredPlaylistItems[0]));
+            Assert.Equal(["clip1", "clip2"], vm.FilteredPlaylistItems.Select(i => i.Filename));
+        });
+    }
+
+    [Fact]
+    public void DateAdded_IsTheDayOfTheUser()
+    {
+        var utc = new DateTime(2026, 6, 1, 23, 30, 0);
+        foreach (var added in (DateTime[])[utc, utc.AddHours(1), utc.AddHours(12)])
+            Assert.Equal(DateTime.SpecifyKind(added, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd"),
+                new LibraryItemViewModel(new MediaItem { Filename = "a", CreatedAt = added }).DateAddedDisplay);
+    }
+
     [Fact]
     public void Playlist_QuickMoves_AreSavedInOrder()
     {

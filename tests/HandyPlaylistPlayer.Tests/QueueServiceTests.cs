@@ -532,6 +532,27 @@ public class QueueServiceTests
         Assert.Null(svc.CurrentItem);
     }
 
+    /// <summary>A video that had its turn kept the first place after the current one: new ones never came before it.</summary>
+    [Fact]
+    public void AVideoThatWasPlayed_IsNoLongerNext_ForAShuffledQueue()
+    {
+        var cameBefore = false;
+        for (var round = 0; round < 60 && !cameBefore; round++)
+        {
+            var svc = new QueueService();
+            svc.Enqueue([MakeItem(1, "A")]);
+            svc.Next();
+            var chosen = MakeItem(100, "Chosen");
+            svc.EnqueueNext(chosen);
+            svc.Next();
+            svc.Previous(); // it stands right after the current one again
+            svc.ShuffleMode = ShuffleMode.ContinuousShuffle;
+            svc.Enqueue([MakeItem(2, "B")]);
+            cameBefore = svc.Items[1].Video.Id == 2;
+        }
+        Assert.True(cameBefore);
+    }
+
     [Fact]
     public void EnqueueNext_EmptyQueue_InsertsAtStart()
     {
