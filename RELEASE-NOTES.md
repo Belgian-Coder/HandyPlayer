@@ -1,43 +1,34 @@
-# HandyPlayer 1.1.10
+# HandyPlayer 1.1.11
 
-This patch protects the data of your library when files are renamed, linked or on a drive
-that is not connected, and fixes patterns, playlists and the queue. It has no new
-dependencies.
+This patch makes the player easier to read and fixes the settings, playlist and player
+pages. It has no new dependencies.
 
-## Library
+## Easier to read
 
-- Deleting a video on a drive that is not connected no longer removes it from the library.
-  Its pairing, history and playlists stay, and the app says why nothing was deleted.
-- A file whose name only changed in upper or lower case keeps its data.
-- A folder with a link to itself no longer makes a scan endless, and a file is no longer
-  shown twice through a link. The data of a second entry moves to the one that stays.
-- A library folder inside another one keeps its files when the outer one is removed.
-- Files on a drive that is not connected are no longer listed as missing.
-- New and removed folders are noticed while the app runs.
-- "Show.01" and "Show.02" are no longer paired with each other. A new script that you
-  choose for a video replaces the earlier choice.
-- The window no longer waits for a network folder that is gone.
+- The buttons "Script" and "Audio" are now called "Script settings" and "Audio & subtitles",
+  and their panels use full words: "Speed limit", "Edging from", "Keep", "Delete".
+- The sidebar, the key list and the tooltips show the keys that you chose in Settings, not
+  only the standard keys.
+- The buttons of the player stand on one line. A screen reader can name each of them.
+- On the Patterns page, Connect is at the top.
+- Settings show the answer to a click on every tab, for example after an import.
+- Questions fit their window, name what they do ("Remove", "Clear" or "Delete"), and close
+  with Escape.
 
-## Playlists and queue
+## Fixed
 
-- When the video that plays leaves the queue, the video and the device stop. Before, they
-  went on without a name on the screen.
-- A session that was closed while paused no longer starts to play when its first video is
-  missing, and it opens at the right video when others are gone.
-- "Play All" plays in order, also when shuffle was on. The shuffle button shows what is set.
-- Moving a video in a playlist after another one was removed now keeps the right order.
-- Folder and smart playlists no longer offer changes that they cannot keep.
-- "%" and "_" in the name filter of a smart playlist are ordinary characters.
-- A queue of thousands of videos opens faster, and watched marks in it stay right.
-
-## Patterns and device
-
-- A pattern lasts as long as you chose. Slow patterns stopped up to 8 seconds early.
-- With HSSP a pattern runs at its own speed, not at the speed of the last video.
-- Opening a video while a pattern starts no longer starts that video by itself.
-- The seed is only shown for the Random pattern, and says when it is not a whole number.
-- Stop and a pattern no longer erase the position where you left a video.
-- After a lost connection with HSSP the app first gets the time of the server again.
+- Calibration stops when you open another tab of Settings. Before, the device went on
+  moving while its Stop button was out of sight.
+- A shortcut that waits for a key stops waiting when you open another tab. Before, it took
+  the next key that you typed, and Escape did not stop the device.
+- The playlist that is open stays open when you come back to the page or rename it.
+- A double click on a column header, a checkbox or the empty space no longer starts a video
+  and replaces the queue.
+- The seek bar follows the video again after another window took the mouse, and only the
+  left mouse button seeks.
+- In fullscreen the controls stay while you hold the seek bar or have a list open.
+- "Remember playback position" also works for the video that is already open.
+- Clearing the database cache waits for a scan that runs.
 
 ## Limits
 
