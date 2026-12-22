@@ -36,18 +36,20 @@ public record MpvTrack(string Type, int Id, string Title, string Lang, string Co
 public class MpvMediaPlayerAdapter : IVideoPlayer
 {
     private readonly ILogger<MpvMediaPlayerAdapter> _logger;
-    private readonly IntPtr _mpv;
+    private readonly MpvHandle _mpv;
     private readonly MpvSettings _settings;
     private GlslShaderPreset _shaderPreset;
     private int _volumeMax;
     private volatile PlaybackState _state = PlaybackState.Stopped;
     private volatile bool _disposed;
+    private int _disposing;
     private readonly MpvWaits _waits = new();
     private long _stoppedAtMs;          // where StopAsync unloaded the file, so Play can continue there
     private Thread? _eventThread;
     private string? _currentFilePath;
 
     // ── Software render API (macOS) ──────────────────────────────────────
+    private readonly Lock _renderLock = new(); // rendering and freeing the context
     private IntPtr _renderCtx;
     private MpvInterop.MpvRenderUpdateFn? _renderUpdateCallback; // prevent GC
 
@@ -90,9 +92,10 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         _settings = settings;
         UseSoftwareRendering = OperatingSystem.IsMacOS();
 
-        _mpv = MpvInterop.mpv_create();
-        if (_mpv == IntPtr.Zero)
+        var mpv = MpvInterop.mpv_create();
+        if (mpv == IntPtr.Zero)
             throw new InvalidOperationException("mpv_create() failed");
+        _mpv = new MpvHandle(mpv, MpvInterop.mpv_terminate_destroy);
 
         // Core options — set before mpv_initialize()
         MpvInterop.SetOptionString(_mpv, "pause",                 "yes");   // always start paused
@@ -164,7 +167,9 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     /// Initializes mpv. On Windows/Linux, sets --wid for native embedding.
     /// On macOS, uses the render API (vo=libmpv) — hwnd is ignored.
     /// </summary>
-    public void SetWindowHandle(IntPtr hwnd)
+    public void SetWindowHandle(IntPtr hwnd) => _mpv.Use(mpv => Initialize(mpv, hwnd));
+
+    private void Initialize(IntPtr mpv, IntPtr hwnd)
     {
         if (UseSoftwareRendering)
         {
@@ -176,7 +181,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
             _logger.LogInformation("SetWindowHandle: 0x{Handle:X}", hwnd.ToInt64());
             long wid = hwnd.ToInt64();
             var n = Marshal.StringToCoTaskMemUTF8("wid");
-            try { MpvInterop.mpv_set_property(_mpv, n, MpvFormat.Int64, ref wid); }
+            try { MpvInterop.mpv_set_property(mpv, n, MpvFormat.Int64, ref wid); }
             finally { Marshal.FreeCoTaskMem(n); }
         }
         else
@@ -186,13 +191,13 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
             MpvInterop.SetOptionString(_mpv, "wid", hwnd.ToInt64().ToString());
         }
 
-        int err = MpvInterop.mpv_initialize(_mpv);
+        int err = MpvInterop.mpv_initialize(mpv);
         if (err < 0)
             _logger.LogError("mpv_initialize failed: {Error}", MpvInterop.GetErrorString(err));
 
         // Create software render context for macOS (must be after mpv_initialize)
         if (UseSoftwareRendering)
-            CreateSoftwareRenderContext();
+            CreateSoftwareRenderContext(mpv);
 
         // Apply pitch correction after initialization
         SetPitchCorrection(_settings.PitchCorrection);
@@ -206,12 +211,12 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         }
 
         // Observe properties for state updates
-        MpvInterop.ObserveProperty(_mpv, ObsTimePos,   "time-pos",    MpvFormat.Double);
-        MpvInterop.ObserveProperty(_mpv, ObsPause,     "pause",       MpvFormat.Flag);
-        MpvInterop.ObserveProperty(_mpv, ObsDuration,  "duration",    MpvFormat.Double);
-        MpvInterop.ObserveProperty(_mpv, ObsEofReached, "eof-reached", MpvFormat.Flag);
+        MpvInterop.ObserveProperty(mpv, ObsTimePos,   "time-pos",    MpvFormat.Double);
+        MpvInterop.ObserveProperty(mpv, ObsPause,     "pause",       MpvFormat.Flag);
+        MpvInterop.ObserveProperty(mpv, ObsDuration,  "duration",    MpvFormat.Double);
+        MpvInterop.ObserveProperty(mpv, ObsEofReached, "eof-reached", MpvFormat.Flag);
 
-        _eventThread = new Thread(EventLoop) { IsBackground = true, Name = "mpv-events" };
+        _eventThread = new Thread(() => _mpv.Use(EventLoop)) { IsBackground = true, Name = "mpv-events" };
         _eventThread.Start();
     }
 
@@ -330,11 +335,11 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
     // ── Event loop ────────────────────────────────────────────────────────
 
-    private void EventLoop()
+    private void EventLoop(IntPtr mpv)
     {
         while (!_disposed)
         {
-            var eventPtr = MpvInterop.mpv_wait_event(_mpv, -1); // block until event
+            var eventPtr = MpvInterop.mpv_wait_event(mpv, -1); // block until event
             if (eventPtr == IntPtr.Zero) continue;
 
             var ev = Marshal.PtrToStructure<MpvEvent>(eventPtr);
@@ -592,7 +597,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
     // ── Software render API (macOS) ──────────────────────────────────────
 
-    private void CreateSoftwareRenderContext()
+    private void CreateSoftwareRenderContext(IntPtr mpv)
     {
         var apiTypeStr = Marshal.StringToCoTaskMemUTF8("sw");
         try
@@ -603,7 +608,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                 new() { Type = MpvRenderParamType.Invalid, Data = IntPtr.Zero }
             };
 
-            int err = MpvInterop.mpv_render_context_create(out _renderCtx, _mpv, createParams);
+            int err = MpvInterop.mpv_render_context_create(out _renderCtx, mpv, createParams);
             if (err < 0)
             {
                 _logger.LogError("mpv_render_context_create failed: {Error}", MpvInterop.GetErrorString(err));
@@ -630,6 +635,13 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     /// Called from MpvSoftwareVideoView.Render() on the UI thread.
     /// </summary>
     public bool RenderSoftwareFrame(IntPtr buffer, int width, int height, int stride)
+    {
+        if (!_renderLock.TryEnter()) return false; // being freed; the UI thread must not wait for that
+        try { return RenderFrame(buffer, width, height, stride); }
+        finally { _renderLock.Exit(); }
+    }
+
+    private bool RenderFrame(IntPtr buffer, int width, int height, int stride)
     {
         if (_renderCtx == IntPtr.Zero) return false;
 
@@ -669,21 +681,24 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
     public void Dispose()
     {
-        if (_disposed) return;
+        if (Interlocked.Exchange(ref _disposing, 1) != 0) return;
         _disposed = true;
         _waits.End();
 
         // Free render context before destroying mpv
-        if (_renderCtx != IntPtr.Zero)
+        lock (_renderLock)
         {
-            MpvInterop.mpv_render_context_set_update_callback(_renderCtx, null, IntPtr.Zero);
-            MpvInterop.mpv_render_context_free(_renderCtx);
-            _renderCtx = IntPtr.Zero;
+            if (_renderCtx != IntPtr.Zero)
+            {
+                MpvInterop.mpv_render_context_set_update_callback(_renderCtx, null, IntPtr.Zero);
+                MpvInterop.mpv_render_context_free(_renderCtx);
+                _renderCtx = IntPtr.Zero;
+            }
         }
 
-        MpvInterop.mpv_wakeup(_mpv);   // wake up event loop so it sees _disposed
+        _mpv.Use(MpvInterop.mpv_wakeup);   // wake up event loop so it sees _disposed
         _eventThread?.Join(TimeSpan.FromSeconds(2));
-        MpvInterop.mpv_terminate_destroy(_mpv);
+        _mpv.Dispose(); // destroys mpv now, or when the last call or a slow event loop is done with it
     }
 
     private static string DetectHardwareDecoder(string setting)
