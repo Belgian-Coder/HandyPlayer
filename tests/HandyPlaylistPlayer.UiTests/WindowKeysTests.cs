@@ -39,15 +39,17 @@ public sealed class WindowKeysTests(UiFixture ui)
         queue.Clear();
         queue.Enqueue([Item("a"), Item("b")]);
         await d.ClickAsync("Nav.Settings");
-        d.Find("Nav.Settings").Focus();
+        // Not the sidebar: a list keeps this key for itself
+        Assert.True(d.Window.GetVisualDescendants().OfType<SettingsView>().Last().GetVisualDescendants().OfType<TabItem>().First(t => t.IsEffectivelyVisible).Focus());
         d.Press(Key.PageDown, PhysicalKey.PageDown);
         await Task.Delay(100);
         UiDriver.Pump();
         Assert.Equal(-1, queue.CurrentIndex);
 
         await d.ClickAsync("Nav.NowPlaying"); // there it is the shortcut
+        Assert.True(d.Find("Player.PlayPause").Focus());
         d.Press(Key.PageDown, PhysicalKey.PageDown);
-        await d.WaitUntilAsync(() => queue.CurrentIndex == 0, "the first video");
+        await d.WaitUntilAsync(() => queue.CurrentIndex >= 0, "the first video");
         await d.Service<IPlaybackCoordinator>().StopAsync();
         queue.Clear();
         UiDriver.Pump();

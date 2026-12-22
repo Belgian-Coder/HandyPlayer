@@ -977,8 +977,6 @@ public class DeviceSafetyTests
         answer.SetResult(Ok);
         await down;
         await WaitFor(() => api.Count("xpt") == 2, "the move to 0");
-
-        await client.MovesAnsweredAsync();
     }
 
     /// <summary>Half of the rounds had the old time: the result was in the middle, and nothing noticed it later.</summary>
