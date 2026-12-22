@@ -24,6 +24,8 @@ fixes the settings, playlist and player pages. It has no new dependencies.
 - The Emergency Stop key also works while a question is open.
 - A failed connection says what to do: check the key, switch the Handy on, wait, or try
   again later when the server is away.
+- Escape sends the stop again when the Handy did not get the last one.
+- Settings say when the firmware of the Handy needs an update.
 - With HSSP, "Script settings" says that only the offset has an effect.
 - During a seek the device stops at once and starts when the video is there. Before, it
   played on at the old place, and on a slow drive it could start too early.
@@ -51,12 +53,18 @@ fixes the settings, playlist and player pages. It has no new dependencies.
 
 - After a click in the sidebar or the queue, all shortcuts still work.
 - Shuffle plays every video of the queue once. Before, it skipped the ones that landed
-  before the current video, and "Shuffle Play" played the whole playlist twice.
+  before the current video, and "Shuffle Play" played the whole playlist twice. Videos that
+  you add while shuffle is on are mixed in too.
 - The buttons for shuffle and repeat show which kind is on.
 - A video that you start in the library is shown at once.
 - Deleting a playlist asks first.
+- A library folder that is empty because its drive is not connected keeps its videos, pairs,
+  playlist entries and saved positions. Before, a scan removed them.
 - A scan names the folders that it could not read. After many changes at once in a folder,
   such as a large copy, the library is read again completely.
+- An empty queue says how to fill it.
+- Adding or removing a folder in Settings keeps a connection key that you typed but did not
+  save yet.
 - Escape closes the list of shortcuts.
 - Leaving fullscreen with a button of the system shows the sidebar again.
 
