@@ -996,6 +996,7 @@ public partial class PlayerViewModel : ObservableObject
         }
         var load = _loadVersion;
         var playing = IsVideoPlaying;
+        var stops = _coordinator.StopCount;
         var positionMs = (long)SeekPosition;
         IsScriptUnreadable = false;
         CurrentScriptPath = scriptPath;
@@ -1004,7 +1005,6 @@ public partial class PlayerViewModel : ObservableObject
         _currentScriptFileId = OverrideControls.CurrentScriptId = pair?.Id ?? 0;
         await ApplyUsualOffsetAsync();
         if (load != _loadVersion) return;
-        var stops = _coordinator.StopCount;
         await _dispatcher.SendAsync(new LoadMediaCommand(CurrentVideoPath, scriptPath));
         if (load != _loadVersion || _coordinator.IsPatternMode) return; // a pattern was started meanwhile
         CurrentScript = _coordinator.CurrentScript;
