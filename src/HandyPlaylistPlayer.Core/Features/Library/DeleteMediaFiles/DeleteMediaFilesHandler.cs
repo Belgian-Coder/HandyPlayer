@@ -32,7 +32,7 @@ public class DeleteMediaFilesHandler(
 
         // On a drive that is not connected a file only seems to be gone: it and its data stay.
         var offline = await Task.Run(async () => (await rootRepo.GetAllAsync() ?? [])
-            .Where(root => !LibraryIndexer.HoldsFiles(root.Path)).Select(root => root.Id).ToHashSet(), ct);
+            .Where(root => root.Status == "empty" || !LibraryIndexer.HoldsFiles(root.Path)).Select(root => root.Id).ToHashSet(), ct);
 
         // Snapshot pairings for scripts before deleting videos (DB cascade would hide still-linked rows).
         // When scripts are requested without any video, delete them directly as before.
@@ -113,7 +113,7 @@ public class DeleteMediaFilesHandler(
     {
         try
         {
-            if (offline.Contains(item.LibraryRootId))
+            if (offline.Contains(item.LibraryRootId) && !File.Exists(item.FullPath))
             {
                 logger.LogWarning("Not deleted, its library folder cannot be reached: {Path}", item.FullPath);
                 return false;

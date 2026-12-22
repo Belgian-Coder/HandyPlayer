@@ -421,7 +421,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             SetState(PlaybackState.Paused);
             // Not awaited: with HSSP it takes a moment, and the pause is done.
-            if (IsConnectedForStop()) _ = LogAsync(MoveToBottomAsync(intent));
+            if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected) _ = LogAsync(MoveToBottomAsync(intent));
         }
         mediaError?.Throw();
     }

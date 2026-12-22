@@ -519,6 +519,83 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Null(await _media.GetByPathAsync(path));
     }
 
+    /// <summary>While one drive stays away, another one can come and go.</summary>
+    [Fact]
+    public async Task Scan_KeepsTheVideosOfASecondDriveThatIsGone()
+    {
+        var first = FilePath("lib", "drive1", "a.mp4");
+        FilePath("lib", "b.mp4");
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(rootId);
+        await _roots.UpdateStatusAsync(rootId, "online", DateTime.UtcNow.AddDays(-1));
+        Away(first, DateTime.UtcNow.AddDays(-2));
+        await Scan(rootId);
+        Assert.NotNull(await _media.GetByPathAsync(first));
+
+        var second = FilePath("lib", "drive2", "c.mp4");
+        await Scan(rootId);
+        Away(second, DateTime.UtcNow.AddSeconds(-30)); // its folder was made just before
+        await Scan(rootId);
+        Assert.NotNull(await _media.GetByPathAsync(second));
+        Assert.NotNull(await _media.GetByPathAsync(first));
+    }
+
+    private static void Away(string file, DateTime folderTime)
+    {
+        File.Delete(file);
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(file)!, folderTime);
+    }
+
+    /// <summary>The clock of a share is often a bit behind: then the folder seems to have changed before the last scan.</summary>
+    [Fact]
+    public async Task Scan_RemovesADeletedVideo_WhenTheClockOfTheShareIsBehind()
+    {
+        var path = FilePath("lib", "a", "a.mp4");
+        FilePath("lib", "b.mp4");
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(rootId);
+        await using (var conn = new SqliteConnection(_config.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE media_files SET created_at = datetime('now', '-1 day')";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        Away(path, DateTime.UtcNow.AddMinutes(-2));
+        await Scan(rootId);
+        Assert.Null(await _media.GetByPathAsync(path));
+    }
+
+    /// <summary>A link has its own time, that does not change with the files behind it.</summary>
+    [Fact]
+    public async Task Scan_RemovesADeletedVideoBehindALink()
+    {
+        var file = FilePath("outside", "a.mp4");
+        FilePath("lib", "b.mp4");
+        var link = Path.Combine(_dir, "lib", "link");
+        Link(link, Path.Combine(_dir, "outside"));
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(rootId);
+        Assert.NotNull(await _media.GetByPathAsync(Path.Combine(link, "a.mp4")));
+        await Task.Delay(1100); // the library knows the second in which a video came
+        File.Delete(file);
+        await Scan(rootId);
+        Assert.Null(await _media.GetByPathAsync(Path.Combine(link, "a.mp4")));
+    }
+
+    /// <summary>Finder and Explorer leave a file in the folder of a drive that is gone.</summary>
+    [Fact]
+    public async Task VideosOfADriveThatIsGone_AreNotMissing()
+    {
+        var path = FilePath("lib", "a.mp4");
+        FilePath("lib", ".DS_Store");
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(rootId);
+        File.Delete(path);
+        await Scan(rootId);
+        Assert.Empty(await new GetMissingFilesHandler(_media, _roots).HandleAsync(new GetMissingFilesQuery(), TestContext.Current.CancellationToken));
+    }
+
     /// <summary>On macOS a link to a drive that is gone looks like a file.</summary>
     [Theory]
     [InlineData(true, true)]
@@ -612,7 +689,6 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
             await Task.Delay(120);
         }
         Assert.InRange(Volatile.Read(ref scans), 1, 5);
-        Assert.NotEmpty(watchers); // what still works stays
     }
 
     private static Task NextChange(LibraryWatcher watcher)

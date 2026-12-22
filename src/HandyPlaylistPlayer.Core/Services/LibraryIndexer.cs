@@ -168,9 +168,7 @@ public class LibraryIndexer(
 
             await mediaRepo.DeleteByRootAsync(root.Id, discoveredPaths);
 
-            // The time stays that of the last scan that saw everything: later changes are compared with it.
-            await rootRepo.UpdateStatusAsync(root.Id, isPartGone || unreadableDirs.Any(IsForUsers) ? "partial" : "online",
-                isPartGone && root.LastScan != null ? null : started);
+            await rootRepo.UpdateStatusAsync(root.Id, isPartGone || unreadableDirs.Any(IsForUsers) ? "partial" : "online", started);
             logger.LogInformation("Scan complete for {Path}: {Count} files, {Errors} errors, {SkippedDirs} unreadable folders",
                 root.Path, processedCount, errorCount, unreadableDirs.Count);
         }
@@ -227,6 +225,7 @@ public class LibraryIndexer(
         var foundAnyCase = found.ToLookup(p => p, PathComparer);
         Dictionary<string, int>? ids = null;
         var gone = new Dictionary<string, bool>();
+        ILookup<string, DateTime>? added = null; // when the videos of each folder came into the library
         var folders = new Dictionary<string, bool>(); // a moved folder of thousands of videos is one question to a network share
         foreach (var row in others)
         {
@@ -250,7 +249,11 @@ public class LibraryIndexer(
             else
             {
                 var folder = fileSystem.Path.GetDirectoryName(row.FullPath) ?? "";
-                if (!gone.TryGetValue(folder, out var isGone)) gone[folder] = isGone = IsOnAGoneDrive(folder, root, inUse);
+                if (!gone.TryGetValue(folder, out var isGone))
+                {
+                    added ??= others.ToLookup(o => fileSystem.Path.GetDirectoryName(o.FullPath) ?? "", o => o.CreatedAt);
+                    gone[folder] = isGone = IsOnAGoneDrive(folder, root, inUse, added[folder].Max());
+                }
                 if (isGone) found.Add(row.FullPath);
             }
         }
@@ -271,16 +274,22 @@ public class LibraryIndexer(
     /// folder or a link to nothing is left. When somebody deleted the files, the folder that held them changed after
     /// the last scan.
     /// </summary>
-    private bool IsOnAGoneDrive(string? folder, LibraryRoot root, HashSet<string> inUse)
+    private bool IsOnAGoneDrive(string? folder, LibraryRoot root, HashSet<string> inUse, DateTime lastAdded)
     {
         try
         {
             while (folder != null && IsUnderAnyDirectory(folder, [root.Path]))
             {
                 if (fileSystem.Directory.Exists(folder))
-                    return !inUse.Contains(FolderKey(folder))
-                        && (root.LastScan is not { } scan
-                            || fileSystem.DirectoryInfo.New(folder).LastWriteTimeUtc <= scan.ToUniversalTime());
+                {
+                    if (inUse.Contains(FolderKey(folder))) return false;
+                    if (root.LastScan is not { } scan) return true;
+                    // A link has a time of its own, that does not change with the files behind it.
+                    var changed = (fileSystem.Directory.ResolveLinkTarget(folder, true) ?? fileSystem.DirectoryInfo.New(folder)).LastWriteTimeUtc;
+                    // The clock of a share can be some minutes behind. A folder that was made for a drive just before the
+                    // last scan is older than its videos.
+                    return changed <= scan.ToUniversalTime() - ClockDifference || changed <= lastAdded;
+                }
                 if (fileSystem.DirectoryInfo.New(folder).LinkTarget != null) return true;
                 folder = fileSystem.Path.GetDirectoryName(folder);
             }
@@ -288,6 +297,8 @@ public class LibraryIndexer(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
+
+    private static readonly TimeSpan ClockDifference = TimeSpan.FromMinutes(5);
 
     private static StringComparison PathComparison =>
         OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;

@@ -1209,7 +1209,7 @@ public class PlaybackCoordinatorTests
         if (isLate && next == "pause") await Task.Delay(1300, TestContext.Current.CancellationToken);
         earlier.TrySetException(new HttpRequestException("lost")); // that counts as an answer
         await Task.Delay(100, TestContext.Current.CancellationToken);
-        await _backend.Received(moves).SendPositionAsync(0, Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await _backend.Received(moves).SendPositionAsync(Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>The queue would start the next video, and with it the device.</summary>
