@@ -427,4 +427,22 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
     [InlineData(1.0, 10_000)]
     public void MoveToTheBottom_KeepsTheSpeedLimit(double? limit, int expected) =>
         Assert.Equal(expected, new TransformSettings { SpeedLimit = limit }.MoveToBottomMs);
+
+    /// <summary>"Save to Video" stayed hidden.</summary>
+    [Fact]
+    public void ANewVideoAndScript_ShowSaveToVideo()
+    {
+        avalonia.RunOnUiThread(() =>
+        {
+            var vm = new OverrideControlsViewModel(Substitute.For<IPlaybackCoordinator>(),
+                ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>()), NullLogger<OverrideControlsViewModel>.Instance);
+            var shown = new List<bool>();
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.HasPairing)) shown.Add(vm.HasPairing); };
+
+            vm.CurrentVideoId = 1;
+            vm.CurrentScriptId = 2;
+
+            Assert.Equal([false, true], shown);
+        });
+    }
 }

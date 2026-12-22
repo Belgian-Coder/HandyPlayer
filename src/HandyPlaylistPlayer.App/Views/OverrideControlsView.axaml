@@ -64,7 +64,7 @@
                         Command="{Binding SaveOffsetToVideoCommand}"
                         IsVisible="{Binding HasPairing}"
                         ToolTip.Tip="Save current offset to this video's script pairing" />
-                <TextBlock Text="{Binding VideoOffsetStatus}" FontSize="{StaticResource FontSizeCaption}"
+                <TextBlock Text="{Binding VideoOffsetStatus}" AutomationProperties.AutomationId="Overrides.VideoOffsetStatus" AutomationProperties.LiveSetting="Polite" FontSize="{StaticResource FontSizeCaption}"
                            Opacity="0.7" VerticalAlignment="Center"
                            IsVisible="{Binding VideoOffsetStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
@@ -132,7 +132,7 @@
                 <Button Grid.Column="4" Content="Delete" FontSize="{StaticResource FontSizeSmall}" Padding="6,2" Margin="4,0,0,0"
                         Command="{Binding DeletePresetCommand}" IsEnabled="{Binding SelectedPreset, Converter={x:Static ObjectConverters.IsNotNull}}" />
             </Grid>
-            <TextBlock Text="{Binding PresetStatus}" FontSize="{StaticResource FontSizeSmall}" TextWrapping="Wrap"
+            <TextBlock Text="{Binding PresetStatus}" AutomationProperties.AutomationId="Overrides.PresetStatus" AutomationProperties.LiveSetting="Polite" FontSize="{StaticResource FontSizeSmall}" TextWrapping="Wrap"
                        IsVisible="{Binding PresetStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
     </Border>

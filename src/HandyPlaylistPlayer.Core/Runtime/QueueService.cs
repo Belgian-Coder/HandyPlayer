@@ -40,10 +40,17 @@ public class QueueService : IQueueService
         }
 
         while (first < Items.Count && _playNext.Contains(Items[first])) first++; // "Play next" keeps its place
-        var list = Items.ToList();
-        foreach (var item in items)
-            list.Insert(Random.Shared.Next(first, list.Count + 1), item);
-        if (list.Count == Items.Count) return; // nothing new
+        var added = items.ToArray();
+        if (added.Length == 0) return;
+        Random.Shared.Shuffle(added);
+        // One pass: inserting one by one moves millions of items in a large queue.
+        var list = new List<QueueItem>(Items.Count + added.Length);
+        list.AddRange(Items.Take(first));
+        for (int old = first, next = 0; old < Items.Count || next < added.Length;)
+        {
+            var newLeft = added.Length - next;
+            list.Add(Random.Shared.Next(Items.Count - old + newLeft) < newLeft ? added[next++] : Items[old++]);
+        }
         Items.Clear();
         foreach (var item in list)
             Items.Add(item);
@@ -69,6 +76,8 @@ public class QueueService : IQueueService
                 _history[h]++;
         }
     }
+
+    public void KeepAsNext(QueueItem item) => _playNext.Add(item);
 
     public void Remove(int index)
     {
@@ -230,8 +239,7 @@ public class QueueService : IQueueService
     public void SortByComparison(Comparison<QueueItem> comparison)
     {
         var currentItem = CurrentItem;
-        var sorted = Items.ToList();
-        sorted.Sort(comparison);
+        var sorted = Items.Order(Comparer<QueueItem>.Create(comparison)).ToList(); // stable: equal ones keep their order
 
         Items.Clear();
         foreach (var item in sorted)

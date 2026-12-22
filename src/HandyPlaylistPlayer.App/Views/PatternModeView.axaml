@@ -18,7 +18,7 @@
                         ToolTip.Tip="Connect to device" />
                 <ProgressBar Width="60" Height="4" IsIndeterminate="True" VerticalAlignment="Center" IsVisible="{Binding Player.IsConnecting}" />
             </StackPanel>
-            <TextBlock Text="{Binding Player.ErrorText}" TextWrapping="Wrap" AutomationProperties.AutomationId="Pattern.Problem"
+            <TextBlock Text="{Binding Player.ErrorText}" TextWrapping="Wrap" AutomationProperties.AutomationId="Pattern.Problem" AutomationProperties.LiveSetting="Polite"
                        IsVisible="{Binding Player.ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
             <!-- Pattern Type -->
@@ -91,7 +91,7 @@
                         IsVisible="{Binding IsPlaying}" MinWidth="120" />
                 <TextBlock Text="Connect the device first" VerticalAlignment="Center" AutomationProperties.AutomationId="Pattern.ConnectFirst"
                            IsVisible="{Binding !Player.IsDeviceConnected}" />
-                <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" Opacity="0.7" />
+                <TextBlock Text="{Binding StatusText}" AutomationProperties.AutomationId="Pattern.Status" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" Opacity="0.7" />
             </StackPanel>
         </StackPanel>
     </ScrollViewer>

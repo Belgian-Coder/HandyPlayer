@@ -42,6 +42,38 @@ public sealed class PageFixTests(UiFixture ui)
         await d.ClickAsync("Nav.NowPlaying");
     });
 
+    /// <summary>Escape only ended the choice, so Emergency Stop could not get its usual key back.</summary>
+    [Fact]
+    public Task Escape_CanBeChosenAgain_ForEmergencyStop() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Settings");
+        var settings = d.Service<SettingsViewModel>();
+        await d.WaitUntilAsync(() => settings.Keybindings.Count > 1, "the shortcuts are loaded");
+        var tabs = d.FindByName<TabControl>("SettingsTabs");
+        var tab = settings.SelectedTabIndex;
+        settings.SelectedTabIndex = Enumerable.Range(0, tabs.ItemCount)
+            .First(i => ((TabItem)tabs.Items[i]!).Header is string header && header.Contains("Key", StringComparison.OrdinalIgnoreCase));
+        KeybindingEntry Stop() => settings.Keybindings.First(k => k.Action == "Escape");
+        async Task ChooseAsync(Key key, PhysicalKey physical)
+        {
+            UiDriver.Pump();
+            var button = d.Window.GetVisualDescendants().OfType<Button>().First(b => b.CommandParameter == Stop());
+            button.BringIntoView();
+            await d.ClickAsync(button);
+            Assert.True(settings.IsCapturingKey);
+            d.Press(key, physical);
+            Assert.False(settings.IsCapturingKey);
+        }
+
+        await ChooseAsync(Key.F8, PhysicalKey.F8);
+        Assert.Equal("F8", Stop().Key);
+        await ChooseAsync(Key.Escape, PhysicalKey.Escape);
+        Assert.Equal("Escape", Stop().Key);
+
+        settings.SelectedTabIndex = tab;
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
     /// <summary>Every visit of the page and every scan loads the list again. That closed the playlist that was open.</summary>
     [Fact]
     public Task OpenPlaylist_StaysOpen_WhenTheListIsLoadedAgain() => ui.RunAsync(async d =>

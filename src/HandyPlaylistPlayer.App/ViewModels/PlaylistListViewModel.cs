@@ -85,8 +85,9 @@ public partial class PlaylistListViewModel : ObservableObject
         var load = Interlocked.Increment(ref _loads);
         try
         {
-            var playlists = await _dispatcher.QueryAsync(new GetAllPlaylistsQuery());
-            var counts = await _playlistRepo.GetItemCountsAsync();
+            // Off the UI thread: the database can take long with many videos.
+            var playlists = await Task.Run(() => _dispatcher.QueryAsync(new GetAllPlaylistsQuery()));
+            var counts = await Task.Run(() => _playlistRepo.GetItemCountsAsync());
             foreach (var p in playlists)
                 p.ItemCount = counts.GetValueOrDefault(p.Id);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
@@ -182,7 +183,7 @@ public partial class PlaylistListViewModel : ObservableObject
         try
         {
             _logger.LogInformation("Loading items for playlist {Id} '{Name}' (type={Type})", playlist.Id, playlist.Name, playlist.Type);
-            var items = await _dispatcher.QueryAsync(new GetPlaylistItemsQuery(playlist.Id, playlist));
+            var items = await Task.Run(() => _dispatcher.QueryAsync(new GetPlaylistItemsQuery(playlist.Id, playlist)));
             if (version != Volatile.Read(ref _loadItemsVersion))
                 return;
             _logger.LogInformation("Playlist {Id} returned {Count} items", playlist.Id, items.Count);
@@ -300,7 +301,7 @@ public partial class PlaylistListViewModel : ObservableObject
         try
         {
             await before; // quick moves: the last order must be written last
-            await _playlistRepo.ReorderItemsAsync(playlistId, ids);
+            await Task.Run(() => _playlistRepo.ReorderItemsAsync(playlistId, ids));
         }
         catch (Exception ex)
         {
@@ -346,10 +347,14 @@ public partial class PlaylistListViewModel : ObservableObject
         if (_coordinator.StopCount != stops) return; // stopped meanwhile
         _overrideControls.ApplyPlaylistPreset(playlist?.Id);
         // Play All plays in order, also when shuffle was on.
-        _queue.ShuffleMode = shuffle ? ShuffleMode.ShuffleOnce : ShuffleMode.Off;
+        _queue.ShuffleMode = ShuffleMode.Off; // else adding shuffles too
         _queue.Clear();
         _queue.Enqueue(items);
-        if (shuffle) _queue.Shuffle();
+        if (shuffle)
+        {
+            _queue.ShuffleMode = ShuffleMode.ShuffleOnce;
+            _queue.Shuffle();
+        }
         _queue.Next();
         OnPlaybackStarted?.Invoke();
     }
@@ -432,8 +437,9 @@ public partial class PlaylistListViewModel : ObservableObject
         if (SelectedPlaylist == null) return;
         try
         {
-            var items = await _dispatcher.QueryAsync(new GetPlaylistItemsQuery(SelectedPlaylist.Id, SelectedPlaylist));
-            var path = SaveFileAction != null ? await SaveFileAction.Invoke(FileName(SelectedPlaylist.Name) + ".m3u") : null;
+            var playlist = SelectedPlaylist; // another one can be selected during the lookup
+            var items = await Task.Run(() => _dispatcher.QueryAsync(new GetPlaylistItemsQuery(playlist.Id, playlist)));
+            var path = SaveFileAction != null ? await SaveFileAction.Invoke(FileName(playlist.Name) + ".m3u") : null;
             if (path == null) return;
             var sb = new System.Text.StringBuilder("#EXTM3U\n");
             foreach (var item in items)
@@ -461,18 +467,21 @@ public partial class PlaylistListViewModel : ObservableObject
             var path = OpenFileAction != null ? await OpenFileAction.Invoke() : null;
             if (path == null) return;
             var lines = await File.ReadAllLinesAsync(path);
-            var allMedia = await _dispatcher.QueryAsync(new GetLibraryItemsQuery());
-            var matched = await Task.Run(() => M3uReader.Match(lines, Path.GetDirectoryName(Path.GetFullPath(path))!, allMedia));
+            var notFound = new HashSet<string>();
+            var matched = await Task.Run(async () => M3uReader.Match(lines, Path.GetDirectoryName(Path.GetFullPath(path))!,
+                await _dispatcher.QueryAsync(new GetLibraryItemsQuery()), notFound));
             if (matched.Count == 0)
             {
                 StatusText = "No matching library items found";
                 return;
             }
             var playlistName = Path.GetFileNameWithoutExtension(path);
-            var playlistId = await _playlistRepo.CreateAsync(playlistName);
-            await _playlistRepo.AddItemsBatchAsync(playlistId, matched.Select(m => m.Id).ToList());
+            var ids = matched.Select(m => m.Id).ToList();
+            await Task.Run(async () => await _playlistRepo.AddItemsBatchAsync(await _playlistRepo.CreateAsync(playlistName), ids));
             await LoadAsync();
-            StatusText = $"Imported {matched.Count} items into '{playlistName}'";
+            StatusText = notFound.Count == 0
+                ? $"Imported {matched.Count} items into '{playlistName}'"
+                : $"Imported {matched.Count} of {matched.Count + notFound.Count} videos into '{playlistName}'";
         }
         catch (Exception ex)
         {

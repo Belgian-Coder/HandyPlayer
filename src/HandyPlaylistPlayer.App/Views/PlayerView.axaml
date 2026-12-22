@@ -13,7 +13,7 @@
                 Classes="error-slide"
                 Classes.open="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <Grid ColumnDefinitions="*,Auto,Auto">
-                <TextBlock Grid.Column="0" Text="{Binding ErrorText}" Foreground="{DynamicResource ErrorFgBrush}"
+                <TextBlock Grid.Column="0" Text="{Binding ErrorText}" AutomationProperties.AutomationId="Player.Error" AutomationProperties.LiveSetting="Assertive" Foreground="{DynamicResource ErrorFgBrush}"
                            FontSize="{StaticResource FontSizeBody}" TextWrapping="Wrap" VerticalAlignment="Center"
                            MaxLines="5" />
                 <Button Grid.Column="1" Content="Copy" FontSize="{StaticResource FontSizeCaption}" Margin="8,0,4,0"

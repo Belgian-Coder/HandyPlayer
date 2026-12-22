@@ -46,8 +46,8 @@ public partial class OverrideControlsViewModel : ObservableObject
     private static string SpeedText(double value) => IsOff(value) ? "Off" : $"{value:F0} u/s";
 
     // Set by PlayerViewModel on each file load
-    public int CurrentVideoId { get; set; }
-    public int CurrentScriptId { get; set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasPairing))] private int _currentVideoId;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasPairing))] private int _currentScriptId;
     public bool HasPairing => CurrentVideoId > 0 && CurrentScriptId > 0;
 
     public ObservableCollection<Preset> Presets { get; } = [];

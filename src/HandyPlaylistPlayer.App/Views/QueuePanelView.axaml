@@ -79,7 +79,7 @@
                 </StackPanel>
             </StackPanel>
             <!-- Save status -->
-            <TextBlock Grid.Row="1" Text="{Binding SaveStatus}" FontSize="{StaticResource FontSizeCaption}" Opacity="0.7"
+            <TextBlock Grid.Row="1" Text="{Binding SaveStatus}" AutomationProperties.AutomationId="Queue.SaveStatus" AutomationProperties.LiveSetting="Polite" FontSize="{StaticResource FontSizeCaption}" Opacity="0.7"
                        Margin="4,0,4,2"
                        IsVisible="{Binding SaveStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 

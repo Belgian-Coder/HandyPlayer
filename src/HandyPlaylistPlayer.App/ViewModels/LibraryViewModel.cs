@@ -263,6 +263,8 @@ public partial class LibraryViewModel : ObservableObject
     [RelayCommand]
     private Task ScanAll() => ScanAsync((progress, ct) => _dispatcher.SendAsync(new ScanLibraryCommand(progress), ct), _ => true);
 
+    private readonly Queue<int> _waitingRoots = [];
+
     private Task ScanRoot(int rootId) =>
         ScanAsync((progress, ct) => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId, progress), ct), root => root.Id == rootId);
 
@@ -301,6 +303,7 @@ public partial class LibraryViewModel : ObservableObject
         {
             IsScanning = false;
         }
+        if (!_closing.IsCancellationRequested && _waitingRoots.TryDequeue(out var next)) await ScanRoot(next);
     }
 
     /// <summary>A folder that is away is skipped without an error, so say it here.</summary>
@@ -347,7 +350,14 @@ public partial class LibraryViewModel : ObservableObject
             if (path != null)
             {
                 var rootId = await _dispatcher.SendAsync(new AddLibraryRootCommand(path));
-                await ScanRoot(rootId);
+                if (IsScanning)
+                {
+                    // The running scan can have read the list of folders before this one was in it.
+                    _waitingRoots.Enqueue(rootId);
+                    await LoadAsync();
+                    StatusText = "Folder added. It is scanned after this scan.";
+                }
+                else await ScanRoot(rootId);
             }
         }
         catch (Exception ex)
@@ -606,7 +616,7 @@ public partial class LibraryViewModel : ObservableObject
             item.IsPaired = true;
             item.PairingConfidence = 1.0;
             item.IsManualPairing = true;
-            StatusText = $"Manually paired '{item.DisplayName}' with '{Path.GetFileName(scriptPath)}'";
+            StatusText = $"Manually paired '{item.DisplayName}' with '{Path.GetFileName(scriptPath)}'{NextTimeNote(item)}";
         }
         catch (Exception ex)
         {
@@ -727,7 +737,7 @@ public partial class LibraryViewModel : ObservableObject
         {
             await _dispatcher.SendAsync(
                 new UpdatePairingOffsetCommand(item.MediaItem.Id, pairing.ScriptFileId, offsetMs));
-            StatusText = $"Saved script offset: {offsetMs} ms";
+            StatusText = $"Saved script offset: {offsetMs} ms{NextTimeNote(item)}";
         }
         catch (Exception ex)
         {
@@ -735,6 +745,10 @@ public partial class LibraryViewModel : ObservableObject
             StatusText = $"Offset not saved: {ex.Message}";
         }
     }
+
+    /// <summary>The player keeps the script and offset that it opened the video with.</summary>
+    private string NextTimeNote(LibraryItemViewModel item) =>
+        _queue.CurrentItem?.Video.Id == item.MediaItem.Id ? ". It is used the next time this video opens." : "";
 
     private bool _showsSelection; // the box follows the videos, not the other way round
 
@@ -805,7 +819,8 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new ToggleWatchedCommand(selected.Select(i => i.MediaItem.Id).ToList(), watched));
-            foreach (var item in selected.Select(InList))
+            var rows = _allItems.ToDictionary(i => i.MediaItem.Id); // InList for each one takes minutes with many videos
+            foreach (var item in selected.Select(i => rows.GetValueOrDefault(i.MediaItem.Id, i)))
             {
                 item.MediaItem.WatchedAt = watched ? DateTime.UtcNow : null;
                 item.IsWatched = watched;
@@ -1096,6 +1111,12 @@ public partial class LibraryViewModel : ObservableObject
         picture?.Dispose();
     }
 
+    private void ReloadPicture(LibraryItemViewModel item)
+    {
+        ReleasePicture(item);
+        if (_cards.TryGetValue(item, out var card)) StartLoading(item, card.Views);
+    }
+
     /// <summary>After a reload, pictures move to the new items. Free those that did not come on screen again.</summary>
     private void ReleaseHiddenPictures() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
     {
@@ -1172,7 +1193,10 @@ public partial class LibraryViewModel : ObservableObject
                         {
                             // The page can have been loaded again meanwhile, with new items.
                             if (_allItems.Find(i => i.MediaItem.Id == video.Id) is { } shown && shown.MediaItem.FileSize == video.FileSize)
+                            {
                                 shown.SetDuration(length);
+                                ReloadPicture(shown); // of another file, when the video was replaced
+                            }
                             _queuePanel.SetDuration(video.Id, length);
                         });
                     }

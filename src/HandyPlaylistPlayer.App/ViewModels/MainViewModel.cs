@@ -153,8 +153,12 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>False until then: closing must not clear a saved queue that was not brought back yet.</summary>
+    internal bool QueueRestoreDone { get; private set; }
+
     internal async Task RestoreQueueOnStartupAsync(int delayMs = 1000)
     {
+        var failed = false;
         try
         {
             await Task.Delay(delayMs); // Let UI settle and settings load
@@ -211,8 +215,10 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            failed = true;
             _logger.LogWarning(ex, "Failed to restore queue — not critical");
         }
+        finally { QueueRestoreDone = !failed; }
     }
 
     partial void OnSelectedNavIndexChanged(int value)

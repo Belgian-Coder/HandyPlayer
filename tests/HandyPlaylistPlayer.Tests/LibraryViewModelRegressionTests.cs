@@ -1,3 +1,4 @@
+using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Reflection;
@@ -53,6 +54,17 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         task.GetAwaiter().GetResult();
     }
 
+    /// <summary>Also for work that a page does on another thread.</summary>
+    private static void Settle()
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private static (LibraryViewModel Vm, IDispatcher Dispatcher, IPairingRepository PairingRepo, IQueueService Queue)
         CreateLibraryVm(List<MediaItem>? videos = null, IPlaylistRepository? playlistRepo = null)
     {
@@ -88,7 +100,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance);
         var vm = new PlaylistListViewModel(
             dispatcher, playlistRepo, queue ?? new QueueService(), overrides, coordinator, NullLogger<PlaylistListViewModel>.Instance);
-        Dispatcher.UIThread.RunJobs();
+        Settle();
         return (vm, dispatcher, playlistRepo);
     }
 
@@ -102,7 +114,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         created.Dispatcher.QueryAsync(Arg.Any<GetPlaylistItemsQuery>()).Returns(_ => Task.FromResult(
             new List<MediaItem> { new() { Id = 10, Filename = "a" }, new() { Id = 11, Filename = "b" }, new() { Id = 12, Filename = "c" } }));
         created.Vm.SelectedPlaylist = playlist;
-        Dispatcher.UIThread.RunJobs();
+        Settle();
         return created;
     }
 
@@ -123,7 +135,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.Empty(vm.SelectedPlaylistItems);
             Assert.Empty(vm.FilteredPlaylistItems);
             slow.SetException(new IOException("disk"));
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.Empty(vm.FilteredPlaylistItems);
             Assert.Contains("'B'", vm.StatusText, StringComparison.Ordinal);
         });
@@ -233,7 +245,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             queue.Enqueue([Queued(1), Queued(2)]);
             queue.JumpTo(0);
             var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.True(panel.JumpToNextUnwatchedCommand.CanExecute(null));
 
             panel.MarkWatched(2);
@@ -260,7 +272,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             queue.Clear();
             queue.Enqueue(Enumerable.Range(1, 5000).Select(Queued).ToList());
             queue.Shuffle();
-            Dispatcher.UIThread.RunJobs();
+            Settle();
 
             Assert.Equal(1, rebuilds);
             Assert.Equal(0, added); // one message for the whole list
@@ -279,15 +291,15 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             queue.Clear();
             queue.Enqueue([Queued(1), Queued(2)]);
             queue.Remove(0);
-            Dispatcher.UIThread.RunJobs();
+            Settle();
 
             Assert.Equal([2], panel.Items.Select(i => i.QueueItem.Video.Id));
 
             queue.Enqueue([Queued(3), Queued(4)]);
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             queue.Remove(0); // not shown yet when the next command rebuilds the list
             panel.SortQueueCommand.Execute("Title");
-            Dispatcher.UIThread.RunJobs();
+            Settle();
 
             Assert.Equal([3, 4], panel.Items.Select(i => i.QueueItem.Video.Id));
         });
@@ -348,17 +360,17 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.Null(queue.Next()); // once is once
             queue.ShuffleMode = ShuffleMode.Off;
             queue.JumpTo(0);
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.False(shown);
 
             var (vm, _, _) = CreatePlaylistVm(null, null, queue);
             vm.SelectedPlaylistItems.Add(new MediaItem { Id = 1, Filename = "a" });
             WaitFor(vm.ShufflePlayCommand.ExecuteAsync(null));
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.True(shown);
 
             WaitFor(vm.PlayAllCommand.ExecuteAsync(null));
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.False(shown);
             Assert.Equal(ShuffleMode.Off, queue.ShuffleMode);
         });
@@ -381,7 +393,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             var deleting = vm.DeleteSelectedItemsCommand.ExecuteAsync(vm.SelectedPlaylistItems.ToList());
             vm.SelectedPlaylist = other;
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             first.SetResult(Unit.Value);
             WaitFor(deleting);
 
@@ -452,7 +464,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.Single(saved); // the second one waits for the first
             slow.SetResult();
             WaitFor(first);
-            Dispatcher.UIThread.RunJobs();
+            Settle();
 
             Assert.Equal(2, saved.Count);
             Assert.Equal([11, 12, 10], saved[1]);
@@ -815,16 +827,16 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             queue.Enqueue(Enumerable.Range(1, 5).Select(i => new QueueItem { Video = new MediaItem { Id = i } }));
             var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
             queue.JumpTo(3);
-            Dispatcher.UIThread.RunJobs();
+            Settle();
 
             panel.RemoveSelectedCommand.Execute(panel.Items.Take(2).ToList());
-            Dispatcher.UIThread.RunJobs();
+            Settle();
 
             Assert.Equal(1, panel.CurrentIndex);
             Assert.Equal([false, true, false], panel.Items.Select(i => i.IsCurrent));
 
             queue.Remove(0); // one at a time goes another way
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.Equal([true, false], panel.Items.Select(i => i.IsCurrent));
         });
     }
@@ -844,7 +856,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
                 ConfirmAction = _ =>
                 {
                     queue.SortByComparison((a, b) => b.Video.Id - a.Video.Id);
-                    Dispatcher.UIThread.RunJobs();
+                    Settle();
                     return Task.FromResult(true);
                 }
             };
@@ -932,12 +944,12 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             vm.SelectedPlaylist = a;
             vm.SelectedPlaylist = b;
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.Equal(["fromB"], vm.SelectedPlaylistItems.Select(i => i.Filename));
 
             loadA.SetResult([itemA]);
             Thread.Sleep(20);
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.Equal(["fromB"], vm.SelectedPlaylistItems.Select(i => i.Filename));
         });
     }
@@ -1026,13 +1038,13 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             panel.PlayNextCommand.Execute(panel.Items[0]);
             Assert.Equal([2, 3, 1, 4], queue.Items.Select(i => i.Video.Id));
             Assert.Equal(1, queue.CurrentIndex);
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             Assert.Equal([2, 3, 1, 4], panel.Items.Select(i => i.QueueItem.Video.Id));
             Assert.Equal(3, Assert.Single(panel.Items, i => i.IsCurrent).QueueItem.Video.Id);
 
             // Current is last (index 3 = d); moving index 0 (b) should land right after d -> [c, a, d, b] with current=2.
             queue.JumpTo(3);
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             panel.PlayNextCommand.Execute(panel.Items[0]);
             Assert.Equal([3, 1, 4, 2], queue.Items.Select(i => i.Video.Id));
             Assert.Equal(2, queue.CurrentIndex);
@@ -1053,11 +1065,11 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             panel.SetThumbnailDir(pictures);
             var headers = 0;
             panel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(panel.HeaderText)) headers++; };
-            Dispatcher.UIThread.RunJobs();
+            Settle();
             headers = 0;
 
             queue.Enqueue(Enumerable.Range(1, 2000).Select(i => new QueueItem { Video = new MediaItem { Id = i, DurationMs = 60_000 } }));
-            Dispatcher.UIThread.RunJobs();
+            Settle();
 
             Assert.Equal(2000, panel.Items.Count);
             Assert.InRange(headers, 1, 2);
@@ -1140,6 +1152,158 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             WaitFor(vm.MarkUnwatchedCommand.ExecuteAsync(item));
             Assert.Null(item.MediaItem.WatchedAt);
             Assert.Equal("", item.WatchedStatus);
+        });
+    }
+
+    /// <summary>"Add Folder" during "Scan All" saved the folder and never scanned it.</summary>
+    [Fact]
+    public void AddFolder_DuringAScan_ScansItAfterThatScan()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, _, _) = CreateLibraryVm([]);
+            var all = new TaskCompletionSource<Unit>();
+            dispatcher.SendAsync(Arg.Any<ScanLibraryCommand>(), Arg.Any<CancellationToken>()).Returns(all.Task);
+            dispatcher.SendAsync(Arg.Any<AddLibraryRootCommand>(), Arg.Any<CancellationToken>()).Returns(4);
+            vm.PickFolderAsync = _ => Task.FromResult<string?>("/new");
+            var scanning = vm.ScanAllCommand.ExecuteAsync(null);
+
+            WaitFor(vm.AddRootCommand.ExecuteAsync(null!));
+            dispatcher.DidNotReceive().SendAsync(Arg.Any<ScanLibraryRootCommand>(), Arg.Any<CancellationToken>());
+            Assert.Contains("after this scan", vm.StatusText);
+
+            all.SetResult(Unit.Value);
+            WaitFor(scanning);
+            dispatcher.Received(1).SendAsync(Arg.Is<ScanLibraryRootCommand>(c => c.RootId == 4), Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public void SetScriptOffset_OfTheOpenVideo_SaysWhenItIsUsed()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var video = new MediaItem { Id = 1, FullPath = "/v/a.mp4", Filename = "a" };
+            var (vm, _, pairingRepo, queue) = CreateLibraryVm([video]);
+            vm.Items[0].IsPaired = true;
+            pairingRepo.GetForVideoAsync(1).Returns(new Pairing { VideoFileId = 1, ScriptFileId = 9 });
+            vm.PromptAction = (_, _) => Task.FromResult<string?>("50");
+
+            WaitFor(vm.SetScriptOffsetCommand.ExecuteAsync(vm.Items[0]));
+            Assert.Equal("Saved script offset: 50 ms", vm.StatusText);
+
+            queue.Enqueue([new QueueItem { Video = video }]);
+            queue.Next();
+            WaitFor(vm.SetScriptOffsetCommand.ExecuteAsync(vm.Items[0]));
+            Assert.Equal("Saved script offset: 50 ms. It is used the next time this video opens.", vm.StatusText);
+        });
+    }
+
+    /// <summary>The window stopped while 20,000 videos were read.</summary>
+    [Fact]
+    public void Playlists_ReadAndReorder_OffTheWindowThread()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var playlist = new Playlist { Id = 1, Name = "A", Type = PlaylistTypes.Static };
+            var (vm, dispatcher, repo) = CreatePlaylistVm([playlist]);
+            var onWindowThread = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+            T Read<T>(string what, T value)
+            {
+                onWindowThread[what] = Dispatcher.UIThread.CheckAccess();
+                return value;
+            }
+            dispatcher.QueryAsync(Arg.Any<GetAllPlaylistsQuery>()).Returns(_ => Task.FromResult(Read("playlists", new List<Playlist> { playlist })));
+            repo.GetItemCountsAsync().Returns(_ => Task.FromResult(Read("counts", new Dictionary<int, int>())));
+            dispatcher.QueryAsync(Arg.Any<GetPlaylistItemsQuery>()).Returns(_ => Task.FromResult(Read("items",
+                new List<MediaItem> { new() { Id = 10, Filename = "a" }, new() { Id = 11, Filename = "b" } })));
+            repo.ReorderItemsAsync(1, Arg.Any<IReadOnlyList<int>>()).Returns(_ => Read("reorder", Task.CompletedTask));
+
+            WaitFor(vm.ReloadAsync());
+            vm.SelectedPlaylist = vm.Playlists[0];
+            Settle();
+            WaitFor(vm.MoveItemDownCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]));
+
+            Assert.Equal(["counts", "items", "playlists", "reorder"], onWindowThread.Keys.Order());
+            Assert.DoesNotContain(true, onWindowThread.Values);
+        });
+    }
+
+    /// <summary>Each video was searched in the whole list.</summary>
+    [Fact]
+    public void MarkingVeryManyVideos_IsQuick()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, _, _, _) = CreateLibraryVm(Enumerable.Range(1, 60_000)
+                .Select(i => new MediaItem { Id = i, FullPath = $"/v/{i}.mp4", Filename = $"{i}" }).ToList());
+            vm.SelectAllChecked = true;
+            var time = Stopwatch.StartNew();
+
+            WaitFor(vm.MarkSelectedWatchedCommand.ExecuteAsync(null), 120_000);
+
+            Assert.True(time.Elapsed < TimeSpan.FromSeconds(5), $"{time.Elapsed}");
+            Assert.All(vm.Items, i => Assert.True(i.IsWatched));
+        });
+    }
+
+    [Fact]
+    public void ImportM3U_SaysHowManyWereFound()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.m3u");
+        File.WriteAllLines(path, ["#EXTM3U", "clip.mp4", "gone.mp4", "also gone.mp4"]);
+        try
+        {
+            _avalonia.RunOnUiThread(() =>
+            {
+                var (vm, dispatcher, _) = CreatePlaylistVm();
+                vm.OpenFileAction = () => Task.FromResult<string?>(path);
+                dispatcher.QueryAsync(Arg.Any<GetLibraryItemsQuery>())
+                    .Returns([new MediaItem { Id = 1, FullPath = "/v/clip.mp4", Filename = "clip", Extension = ".mp4" }]);
+
+                WaitFor(vm.ImportM3UCommand.ExecuteAsync(null));
+
+                Assert.StartsWith("Imported 1 of 3 videos", vm.StatusText);
+            });
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>The queue was shuffled when the videos were added, and then again.</summary>
+    [Fact]
+    public void ShufflePlay_ShufflesOnce()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            var (vm, _, _) = CreatePlaylistVm(queue: queue);
+            foreach (var i in Enumerable.Range(1, 5)) vm.SelectedPlaylistItems.Add(new MediaItem { Id = i, Filename = $"{i}" });
+            var resets = 0;
+            queue.Items.CollectionChanged += (_, e) => { if (e.Action == NotifyCollectionChangedAction.Reset) resets++; };
+
+            WaitFor(vm.ShufflePlayCommand.ExecuteAsync(null));
+
+            Assert.Equal(2, resets); // emptied, and shuffled
+            Assert.Equal(ShuffleMode.ShuffleOnce, queue.ShuffleMode);
+        });
+    }
+
+    /// <summary>A shuffled add could put videos in front of the one chosen with "Play Next" in the queue panel.</summary>
+    [Fact]
+    public void QueuePanel_PlayNext_StaysInFront_WhenVideosAreAddedWithShuffle()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            queue.Enqueue([Queued(1), Queued(2), Queued(3)]);
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+            queue.JumpTo(0);
+            panel.PlayNextCommand.Execute(panel.Items[2]);
+            queue.ShuffleMode = ShuffleMode.ContinuousShuffle;
+
+            queue.Enqueue(Enumerable.Range(10, 100).Select(Queued).ToList());
+
+            Assert.Equal(3, queue.Items[1].Video.Id);
         });
     }
 }

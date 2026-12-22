@@ -1457,90 +1457,7 @@ public partial class SettingsViewModel : ObservableObject
             });
             if (file == null) return;
 
-            var playlists = await _playlistRepo.GetAllAsync();
-            var presets   = await _presetRepo.GetAllAsync();
-            var libraryRoots = await _dispatcher.QueryAsync(new GetLibraryRootsQuery());
-
-            // Helper to read a setting with fallback
-            async Task<string> Get(string key, string fallback = "") =>
-                await _dispatcher.QueryAsync(new GetSettingQuery(key)) ?? fallback;
-
-            var export = new
-            {
-                Version = 3,
-                ExportedAt = DateTime.UtcNow.ToString("o"),
-                AppearanceSettings = new
-                {
-                    Theme               = await Get(SettingKeys.AppTheme, "DarkNavy"),
-                    AccentColor         = await Get(SettingKeys.AccentColor, "Blue"),
-                    CustomBgColor       = await Get(SettingKeys.CustomBgColor),
-                    CustomTextColor     = await Get(SettingKeys.CustomTextColor),
-                    CustomHighlightText = await Get(SettingKeys.CustomHighlightTextColor),
-                    CustomButtonColor   = await Get(SettingKeys.CustomButtonColor),
-                },
-                MpvSettings = new
-                {
-                    HwDecode       = await Get(SettingKeys.MpvHwDecode, "auto"),
-                    GpuApi         = await Get(SettingKeys.MpvGpuApi, "auto"),
-                    Deband         = await Get(SettingKeys.MpvDeband),
-                    DemuxerCacheMb = await Get(SettingKeys.MpvDemuxerCacheMb, "150"),
-                    Scale          = await Get(SettingKeys.MpvScale, "spline36"),
-                    Loudnorm       = await Get(SettingKeys.MpvLoudnorm),
-                    IccProfile     = await Get(SettingKeys.MpvIccProfile),
-                    ToneMapping    = await Get(SettingKeys.MpvToneMapping),
-                    VolumeMax      = await Get(SettingKeys.MpvVolumeMax, "100"),
-                    VoBackend      = await Get(SettingKeys.MpvVoBackend, "gpu"),
-                    GlslShaderPreset = await Get(SettingKeys.MpvGlslShaderPreset, "None"),
-                    VideoSync      = await Get(SettingKeys.MpvVideoSync),
-                    Dither         = await Get(SettingKeys.MpvDither),
-                    SubAuto        = await Get(SettingKeys.MpvSubAuto),
-                    PitchCorrection = await Get(SettingKeys.MpvPitchCorrection),
-                },
-                PlaybackSettings = new
-                {
-                    DefaultOffsetMs    = await Get(SettingKeys.DefaultOffsetMs, "0"),
-                    SeekStepSeconds    = await Get(SettingKeys.SeekStepSeconds, "15"),
-                    SaveLastPosition   = await Get(SettingKeys.SaveLastPosition),
-                    RestoreQueueOnStartup = await Get(SettingKeys.RestoreQueueOnStartup),
-                    WatchedThresholdPercent  = await Get(SettingKeys.WatchedThresholdPercent, "90"),
-                    GaplessPrepareSeconds    = await Get(SettingKeys.GaplessPrepareSeconds, "30"),
-                    FullscreenAutoHideSeconds = await Get(SettingKeys.FullscreenAutoHideSeconds, "3"),
-                    ThumbnailWidth           = await Get(SettingKeys.ThumbnailWidth, "320"),
-                    ThumbnailHeight          = await Get(SettingKeys.ThumbnailHeight, "180"),
-                },
-                PlayerControls = new
-                {
-                    ShowNavButtons    = await Get(SettingKeys.ShowNavButtons, "true"),
-                    ShowFullscreenBtn = await Get(SettingKeys.ShowFullscreenBtn, "true"),
-                    ShowAbLoopButtons = await Get(SettingKeys.ShowAbLoopButtons, "true"),
-                    ShowSpeedControls = await Get(SettingKeys.ShowSpeedControls, "true"),
-                    ShowQueueButton   = await Get(SettingKeys.ShowQueueButton, "true"),
-                    ShowOverridesBtn  = await Get(SettingKeys.ShowOverridesBtn, "true"),
-                    ShowEqButton      = await Get(SettingKeys.ShowEqButton, "true"),
-                    ShowTracksButton  = await Get(SettingKeys.ShowTracksButton, "true"),
-                    ShowVolumeControl = await Get(SettingKeys.ShowVolumeControl, "true"),
-                },
-                DeviceSettings = new
-                {
-                    Backend  = await Get(SettingKeys.Backend, "handy"),
-                    Protocol = await Get(SettingKeys.HandyProtocol, "HDSP"),
-                },
-                Keybindings = await Get(SettingKeys.Keybindings),
-                LibraryRoots = libraryRoots.Select(r => r.Path),
-                Playlists = playlists.Select(p => new
-                {
-                    p.Name, p.Type, p.FolderPath, p.FilterJson, p.SortOrder
-                }),
-                Presets = presets.Select(p => new
-                {
-                    p.Name, p.RangeMin, p.RangeMax, p.OffsetMs, p.SpeedLimit,
-                    p.Intensity, p.Invert, p.IsExpert, p.SmoothingFactor, p.CurveGamma, p.TickRateMs,
-                    p.EdgeThreshold, p.EdgeReduction,
-                    Playlist = p.PlaylistId == null ? -1 : playlists.FindIndex(l => l.Id == p.PlaylistId) // place in Playlists above
-                })
-            };
-
-            var json = JsonSerializer.Serialize(export, new JsonSerializerOptions { WriteIndented = true });
+            var json = await BuildExportJsonAsync();
             await using var stream = await file.OpenWriteAsync();
             await using var writer = new StreamWriter(stream);
             await writer.WriteAsync(json);
@@ -1554,24 +1471,120 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    internal async Task<string> BuildExportJsonAsync()
+    {
+        var playlists = await _playlistRepo.GetAllAsync();
+        var presets   = await _presetRepo.GetAllAsync();
+        var libraryRoots = await _dispatcher.QueryAsync(new GetLibraryRootsQuery());
+
+        // Helper to read a setting with fallback
+        async Task<string> Get(string key, string fallback = "") =>
+            await _dispatcher.QueryAsync(new GetSettingQuery(key)) ?? fallback;
+
+        var export = new
+        {
+            Version = 3,
+            ExportedAt = DateTime.UtcNow.ToString("o"),
+            AppearanceSettings = new
+            {
+                Theme               = await Get(SettingKeys.AppTheme, "DarkNavy"),
+                AccentColor         = await Get(SettingKeys.AccentColor, "Blue"),
+                CustomBgColor       = await Get(SettingKeys.CustomBgColor),
+                CustomTextColor     = await Get(SettingKeys.CustomTextColor),
+                CustomHighlightText = await Get(SettingKeys.CustomHighlightTextColor),
+                CustomButtonColor   = await Get(SettingKeys.CustomButtonColor),
+            },
+            MpvSettings = new
+            {
+                HwDecode       = await Get(SettingKeys.MpvHwDecode, "auto"),
+                GpuApi         = await Get(SettingKeys.MpvGpuApi, "auto"),
+                Deband         = await Get(SettingKeys.MpvDeband, "false"),
+                DemuxerCacheMb = await Get(SettingKeys.MpvDemuxerCacheMb, "150"),
+                Scale          = await Get(SettingKeys.MpvScale, "spline36"),
+                Loudnorm       = await Get(SettingKeys.MpvLoudnorm, "false"),
+                IccProfile     = await Get(SettingKeys.MpvIccProfile, "false"),
+                ToneMapping    = await Get(SettingKeys.MpvToneMapping, "auto"),
+                VolumeMax      = await Get(SettingKeys.MpvVolumeMax, "100"),
+                VoBackend      = await Get(SettingKeys.MpvVoBackend, "gpu"),
+                GlslShaderPreset = await Get(SettingKeys.MpvGlslShaderPreset, "None"),
+                VideoSync      = await Get(SettingKeys.MpvVideoSync, "false"),
+                Dither         = await Get(SettingKeys.MpvDither, "true"),
+                SubAuto        = await Get(SettingKeys.MpvSubAuto, "true"),
+                PitchCorrection = await Get(SettingKeys.MpvPitchCorrection, "true"),
+            },
+            PlaybackSettings = new
+            {
+                DefaultOffsetMs    = await Get(SettingKeys.DefaultOffsetMs, "0"),
+                SeekStepSeconds    = await Get(SettingKeys.SeekStepSeconds, "15"),
+                SaveLastPosition   = await Get(SettingKeys.SaveLastPosition, "false"),
+                RestoreQueueOnStartup = await Get(SettingKeys.RestoreQueueOnStartup, "false"),
+                WatchedThresholdPercent  = await Get(SettingKeys.WatchedThresholdPercent, "90"),
+                GaplessPrepareSeconds    = await Get(SettingKeys.GaplessPrepareSeconds, "30"),
+                FullscreenAutoHideSeconds = await Get(SettingKeys.FullscreenAutoHideSeconds, "3"),
+                ThumbnailWidth           = await Get(SettingKeys.ThumbnailWidth, "320"),
+                ThumbnailHeight          = await Get(SettingKeys.ThumbnailHeight, "180"),
+            },
+            PlayerControls = new
+            {
+                ShowNavButtons    = await Get(SettingKeys.ShowNavButtons, "true"),
+                ShowFullscreenBtn = await Get(SettingKeys.ShowFullscreenBtn, "true"),
+                ShowAbLoopButtons = await Get(SettingKeys.ShowAbLoopButtons, "true"),
+                ShowSpeedControls = await Get(SettingKeys.ShowSpeedControls, "true"),
+                ShowQueueButton   = await Get(SettingKeys.ShowQueueButton, "true"),
+                ShowOverridesBtn  = await Get(SettingKeys.ShowOverridesBtn, "true"),
+                ShowEqButton      = await Get(SettingKeys.ShowEqButton, "true"),
+                ShowTracksButton  = await Get(SettingKeys.ShowTracksButton, "true"),
+                ShowVolumeControl = await Get(SettingKeys.ShowVolumeControl, "true"),
+            },
+            DeviceSettings = new
+            {
+                Backend  = await Get(SettingKeys.Backend, "handy"),
+                Protocol = await Get(SettingKeys.HandyProtocol, "HDSP"),
+            },
+            Keybindings = await Get(SettingKeys.Keybindings, new KeybindingMap().ToJson()),
+            LibraryRoots = libraryRoots.Select(r => r.Path),
+            Playlists = playlists.Select(p => new
+            {
+                p.Name, p.Type, p.FolderPath, p.FilterJson, p.SortOrder
+            }),
+            Presets = presets.Select(p => new
+            {
+                p.Name, p.RangeMin, p.RangeMax, p.OffsetMs, p.SpeedLimit,
+                p.Intensity, p.Invert, p.IsExpert, p.SmoothingFactor, p.CurveGamma, p.TickRateMs,
+                p.EdgeThreshold, p.EdgeReduction,
+                Playlist = p.PlaylistId == null ? -1 : playlists.FindIndex(l => l.Id == p.PlaylistId) // place in Playlists above
+            })
+        };
+
+        return JsonSerializer.Serialize(export, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>Shows the file picker and returns the text of the chosen file, or null. Replaceable in tests.</summary>
+    internal Func<Window, Task<string?>> ReadImportFileAsync { get; set; } = async window =>
+    {
+        var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import Data",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
+        });
+        if (files.Count == 0) return null;
+        await using var stream = await files[0].OpenReadAsync();
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync();
+    };
+
     [RelayCommand]
     private async Task ImportData(Window window)
     {
         var imported = false;
+        _importedRootIds.Clear();
         try
         {
-            var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Import Data",
-                AllowMultiple = false,
-                FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }]
-            });
-            if (files.Count == 0) return;
-
             _importBegan = false;
-            await using var stream = await files[0].OpenReadAsync();
-            using var reader = new StreamReader(stream);
-            await ImportJsonAsync(await reader.ReadToEndAsync());
+            var json = await ReadImportFileAsync(window);
+            if (json == null) return;
+            await ImportJsonAsync(json);
             imported = true;
 
             var before = AfterARestart();
@@ -1607,8 +1620,29 @@ public partial class SettingsViewModel : ObservableObject
             _logger.LogError(ex, "Import failed");
             StatusText = _importBegan ? $"Import stopped halfway: {ex.Message} Import the file again to add the rest." : $"Import failed: {ex.Message}";
         }
+        // Also after an import that stopped halfway: a second import does not see these folders as new.
+        if (_importedRootIds.Count > 0) await ScanImportedFoldersAsync();
     }
 
+    private async Task ScanImportedFoldersAsync()
+    {
+        var imported = StatusText;
+        StatusText = $"{imported} Looking for videos in the new folders...";
+        try
+        {
+            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(), _closing.Token));
+            await LoadRootsAsync();
+            StatusText = $"{imported} {LibraryViewModel.ScanResult(LibraryRoots.Where(root => _importedRootIds.Contains(root.Id)))}";
+        }
+        catch (OperationCanceledException) when (_closing.IsCancellationRequested) { } // the next start scans again
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to scan the imported folders");
+            StatusText = $"{imported} Looking for videos failed: {ex.Message}";
+        }
+    }
+
+    private readonly HashSet<int> _importedRootIds = [];
     private bool _importBegan; // from then on something can be saved
 
     /// <summary>Reads the whole file before anything is saved, so a damaged file changes nothing.</summary>
@@ -1733,7 +1767,7 @@ public partial class SettingsViewModel : ObservableObject
             {
                 var path = r.GetString();
                 if (!string.IsNullOrWhiteSpace(path) && existingPaths.Add(path))
-                    steps.Add(() => _dispatcher.SendAsync(new AddLibraryRootCommand(path)));
+                    steps.Add(async () => _importedRootIds.Add(await _dispatcher.SendAsync(new AddLibraryRootCommand(path))));
             }
         }
 

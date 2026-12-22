@@ -1,4 +1,8 @@
+using Microsoft.Extensions.DependencyInjection;
+using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
+using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.App;
+using IDispatcher = HandyPlaylistPlayer.Core.Dispatching.IDispatcher;
 using HandyPlaylistPlayer.Core.Runtime;
 using Microsoft.Data.Sqlite;
 using NSubstitute;
@@ -97,5 +101,20 @@ public class AppLifecycleTests
 
         Assert.True(stopped.IsCompleted);
         Assert.True(clock.ElapsedMilliseconds < 10_000);
+    }
+
+    /// <summary>The queue of an earlier time came back after the user had emptied it.</summary>
+    [Fact]
+    public async Task Closing_WithAnEmptyQueue_ClearsTheSavedOne_WhenItWasBroughtBackBefore()
+    {
+        var dispatcher = Substitute.For<IDispatcher>();
+        var services = new ServiceCollection()
+            .AddSingleton<IQueueService>(new QueueService()).AddSingleton(dispatcher).BuildServiceProvider();
+
+        await App.App.SaveQueueAsync(services, wasPlaying: false, restoreDone: false);
+        await dispatcher.DidNotReceive().SendAsync(Arg.Any<SaveSettingCommand>(), Arg.Any<CancellationToken>());
+
+        await App.App.SaveQueueAsync(services, wasPlaying: false, restoreDone: true);
+        await dispatcher.Received(1).SendAsync(new SaveSettingCommand(SettingKeys.QueueState, ""), Arg.Any<CancellationToken>());
     }
 }

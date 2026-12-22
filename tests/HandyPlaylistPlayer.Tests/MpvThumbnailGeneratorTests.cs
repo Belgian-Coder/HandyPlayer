@@ -53,4 +53,22 @@ public sealed class MpvThumbnailGeneratorTests : IDisposable
         File.WriteAllText(video, "a");
         Assert.False(generator.FailedBefore(1, video, out _));
     }
+
+    /// <summary>A video that was replaced by another file kept its old picture.</summary>
+    [Fact]
+    public async Task ReplacedVideo_GetsANewPicture()
+    {
+        Assert.SkipUnless(File.Exists(Path.Combine(AppContext.BaseDirectory, "libmpv-2.dll")), "needs libmpv");
+        // mpv opens a picture as a video of one frame: a 2 x 2 bitmap, no video file needed.
+        var video = Path.Combine(_dir, "replaced.bmp");
+        File.WriteAllBytes(video, Convert.FromBase64String(
+            "Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAAATCwAAEwsAAAAAAAAAAAAA/wAA/wAAAAD/AAD/AAAAAA=="));
+        var picture = Path.Combine(_dir, "1.jpg");
+        File.WriteAllText(picture, "old");
+        using var generator = Create();
+
+        await generator.PrepareAsync(1, video, lengthNeeded: true, TestContext.Current.CancellationToken);
+
+        Assert.NotEqual("old", File.ReadAllText(picture));
+    }
 }

@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.Core.Models;
 
 namespace HandyPlaylistPlayer.App.Views;
 
@@ -59,7 +60,8 @@ public partial class SettingsView : UserControl
         {
             // A modifier on its own is not a shortcut: keep waiting.
         }
-        else if (e.Key is Key.Escape or Key.Tab)
+        // Escape is the usual Emergency Stop key, so that shortcut takes it.
+        else if (e.Key == Key.Tab || e.Key == Key.Escape && vm.EditingKeybinding?.Action != nameof(KeybindingMap.Escape))
         {
             vm.CancelKeyCaptureCommand.Execute(null);
             if (e.Key == Key.Tab) return; // it goes to the next field, here and on every page

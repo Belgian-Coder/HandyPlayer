@@ -83,4 +83,14 @@ public class M3uReaderTests
             new() { Id = 2, FullPath = "/lib/Cafe\u0301/clip.mp4", Filename = "clip", Extension = ".mp4" }];
         Assert.Equal([2], M3uReader.Match(["/elsewhere/Caf\u00e9/clip.mp4"], Folder, library).Select(m => m.Id));
     }
+
+    [Fact]
+    public void SeveralWithTheName_AndNoFolderThatMatches_IsNotGuessed()
+    {
+        var notFound = new HashSet<string>();
+
+        Assert.Empty(M3uReader.Match([@"E:\old\three\intro.mp4", "intro.mp4"], Folder, Library, notFound));
+
+        Assert.Equal(2, notFound.Count);
+    }
 }
