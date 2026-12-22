@@ -78,8 +78,11 @@ public partial class PlaylistListViewModel : ObservableObject
             await LoadPlaylistItemsAsync(SelectedPlaylist);
     }
 
+    private int _loads;
+
     private async Task LoadAsync()
     {
+        var load = Interlocked.Increment(ref _loads);
         try
         {
             var playlists = await _dispatcher.QueryAsync(new GetAllPlaylistsQuery());
@@ -88,6 +91,7 @@ public partial class PlaylistListViewModel : ObservableObject
                 p.ItemCount = counts.GetValueOrDefault(p.Id);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (load != Volatile.Read(ref _loads)) return; // a newer one is on its way
                 // Clearing the list also clears the selection. The playlist that is open stays open.
                 var selectedId = SelectedPlaylist?.Id;
                 _reloading = true;
@@ -251,23 +255,30 @@ public partial class PlaylistListViewModel : ObservableObject
     {
         if (items == null || items.Count == 0 || SelectedPlaylist == null || !IsStaticPlaylist) return;
         var playlistId = SelectedPlaylist.Id; // another one can be selected while this runs
-        foreach (var item in items)
+        var ids = items.Select(i => i.Id).ToHashSet();
+        try
         {
-            try
-            {
-                await _dispatcher.SendAsync(new RemovePlaylistItemCommand(playlistId, item.Id));
-                if (SelectedPlaylist?.Id == playlistId) SelectedPlaylistItems.Remove(item);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to remove playlist item {Id}", item.Id);
-            }
+            await _dispatcher.SendAsync(new RemovePlaylistItemCommand(playlistId, [.. ids]));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to remove {Count} playlist items", ids.Count);
+            StatusText = $"Remove failed: {ex.Message}";
+            return;
+        }
+        if (SelectedPlaylist?.Id == playlistId)
+        {
+            var kept = SelectedPlaylistItems.Where(i => !ids.Contains(i.Id)).ToList();
+            SelectedPlaylistItems.Clear();
+            foreach (var item in kept) SelectedPlaylistItems.Add(item);
         }
         ApplyFilter();
         await LoadAsync();
     }
 
     public async void MoveItem(int oldIndex, int newIndex) => await MoveItemAsync(oldIndex, newIndex);
+
+    private Task _moving = Task.CompletedTask;
 
     private async Task MoveItemAsync(int oldIndex, int newIndex)
     {
@@ -281,12 +292,21 @@ public partial class PlaylistListViewModel : ObservableObject
 
         // All positions are written: removed items leave gaps, so a list index is not a position.
         var ids = SelectedPlaylistItems.Select(i => i.Id).ToList();
-        try { await _playlistRepo.ReorderItemsAsync(SelectedPlaylist.Id, ids); }
+        var playlistId = SelectedPlaylist.Id;
+        var before = _moving;
+        var moving = new TaskCompletionSource();
+        _moving = moving.Task;
+        try
+        {
+            await before; // quick moves: the last order must be written last
+            await _playlistRepo.ReorderItemsAsync(playlistId, ids);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to persist playlist reorder");
             StatusText = $"Move failed: {ex.Message}";
         }
+        finally { moving.SetResult(); }
     }
 
     [RelayCommand]

@@ -10,6 +10,7 @@ using HandyPlaylistPlayer.Core.Features.Playlists.DeletePlaylist;
 using HandyPlaylistPlayer.Core.Features.Playlists.RemovePlaylistItem;
 using HandyPlaylistPlayer.Core.Services;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
+using HandyPlaylistPlayer.Core.Features.Library.FindDuplicates;
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryItems;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
@@ -52,14 +53,14 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     private static (LibraryViewModel Vm, IDispatcher Dispatcher, IPairingRepository PairingRepo, IQueueService Queue)
-        CreateLibraryVm(List<MediaItem>? videos = null)
+        CreateLibraryVm(List<MediaItem>? videos = null, IPlaylistRepository? playlistRepo = null)
     {
         var dispatcher = Substitute.For<IDispatcher>();
         dispatcher.QueryAsync(Arg.Any<GetLibraryItemsQuery>()).Returns(videos ?? []);
         dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
         var pairingRepo = Substitute.For<IPairingRepository>();
         pairingRepo.GetAllPairingsAsync().Returns(new Dictionary<int, Pairing>());
-        var playlistRepo = Substitute.For<IPlaylistRepository>();
+        playlistRepo ??= Substitute.For<IPlaylistRepository>();
         playlistRepo.GetAllAsync().Returns(new List<Playlist>());
         var mediaRepo = Substitute.For<IMediaFileRepository>();
         var parser = Substitute.For<IFunscriptParser>();
@@ -280,7 +281,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             first.SetResult(Unit.Value);
             WaitFor(deleting);
 
-            Assert.Equal([1, 1, 1], removed);
+            Assert.Equal([1], removed);
             Assert.Equal(3, vm.SelectedPlaylistItems.Count);
         });
     }
@@ -300,6 +301,32 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             WaitFor(vm.MoveItemDownCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]));
             Assert.Equal([11, 12], saved);
+        });
+    }
+
+    [Fact]
+    public void Playlist_QuickMoves_AreSavedInOrder()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, _, repo) = SelectPlaylist(PlaylistTypes.Static);
+            var slow = new TaskCompletionSource();
+            var saved = new List<int[]>();
+            repo.ReorderItemsAsync(Arg.Any<int>(), Arg.Any<IReadOnlyList<int>>()).Returns(call =>
+            {
+                saved.Add([.. call.Arg<IReadOnlyList<int>>()]);
+                return saved.Count == 1 ? slow.Task : Task.CompletedTask;
+            });
+
+            var first = vm.MoveItemDownCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]);
+            vm.MoveItem(1, 2);
+            Assert.Single(saved); // the second one waits for the first
+            slow.SetResult();
+            WaitFor(first);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(2, saved.Count);
+            Assert.Equal([11, 12, 10], saved[1]);
         });
     }
 
@@ -482,6 +509,114 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.Contains("2 items", confirmText);
             Assert.Contains("1 paired script", confirmText);
             Assert.Equal("Deleted 1 items, 1 could not be deleted (in use, or the drive is not connected)", vm.StatusText);
+        });
+    }
+
+    private static List<MediaItem> Videos(int count) =>
+        Enumerable.Range(1, count).Select(i => new MediaItem { Id = i, FullPath = $"/v/{i:D2}.mp4", Filename = $"{i:D2}" }).ToList();
+
+    /// <summary>A scan during the question makes new rows, and the deleted video stayed in the list.</summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(40)] // these go in one step
+    public void DeleteSelected_AfterAReloadDuringTheQuestion_RemovesTheVideos(int count)
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, _, _) = CreateLibraryVm(Videos(count + 1));
+            foreach (var item in vm.Items.Take(count)) item.IsSelected = true;
+            vm.OnItemSelectionChanged();
+            dispatcher.SendAsync(Arg.Any<DeleteMediaFilesCommand>(), Arg.Any<CancellationToken>()).Returns(Enumerable.Range(1, count).ToHashSet());
+            vm.ConfirmAction = async _ =>
+            {
+                await vm.RefreshAsync();
+                Assert.Equal(count, vm.SelectedCount); // the checks stay
+                return true;
+            };
+
+            WaitFor(vm.DeleteSelectedCommand.ExecuteAsync(null));
+
+            Assert.Equal(count + 1, Assert.Single(vm.Items).MediaItem.Id);
+            Assert.False(vm.HasSelection);
+            vm.SearchText = "0";
+            vm.SearchText = "";
+            Assert.Single(vm.Items);
+        });
+    }
+
+    [Theory]
+    [InlineData(3, new[] { 3 })]    // not checked: only this one
+    [InlineData(2, new[] { 1, 2 })] // one of the checked ones
+    public void AddToPlaylist_OfTheMenu_TakesTheVideoThatWasClicked(int clicked, int[] expected)
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var playlists = Substitute.For<IPlaylistRepository>();
+            var (vm, _, _, _) = CreateLibraryVm(Videos(3), playlists);
+            vm.Items[0].IsSelected = vm.Items[1].IsSelected = true;
+            vm.MenuItem = vm.Items[clicked - 1];
+            vm.SelectedItem = null; // a reload while the menu is open
+
+            WaitFor(vm.AddToPlaylistCommand.ExecuteAsync(new Playlist { Id = 5, Name = "Mine" }));
+
+            playlists.Received(1).AddItemsBatchAsync(5, Arg.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(expected)));
+        });
+    }
+
+    [Fact]
+    public void SelectAll_SaysWhetherAllShownVideosAreChecked()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, _, _, _) = CreateLibraryVm(Videos(12));
+            vm.SearchText = "01";
+            vm.SelectAllChecked = true;
+            Assert.Equal(1, vm.SelectedCount);
+
+            vm.SearchText = "";
+            Assert.False(vm.SelectAllChecked);
+            Assert.Equal(1, vm.SelectedCount); // only the box changed
+
+            vm.SelectAllChecked = true;
+            Assert.Equal(12, vm.SelectedCount);
+        });
+    }
+
+    [Fact]
+    public void CloseDuplicates_StopsTheSearch()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, _, _) = CreateLibraryVm([]);
+            dispatcher.QueryAsync(Arg.Any<FindDuplicatesQuery>(), Arg.Any<CancellationToken>()).Returns(async call =>
+            {
+                await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+                return new List<DuplicateGroup>();
+            });
+
+            var search = vm.FindDuplicatesCommand.ExecuteAsync(null);
+            vm.CloseDuplicatesCommand.Execute(null);
+            WaitFor(search);
+
+            Assert.False(vm.IsDuplicateScan);
+            Assert.False(vm.ShowDuplicates);
+            Assert.Empty(vm.DuplicateStatus);
+        });
+    }
+
+    [Fact]
+    public void MissingScriptRelocate_AsksForAScript()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var script = new MediaItem { Id = 1, FullPath = "/missing/a.funscript", Filename = "a", IsScript = true };
+            var (vm, dispatcher, _, _) = CreateLibraryVm([]);
+            vm.PickVideoFileAction = () => Task.FromResult<string?>("/lib/a.mp4");
+            vm.PickScriptAction = () => Task.FromResult<string?>("/lib/a.funscript");
+
+            WaitFor(new MissingFileViewModel(script, vm).RelocateCommand.ExecuteAsync(null));
+
+            dispatcher.Received(1).SendAsync(new RelocateMediaFileCommand(1, "/lib/a.funscript"), Arg.Any<CancellationToken>());
         });
     }
 
@@ -718,6 +853,11 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.Contains("-125", gotPrompt);
             Assert.Equal("-125", gotDefault);
             Assert.Equal("Offset must be a whole number of milliseconds", vm.StatusText);
+
+            vm.PromptAction = (_, _) => Task.FromResult<string?>("-900"); // the player would make -500 of it
+            WaitFor(vm.SetScriptOffsetCommand.ExecuteAsync(vm.Items[0]));
+            Assert.Equal("Offset must be between -500 and 500 ms", vm.StatusText);
+            dispatcher.DidNotReceive().SendAsync(Arg.Any<UpdatePairingOffsetCommand>(), Arg.Any<CancellationToken>());
 
             vm.PromptAction = (_, _) => Task.FromResult<string?>("250");
             WaitFor(vm.SetScriptOffsetCommand.ExecuteAsync(vm.Items[0]));

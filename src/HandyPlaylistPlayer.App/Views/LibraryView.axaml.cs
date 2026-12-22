@@ -161,6 +161,7 @@ public partial class LibraryView : UserControl
             return;
         }
 
+        vm.MenuItem = vm.SelectedItem;
         PopulatePlaylistSubmenu(AddToPlaylistMenu, vm);
     }
 
@@ -172,6 +173,7 @@ public partial class LibraryView : UserControl
             return;
         }
 
+        vm.MenuItem = vm.SelectedItem;
         PopulatePlaylistSubmenu(AddToPlaylistMenuGrid, vm);
     }
 

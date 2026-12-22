@@ -57,6 +57,8 @@ public partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private bool _hasSelection;
     [ObservableProperty] private int _selectedCount;
     [ObservableProperty] private bool _selectAllChecked;
+    /// <summary>The video whose menu is open. A reload can select another one, or none, while the menu is shown.</summary>
+    [ObservableProperty] private LibraryItemViewModel? _menuItem;
     [ObservableProperty] private FunscriptDocument? _previewScript;
     [ObservableProperty] private bool _hasPreviewScript;
     [ObservableProperty] private string _lastSyncText = "";
@@ -173,6 +175,7 @@ public partial class LibraryViewModel : ObservableObject
                 _loadShown = load;
                 var selectedId = SelectedItem?.MediaItem.Id;
                 var pictures = new Dictionary<int, Avalonia.Media.Imaging.Bitmap>();
+                var selected = _allItems.Where(i => i.IsSelected).Select(i => i.MediaItem.Id).ToHashSet();
                 foreach (var old in _allItems)
                 {
                     if (old.Thumbnail is not { } picture) continue;
@@ -190,13 +193,11 @@ public partial class LibraryViewModel : ObservableObject
                         PairingConfidence = pairing?.Confidence ?? 0,
                         IsManualPairing = pairing?.IsManual ?? false,
                         IsWatched = video.WatchedAt != null,
+                        IsSelected = selected.Contains(video.Id), // a scan can end while the user checks videos
                         Thumbnail = picture
                     };
                 }).ToList();
                 foreach (var picture in pictures.Values) picture.Dispose();
-
-                // New items are always unselected — keep the checkbox in sync
-                SelectAllChecked = false;
 
                 Roots.Clear();
                 foreach (var root in roots)
@@ -274,7 +275,7 @@ public partial class LibraryViewModel : ObservableObject
             });
 
             // Run scan on thread pool to keep UI responsive
-            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(progress)));
+            await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(progress), _closing.Token));
             await LoadAsync(checkFiles: true);
             if (OnScanCompleted != null) await OnScanCompleted();
 
@@ -373,6 +374,11 @@ public partial class LibraryViewModel : ObservableObject
         return folders.Count > 0 ? folders[0].Path.LocalPath : null;
     };
 
+    private readonly CancellationTokenSource _closing = new();
+
+    /// <summary>A scan can hold the database while the position and the queue are saved.</summary>
+    public void CancelScan() => _closing.Cancel();
+
     [RelayCommand]
     private async Task AddRoot(Window window)
     {
@@ -455,15 +461,8 @@ public partial class LibraryViewModel : ObservableObject
             // Only remove from UI if the file was actually deleted
             if (gone.Contains(item.MediaItem.Id))
             {
-                var thumb = item.Thumbnail;
-                item.Thumbnail = null;
-                Items.Remove(item);
-                if (_allItems.Count > 0)
-                    _allItems.Remove(item);
-                thumb?.Dispose();
+                RemoveFromList([item.MediaItem.Id]);
                 StatusText = $"Library - {Items.Count} items";
-                UpdateEmpty();
-                UpdateSelectionState();
                 _thumbnailService.DeleteThumbnail(item.MediaItem.Id);
             }
             else
@@ -484,6 +483,7 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new ToggleWatchedCommand(item.MediaItem.Id, true));
+            item = InList(item);
             item.MediaItem.WatchedAt = DateTime.UtcNow;
             item.IsWatched = true;
             _queuePanel.MarkWatched(item.MediaItem.Id);
@@ -522,12 +522,21 @@ public partial class LibraryViewModel : ObservableObject
         StatusText = $"'{item.DisplayName}' will play next";
     }
 
+    /// <summary>The checked videos when the menu was opened on one of them, otherwise only that one.</summary>
+    private List<LibraryItemViewModel> ItemsOfMenu()
+    {
+        if (MenuItem is not { } clicked || InList(clicked).IsSelected) return Items.Where(i => i.IsSelected).ToList();
+        return [clicked];
+    }
+
+    /// <summary>The row that is shown now for the same video: a reload makes new rows.</summary>
+    private LibraryItemViewModel InList(LibraryItemViewModel item) =>
+        _allItems.FirstOrDefault(i => i.MediaItem.Id == item.MediaItem.Id) ?? item;
+
     [RelayCommand]
     private async Task CreatePlaylistAndAdd()
     {
-        var itemsToAdd = Items.Where(i => i.IsSelected).ToList();
-        if (itemsToAdd.Count == 0 && SelectedItem != null)
-            itemsToAdd = [SelectedItem];
+        var itemsToAdd = ItemsOfMenu();
         if (itemsToAdd.Count == 0) return;
 
         try
@@ -563,10 +572,7 @@ public partial class LibraryViewModel : ObservableObject
     {
         if (playlist == null) return;
 
-        // Use selected items if any, otherwise fall back to the single selected item
-        var itemsToAdd = Items.Where(i => i.IsSelected).ToList();
-        if (itemsToAdd.Count == 0 && SelectedItem != null)
-            itemsToAdd = [SelectedItem];
+        var itemsToAdd = ItemsOfMenu();
         if (itemsToAdd.Count == 0) return;
 
         try
@@ -592,6 +598,7 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new ToggleWatchedCommand(item.MediaItem.Id, false));
+            item = InList(item);
             item.MediaItem.WatchedAt = null;
             item.IsWatched = false;
             _queuePanel.MarkUnwatched(item.MediaItem.Id);
@@ -625,6 +632,7 @@ public partial class LibraryViewModel : ObservableObject
             }
 
             await _pairingRepo.UpsertAsync(item.MediaItem.Id, scriptFile.Id, isManual: true, confidence: 1.0);
+            item = InList(item);
             item.IsPaired = true;
             item.PairingConfidence = 1.0;
             item.IsManualPairing = true;
@@ -641,16 +649,18 @@ public partial class LibraryViewModel : ObservableObject
     private async Task FindDuplicates()
     {
         if (IsDuplicateScan) return;
+        using var closed = _duplicateScan = new CancellationTokenSource();
         IsDuplicateScan = true;
         DuplicateStatus = "Scanning for duplicates...";
         ShowDuplicates = true;
 
         try
         {
-            var groups = await Task.Run(() => _dispatcher.QueryAsync(new FindDuplicatesQuery()));
+            var groups = await Task.Run(() => _dispatcher.QueryAsync(new FindDuplicatesQuery(), closed.Token));
 
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (closed.IsCancellationRequested) return;
                 DuplicateGroups.Clear();
                 foreach (var g in groups)
                 {
@@ -669,6 +679,7 @@ public partial class LibraryViewModel : ObservableObject
                     : "No duplicates found";
             });
         }
+        catch (OperationCanceledException) when (closed.IsCancellationRequested) { /* the user closed it */ }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Duplicate scan failed");
@@ -676,13 +687,17 @@ public partial class LibraryViewModel : ObservableObject
         }
         finally
         {
+            _duplicateScan = null;
             IsDuplicateScan = false;
         }
     }
 
+    private CancellationTokenSource? _duplicateScan;
+
     [RelayCommand]
     private void CloseDuplicates()
     {
+        _duplicateScan?.Cancel();
         ShowDuplicates = false;
         DuplicateGroups.Clear();
         DuplicateStatus = string.Empty;
@@ -720,13 +735,21 @@ public partial class LibraryViewModel : ObservableObject
             StatusText = "Offset must be a whole number of milliseconds";
             return;
         }
+        if (offsetMs is < -500 or > 500) // the range of the slider in the player
+        {
+            StatusText = "Offset must be between -500 and 500 ms";
+            return;
+        }
         await _dispatcher.SendAsync(
             new UpdatePairingOffsetCommand(item.MediaItem.Id, pairing.ScriptFileId, offsetMs));
         StatusText = $"Saved script offset: {offsetMs} ms";
     }
 
+    private bool _showsSelection; // the box follows the videos, not the other way round
+
     partial void OnSelectAllCheckedChanged(bool value)
     {
+        if (_showsSelection) return;
         if (value)
         {
             foreach (var item in Items)
@@ -791,13 +814,12 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new ToggleWatchedCommand(selected.Select(i => i.MediaItem.Id).ToList(), watched));
-            foreach (var item in selected)
+            foreach (var item in selected.Select(InList))
             {
                 item.MediaItem.WatchedAt = watched ? DateTime.UtcNow : null;
                 item.IsWatched = watched;
-                if (watched) _queuePanel.MarkWatched(item.MediaItem.Id);
-                else _queuePanel.MarkUnwatched(item.MediaItem.Id);
             }
+            _queuePanel.MarkWatched(selected.Select(i => i.MediaItem.Id).ToHashSet(), watched);
             StatusText = $"Marked {selected.Count} items as {word}";
         }
         catch (Exception ex)
@@ -839,21 +861,13 @@ public partial class LibraryViewModel : ObservableObject
 
             var deleted = selected.Where(i => gone.Contains(i.MediaItem.Id)).ToList();
             var failedCount = selected.Count - deleted.Count;
+            RemoveFromList(deleted.Select(i => i.MediaItem.Id).ToHashSet());
             foreach (var item in deleted)
-            {
-                var thumb = item.Thumbnail;
-                item.Thumbnail = null;
-                Items.Remove(item);
-                _allItems.Remove(item);
-                thumb?.Dispose();
                 _thumbnailService.DeleteThumbnail(item.MediaItem.Id);
-            }
 
             StatusText = failedCount > 0
                 ? $"Deleted {deleted.Count} items, {failedCount} could not be deleted (in use, or the drive is not connected)"
                 : $"Deleted {deleted.Count} items";
-            UpdateEmpty();
-            UpdateSelectionState();
         }
         catch (Exception ex)
         {
@@ -893,6 +907,9 @@ public partial class LibraryViewModel : ObservableObject
         var count = Items.Count(i => i.IsSelected);
         SelectedCount = count;
         HasSelection = count > 0;
+        _showsSelection = true;
+        SelectAllChecked = count > 0 && count == Items.Count;
+        _showsSelection = false;
     }
 
     [RelayCommand]
@@ -1121,17 +1138,19 @@ public partial class LibraryViewModel : ObservableObject
     /// them as Bitmaps. Runs in the background regardless of grid view state so
     /// thumbnails are ready on disk before the user opens grid view.
     /// </summary>
-    internal void RemoveMediaItemFromList(int mediaItemId)
+    internal void RemoveMediaItemFromList(int mediaItemId) => RemoveFromList([mediaItemId]);
+
+    /// <summary>By id: a reload during a question replaced the rows that were chosen.</summary>
+    private void RemoveFromList(HashSet<int> ids)
     {
-        var matches = _allItems.Where(i => i.MediaItem.Id == mediaItemId)
-            .Union(Items.Where(i => i.MediaItem.Id == mediaItemId))
-            .ToList();
-        foreach (var vm in matches)
+        var gone = _allItems.Concat(Items).Where(i => ids.Contains(i.MediaItem.Id)).Distinct().ToList();
+        if (gone.Count > 20) Items.ReplaceAll(Items.Where(i => !ids.Contains(i.MediaItem.Id)).ToList());
+        else foreach (var item in gone) Items.Remove(item);
+        _allItems.RemoveAll(i => ids.Contains(i.MediaItem.Id));
+        foreach (var item in gone)
         {
-            var thumb = vm.Thumbnail;
-            vm.Thumbnail = null;
-            Items.Remove(vm);
-            _allItems.Remove(vm);
+            var thumb = item.Thumbnail;
+            item.Thumbnail = null;
             thumb?.Dispose();
         }
         UpdateEmpty();
@@ -1311,7 +1330,8 @@ public partial class MissingFileViewModel : ObservableObject
     [RelayCommand]
     private async Task Relocate()
     {
-        var file = _parent.PickVideoFileAction != null ? await _parent.PickVideoFileAction.Invoke() : null;
+        var pick = MediaItem.IsScript ? _parent.PickScriptAction : _parent.PickVideoFileAction;
+        var file = pick != null ? await pick() : null;
         if (file == null) return;
         try
         {

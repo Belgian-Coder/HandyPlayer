@@ -138,32 +138,32 @@
                     <ContextMenu>
                         <MenuItem Header="Play"
                                   Command="{Binding PlayItemCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Add to Queue"
                                   Command="{Binding AddToQueueCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Play Next"
                                   Command="{Binding PlayNextItemCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Add to Playlist" x:Name="AddToPlaylistMenu" />
                         <Separator />
                         <MenuItem Header="Mark as Watched"
                                   Command="{Binding MarkWatchedCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Mark as Unwatched"
                                   Command="{Binding MarkUnwatchedCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <Separator />
                         <MenuItem Header="Pair with Script..."
                                   Command="{Binding PairWithScriptCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Set Script Offset..."
                                   Command="{Binding SetScriptOffsetCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <Separator />
                         <MenuItem Header="Delete from Disk"
                                   Command="{Binding DeleteItemCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                     </ContextMenu>
                 </ListBox.ContextMenu>
                 <!-- Column headers -->
@@ -279,32 +279,32 @@
                     <ContextMenu>
                         <MenuItem Header="Play"
                                   Command="{Binding PlayItemCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Add to Queue"
                                   Command="{Binding AddToQueueCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Play Next"
                                   Command="{Binding PlayNextItemCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Add to Playlist" x:Name="AddToPlaylistMenuGrid" />
                         <Separator />
                         <MenuItem Header="Mark as Watched"
                                   Command="{Binding MarkWatchedCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Mark as Unwatched"
                                   Command="{Binding MarkUnwatchedCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <Separator />
                         <MenuItem Header="Pair with Script..."
                                   Command="{Binding PairWithScriptCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Set Script Offset..."
                                   Command="{Binding SetScriptOffsetCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                         <Separator />
                         <MenuItem Header="Delete from Disk"
                                   Command="{Binding DeleteItemCommand}"
-                                  CommandParameter="{Binding SelectedItem}" />
+                                  CommandParameter="{Binding MenuItem}" />
                     </ContextMenu>
                 </ListBox.ContextMenu>
                 <ListBox.ItemsPanel>
@@ -336,6 +336,10 @@
                                               VerticalAlignment="Center" HorizontalAlignment="Center" />
                                     <!-- Thumbnail overlays icon when available -->
                                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                    <!-- Checked in the list: the buttons for the selection act on it here too -->
+                                    <CheckBox IsChecked="{Binding IsSelected}" IsVisible="{Binding IsSelected}"
+                                              AutomationProperties.Name="Selected" Padding="0" Margin="4" MinWidth="0"
+                                              HorizontalAlignment="Left" VerticalAlignment="Top" />
                                 </Panel>
                                 <!-- Filename -->
                                 <TextBlock Grid.Row="1" Text="{Binding DisplayName}"

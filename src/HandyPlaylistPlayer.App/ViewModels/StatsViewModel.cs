@@ -47,8 +47,11 @@ public partial class StatsViewModel : ObservableObject
     [RelayCommand]
     public Task Refresh() => Task.Run(LoadAsync);
 
+    private int _loads;
+
     private async Task LoadAsync()
     {
+        var load = Interlocked.Increment(ref _loads);
         try
         {
             var videos = await _mediaFileRepo.GetAllVideosAsync();
@@ -65,6 +68,7 @@ public partial class StatsViewModel : ObservableObject
 
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (load != Volatile.Read(ref _loads)) return; // a newer one is on its way
                 TotalVideos = videos.Count;
                 TotalScripts = scripts.Count;
                 PairedCount = pairedIds.Count;

@@ -154,9 +154,30 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
         Assert.Equal(1, library.SelectedCount);
         library.SearchText = "";
         Assert.Equal(2, library.SelectedCount);
-        await library.RefreshAsync();
+        await library.RefreshAsync(); // a scan in the background does this too
+        Assert.Equal(2, library.SelectedCount);
+        library.Items[0].IsSelected = library.Items[1].IsSelected = false;
+        library.OnItemSelectionChanged();
         Assert.False(library.HasSelection);
     }, nameof(SelectionBar_OnlyCountsVideosThatAreShown));
+
+    /// <summary>"Delete" and the other buttons for the selection work in the grid too, so it must show what is checked.</summary>
+    [Fact]
+    public Task CheckedVideo_ShowsItInTheGrid() => InGridAsync((d, library, grid) =>
+    {
+        library.Items[1].IsSelected = true;
+        library.OnItemSelectionChanged();
+        UiDriver.Pump();
+        d.Screenshot("checked card");
+        CheckBox Box(int i) => Assert.Single(grid.ContainerFromIndex(i)!.GetVisualDescendants().OfType<CheckBox>());
+        Assert.False(Box(0).IsVisible);
+        Assert.True(Box(1).IsEffectivelyVisible);
+        Box(1).IsChecked = false;
+        UiDriver.Pump();
+        Assert.False(library.Items[1].IsSelected);
+        Assert.False(library.HasSelection);
+        return Task.CompletedTask;
+    }, nameof(CheckedVideo_ShowsItInTheGrid));
 
     [Fact]
     public Task LeavingThePage_FreesThePictures_AndComingBackShowsThem() => InGridAsync(async (d, library, _) =>
