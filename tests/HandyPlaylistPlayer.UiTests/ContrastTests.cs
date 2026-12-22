@@ -19,6 +19,8 @@ public sealed class ContrastTests(UiFixture ui)
         await d.ClickAsync("Nav.Patterns");
         var nav = d.Find("Nav.Patterns");
         var connect = d.Find("Pattern.Connect");
+        var thumbs = d.Window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Thumb>()
+            .Where(t => t.FindAncestorOfType<Slider>() is { IsEffectivelyVisible: true } slider && slider.FindAncestorOfType<HandyPlaylistPlayer.App.Views.PatternModeView>() != null).ToList();
         var low = new List<string>();
         var stop = d.Window.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("btn-danger") && b.IsEffectivelyVisible);
         MoveTo(stop);
@@ -31,6 +33,8 @@ public sealed class ContrastTests(UiFixture ui)
                 d.Window.MouseMove(new(700, 20));
                 Check(accent.Name, "selected page", nav);
                 Check(accent.Name, "Connect", connect);
+                var thumb = thumbs.First(t => t.IsEffectivelyVisible);
+                if ((thumb.Background as ISolidColorBrush)?.Color != accent.Primary) low.Add($"{accent.Name}, slider: {thumb.Background}");
                 MoveTo(connect);
                 Check(accent.Name, "Connect, mouse over", connect);
                 d.Screenshot(accent.Name);

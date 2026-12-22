@@ -63,6 +63,11 @@ public static class AccentColors
         res["SystemControlHighlightListAccentLowBrush"]    = _listAccentLow;
         res["SystemControlHighlightListAccentMediumBrush"] = _listAccentMedium;
         res["SystemControlHighlightListAccentHighBrush"]   = _listAccentHigh;
+        // The same for the sliders, which otherwise keep the blue of the operating system.
+        foreach (var key in (string[])["SliderThumbBackground", "SliderThumbBackgroundPointerOver", "SliderTrackValueFill", "SliderTrackValueFillPointerOver"])
+            res[key] = _primaryBrush;
+        foreach (var key in (string[])["SliderThumbBackgroundPressed", "SliderTrackValueFillPressed"])
+            res[key] = _darkBrush;
     }
 
     public static AccentColorOption GetByName(string? name) =>

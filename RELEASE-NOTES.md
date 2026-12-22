@@ -9,7 +9,8 @@ dependencies.
 - All player buttons can now be reached in a small window with the queue open. The bar
   uses a second line when it needs one. Before, the script, picture and audio buttons and
   the volume fell off the edge.
-- Text and icons on the accent color are now readable in every theme.
+- Text and icons on the accent color are now readable in every theme, and sliders follow
+  the accent color.
 - The main button and Emergency Stop keep their color when the mouse is on them. They
   turned gray.
 - The button for audio and subtitles has its own icon, and the picture sliders show their
