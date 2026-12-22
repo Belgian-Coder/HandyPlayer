@@ -433,6 +433,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
     [InlineData(".DS_Store")]
     [InlineData("desktop.ini")]
     [InlineData("Thumbs.db")]
+    [InlineData("folder")]
     public async Task Scan_OfAnEmptyFolder_KeepsTheVideosOfTheDriveThatIsGone(string? systemFile)
     {
         var path = FilePath("lib", "a.mp4");
@@ -441,7 +442,8 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         var id = (await _media.GetByPathAsync(path))!.Id;
         await _media.SaveLastPositionAsync(id, 1234);
         File.Delete(path);
-        if (systemFile != null) FilePath("lib", systemFile);
+        if (systemFile is "folder") Directory.CreateDirectory(Path.Combine(_dir, "lib", "videos")); // the drive is one lower
+        else if (systemFile != null) FilePath("lib", "videos", systemFile);
 
         await Scan(rootId);
         Assert.Equal(1234, (await _media.GetByIdAsync(id))!.LastPositionMs);

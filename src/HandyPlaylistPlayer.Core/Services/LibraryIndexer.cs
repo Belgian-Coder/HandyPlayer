@@ -266,19 +266,30 @@ public class LibraryIndexer(
     }
 
     /// <summary>
-    /// False when it is gone or empty: the folder of a drive that is not mounted can stay behind, empty or with only a
-    /// file that the system put there, such as .DS_Store or desktop.ini.
+    /// False when it is gone or empty: the folder of a drive that is not mounted can stay behind, with nothing but empty
+    /// folders or a file that the system put there, such as .DS_Store or desktop.ini.
     /// </summary>
     public static bool HoldsFiles(string folder, IFileSystem? fileSystem = null)
     {
-        try
-        {
-            return (fileSystem ?? new FileSystem()).DirectoryInfo.New(folder).EnumerateFileSystemInfos()
-                .Any(entry => entry.Attributes.HasFlag(FileAttributes.Directory)
-                    || (entry.Name[0] != '.' && (entry.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0
-                        && !SystemFiles.Contains(entry.Name)));
-        }
+        try { return HoldsFiles((fileSystem ?? new FileSystem()).DirectoryInfo.New(folder)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool HoldsFiles(IDirectoryInfo folder)
+    {
+        var folders = new List<IDirectoryInfo>();
+        foreach (var entry in folder.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = true }))
+        {
+            if (entry.Attributes.HasFlag(FileAttributes.Directory))
+            {
+                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint)) return true; // a link, not followed: it can go round
+                if (entry is IDirectoryInfo sub) folders.Add(sub);
+            }
+            else if (entry.Name[0] != '.' && (entry.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0
+                     && !SystemFiles.Contains(entry.Name))
+                return true;
+        }
+        return folders.Any(sub => HoldsFiles(sub.FullName, sub.FileSystem));
     }
 
     // On a network share they can have lost their attributes.
