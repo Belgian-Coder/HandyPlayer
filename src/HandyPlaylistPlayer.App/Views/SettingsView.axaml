@@ -184,16 +184,17 @@
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Handy Connection Key" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                                 <Grid ColumnDefinitions="*,Auto,Auto">
-                                    <TextBox Grid.Column="0" Text="{Binding ConnectionKey}"
+                                    <TextBox x:Name="ConnectionKeyBox" Grid.Column="0" Text="{Binding ConnectionKey}"
                                              AutomationProperties.AutomationId="Settings.ConnectionKey"
                                              PlaceholderText="Enter your connection key" />
                                     <Button Grid.Column="1" Content="Save" Margin="8,0,0,0"
                                             Command="{Binding SaveConnectionKeyCommand}" />
-                                    <Button Grid.Column="2" Content="Connect" Margin="8,0,0,0" Classes="btn-primary"
+                                    <Button Grid.Column="2" Content="Save and Connect" Margin="8,0,0,0" Classes="btn-primary"
                                             AutomationProperties.AutomationId="Settings.Connect"
                                             Command="{Binding SaveKeyAndConnectCommand}" />
                                 </Grid>
-                                <TextBlock Text="{Binding ConnectionKeyHint}" FontSize="{StaticResource FontSizeBody}" TextWrapping="Wrap"
+                                <TextBlock Text="You find the key in the Handy app or at handyfeeling.com." FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ConnectionKeyHint}" FontWeight="SemiBold" FontSize="{StaticResource FontSizeBody}" TextWrapping="Wrap"
                                            IsVisible="{Binding ConnectionKeyHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             </StackPanel>
                         </Border>

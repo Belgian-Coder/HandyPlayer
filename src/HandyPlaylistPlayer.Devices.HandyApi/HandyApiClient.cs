@@ -78,7 +78,7 @@ public class HandyApiClient : IDeviceBackend
     public void SetProtocol(HandyProtocol protocol)
     {
         _nextProtocol = protocol;
-        if (ConnectionState is DeviceConnectionState.Connected or DeviceConnectionState.Connecting)
+        if (ConnectionState != DeviceConnectionState.Disconnected)
         {
             if (protocol != _protocol)
                 _logger.LogInformation("Handy protocol {Protocol} will be used from the next connect", protocol);
@@ -225,6 +225,7 @@ public class HandyApiClient : IDeviceBackend
                 BeginStop();
         }
         catch (Exception ex) { _logger.LogDebug(ex, "Error stopping playback during disconnect"); }
+        CancelReconnect(); // a stop that failed just now may have started one
 
         DeviceInfo = null;
         DeviceStatus = null;
@@ -410,6 +411,7 @@ public class HandyApiClient : IDeviceBackend
     private async Task SendHsspStopAsync(HttpClient client, Func<bool> stillWanted, CancellationToken ct,
         int attempts = StopAttempts)
     {
+        var connectionLost = false;
         for (var attempt = 1; attempt <= attempts && stillWanted(); attempt++)
         {
             try
@@ -424,16 +426,23 @@ public class HandyApiClient : IDeviceBackend
                     _lastStopFailed = false;
                     return;
                 }
+                connectionLost = error.IsDeviceUnreachable;
                 _logger.LogWarning("HSSP stop attempt {Attempt}/{Max} failed: {Body}", attempt, attempts, body);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (ObjectDisposedException) { return; }
             catch (Exception ex)
             {
+                connectionLost = true;
                 _logger.LogWarning(ex, "HSSP stop attempt {Attempt}/{Max} failed", attempt, attempts);
             }
             if (attempt < attempts) await Task.Delay(200 * attempt, ct);
-            else _lastStopFailed = true;
+            else
+            {
+                _lastStopFailed = true;
+                // The device plays the script by itself: reconnect, so that the stop is sent again when it is back.
+                if (connectionLost && _protocol == HandyProtocol.HSSP) TryAutoReconnect();
+            }
         }
     }
 
@@ -565,7 +574,11 @@ public class HandyApiClient : IDeviceBackend
             drift, HsspMaxDriftMs, mediaTimeMs);
         try
         {
-            using (await client.PutAsync("hssp/stop", null, ct)) { }
+            using (var stop = await client.PutAsync("hssp/stop", null, ct))
+            {
+                var error = HandyApiException.FromResponse(stop, await stop.Content.ReadAsStringAsync(ct));
+                if (error is { IsDeviceOffline: true }) throw error;
+            }
             await SendHsspPlayAsync(client, mediaTimeMs, epoch, attempts: 1, ct);
             _hsspResyncFailures = 0;
             _consecutiveFailures = 0;
@@ -619,8 +632,8 @@ public class HandyApiClient : IDeviceBackend
     /// </summary>
     private void OnHsspSendFailed(Exception ex)
     {
-        if (ex is HandyApiException { IsDeviceUnreachable: true }) TryAutoReconnect();
-        else if (ex is not HandyApiException) OnSendFailed();
+        if (ex is HandyApiException { IsDeviceOffline: true }) TryAutoReconnect();
+        else if (ex is not HandyApiException { IsDeviceUnreachable: false }) OnSendFailed();
     }
 
     /// <summary>A newer start or stop replaced this command. Not retried by RetryAsync.</summary>
@@ -909,6 +922,8 @@ public class HandyApiClient : IDeviceBackend
         var ct = cts.Token;
         try
         {
+            // The coordinator starts the device again after it has set up the script; no resync before that.
+            lock (_hsspStateLock) _hsspPlaying = false;
             SetConnectionState(DeviceConnectionState.Connecting);
             _logger.LogWarning("Auto-reconnect triggered after {Failures} consecutive failures", _consecutiveFailures);
 

@@ -42,6 +42,12 @@ public partial class SettingsView : UserControl
             var sv = tab.FindDescendantOfType<ScrollViewer>();
             sv?.ScrollToHome();
         }
+
+        if (DataContext is SettingsViewModel { FocusConnectionKey: true } vm)
+        {
+            vm.FocusConnectionKey = false;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => ConnectionKeyBox.Focus(), Avalonia.Threading.DispatcherPriority.Background);
+        }
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)

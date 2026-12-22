@@ -19,6 +19,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private volatile bool _playRequested;
     private int _stopCount;
     private int _connecting; // > 0 while ConnectDeviceAsync runs
+    private CancellationTokenSource? _syncCts;
+    private Task _syncTask = Task.CompletedTask;
+    private volatile bool _mediaEnding; // the end of the video is being handled: a reconnect must not start the device
     private IMediaPlayer? _mediaPlayer;
     private IDeviceBackend? _deviceBackend;
     private FunscriptDocument? _currentScript;
@@ -98,6 +101,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         _logger.LogInformation("LoadAsync: video={Video}, script={Script}", videoPath, scriptPath ?? "(none)");
 
+        CancelDeviceSync();
         await _loadLock.WaitAsync(ct);
         try
         {
@@ -209,6 +213,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     public async Task LoadPatternAsync(FunscriptDocument pattern, CancellationToken ct = default)
     {
+        CancelDeviceSync();
         await _loadLock.WaitAsync(ct);
         try
         {
@@ -269,32 +274,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
         if (!IsLatest(intent)) return;
 
-        if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected && _currentScript != null)
-        {
-            try
-            {
-                if (IsStreamingMode)
-                {
-                    _logger.LogInformation("Starting streaming tick engine (HDSP mode)");
-                    StartStreamingEngine(intent);
-                }
-                else
-                {
-                    var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
-                    _logger.LogInformation("Calling StartPlaybackAsync (HSSP mode) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
-                    await _deviceBackend.StartPlaybackAsync(pos);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to start device playback");
-            }
-        }
-        else
-        {
+        var sync = Volatile.Read(ref _syncTask);
+        if (!IsDeviceReady)
             _logger.LogWarning("Device playback NOT started: connected={Conn}, hasScript={Script}",
                 _deviceBackend?.ConnectionState, _currentScript != null);
-        }
+        else if (sync.IsCompleted)
+            await StartDeviceAsync(intent);
+        else
+            _ = StartDeviceAfterSyncAsync(sync, intent); // the script is not on the device yet
 
         if (IsLatest(intent))
             SetState(PlaybackState.Playing);
@@ -541,7 +528,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             await _deviceBackend.ConnectAsync(ct);
             _logger.LogInformation("ConnectDeviceAsync: device state after connect = {State}", _deviceBackend.ConnectionState);
-            await SyncDeviceAsync(reconnected: false, ct);
+            await StartDeviceSync(ct);
         }
         finally
         {
@@ -550,38 +537,44 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     }
 
     /// <summary>
-    /// Brings a device that just (re)connected in line with the player: loads the current script and starts it when
-    /// the video plays. After a reconnect it also stops a device that kept playing its script while the user paused.
+    /// Brings a device that just (re)connected in line with the player: stops a device that went on with its script
+    /// while the video does not play, loads the current script, and starts it when the video plays. Runs beside the
+    /// player, so a slow network blocks neither Play nor opening another video.
     /// </summary>
-    private async Task SyncDeviceAsync(bool reconnected, CancellationToken ct = default)
+    private Task StartDeviceSync(CancellationToken ct = default)
     {
-        await _loadLock.WaitAsync(ct); // not between the steps of loading another video
+        CancelDeviceSync();
+        var sync = SyncDeviceAsync(ct);
+        Volatile.Write(ref _syncTask, sync);
+        return sync;
+    }
+
+    private async Task SyncDeviceAsync(CancellationToken ct)
+    {
+        using var sync = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Interlocked.Exchange(ref _syncCts, sync);
+        var intent = Volatile.Read(ref _intent);
         try
         {
-            if (_deviceBackend?.ConnectionState != DeviceConnectionState.Connected || _currentScript == null) return;
+            if (!IsStreamingMode && !DeviceShouldPlay && _deviceBackend is { } device)
+                await device.StopPlaybackAsync(CancellationToken.None);
 
-            await _deviceBackend.SetupScriptAsync(_currentScript, ct);
-            _logger.LogInformation("Script set up after the device connected (reconnected={Reconnected})", reconnected);
+            // Not between the steps of loading another video.
+            await _loadLock.WaitAsync(sync.Token);
+            _loadLock.Release();
+            if (!IsDeviceReady) return;
 
-            var intent = Volatile.Read(ref _intent);
-            if (_playRequested && State == PlaybackState.Playing && (_mediaPlayer != null || IsPatternOnlyMode()))
-            {
-                if (IsStreamingMode)
-                {
-                    StartStreamingEngine(intent);
-                }
-                else
-                {
-                    var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
-                    await _deviceBackend.StartPlaybackAsync(pos, ct);
-                }
-                _logger.LogInformation("Device playback started at {Position}ms after connect (offset={Offset}ms)",
-                    CurrentPositionMs, TransformSettings.OffsetMs);
-            }
-            else if (reconnected && !IsStreamingMode && IsLatest(intent))
-            {
-                await _deviceBackend.StopPlaybackAsync(ct);
-            }
+            await _deviceBackend!.SetupScriptAsync(_currentScript!, sync.Token);
+            _logger.LogInformation("Script set up after the device connected");
+
+            // A play that came after this sync began starts the device itself, see PlayAsync.
+            if (IsLatest(intent) && DeviceShouldPlay && State is (PlaybackState.Playing or PlaybackState.Buffering)
+                && (_mediaPlayer != null || IsPatternOnlyMode()))
+                await StartDeviceAsync(intent);
+        }
+        catch (OperationCanceledException) when (sync.IsCancellationRequested)
+        {
+            _logger.LogDebug("Device sync cancelled: another video, another connect or a disconnect came first");
         }
         catch (Exception ex)
         {
@@ -589,12 +582,53 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
         finally
         {
-            _loadLock.Release();
+            Interlocked.CompareExchange(ref _syncCts, null, sync);
         }
+    }
+
+    private void CancelDeviceSync()
+    {
+        try { Volatile.Read(ref _syncCts)?.Cancel(); }
+        catch (ObjectDisposedException) { /* just finished */ }
+    }
+
+    private bool DeviceShouldPlay => _playRequested && !_mediaEnding;
+    private bool IsDeviceReady => _deviceBackend?.ConnectionState == DeviceConnectionState.Connected && _currentScript != null;
+
+    /// <summary>Starts the device at the current position. A stop or disconnect that came just before still wins.</summary>
+    private async Task StartDeviceAsync(int intent)
+    {
+        if (!IsLatest(intent) || !IsDeviceReady || _deviceBackend is not { } device) return;
+        try
+        {
+            if (IsStreamingMode)
+            {
+                _logger.LogInformation("Starting streaming tick engine (HDSP mode)");
+                StartStreamingEngine(intent);
+                return;
+            }
+
+            var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
+            _logger.LogInformation("Starting device playback (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
+            await device.StartPlaybackAsync(pos);
+            if ((!IsLatest(intent) && !_playRequested) || device.ConnectionState == DeviceConnectionState.Disconnected)
+                await device.StopPlaybackAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to start device playback");
+        }
+    }
+
+    private async Task StartDeviceAfterSyncAsync(Task sync, int intent)
+    {
+        await sync; // never throws
+        if (DeviceShouldPlay) await StartDeviceAsync(intent);
     }
 
     public async Task DisconnectDeviceAsync()
     {
+        CancelDeviceSync();
         await StopStreamingEngineAsync();
         if (_deviceBackend != null)
             await _deviceBackend.DisconnectAsync();
@@ -681,6 +715,19 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (_isPatternMode) return;
 
         var intent = Volatile.Read(ref _intent);
+        _mediaEnding = true;
+        try
+        {
+            await EndMediaAsync(intent);
+        }
+        finally
+        {
+            _mediaEnding = false;
+        }
+    }
+
+    private async Task EndMediaAsync(int intent)
+    {
         await StopStreamingEngineAsync();
 
         StopUnreachableDevice();
@@ -714,7 +761,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         DeviceStateChanged?.Invoke(this, state);
         // The backend reconnected by itself. ConnectDeviceAsync does this step on its own.
         if (state == DeviceConnectionState.Connected && Volatile.Read(ref _connecting) == 0)
-            _ = SyncDeviceAsync(reconnected: true);
+            _ = StartDeviceSync();
     }
 
     public void Dispose()

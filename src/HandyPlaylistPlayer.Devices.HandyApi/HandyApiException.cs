@@ -12,6 +12,9 @@ public sealed class HandyApiException : Exception
     /// <summary>True when the device or the server cannot be reached, so commands do not arrive.</summary>
     public bool IsDeviceUnreachable { get; }
 
+    /// <summary>The server itself says that the device is not connected.</summary>
+    public bool IsDeviceOffline { get; private init; }
+
     private HandyApiException(string message, bool isDeviceUnreachable) : base(message)
         => IsDeviceUnreachable = isDeviceUnreachable;
 
@@ -32,7 +35,8 @@ public sealed class HandyApiException : Exception
                         : error.TryGetProperty("name", out var n) ? n.ToString() : "no details";
                     var offline = error.TryGetProperty("connected", out var con) && con.ValueKind == JsonValueKind.False;
                     // 1001/1002: device timeout and device not connected.
-                    return new HandyApiException($"Handy error {code}: {text}", offline || code is 1001 or 1002);
+                    offline |= code is 1001 or 1002;
+                    return new HandyApiException($"Handy error {code}: {text}", offline) { IsDeviceOffline = offline };
                 }
             }
             catch (JsonException) { /* not an API error body — judge by status code */ }

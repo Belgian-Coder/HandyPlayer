@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
@@ -231,6 +232,23 @@ public class DeviceSafetyTests
     }
 
     [Fact]
+    public async Task Hssp_StopThatNeverArrives_StartsReconnect_SoItCanBeSentAgain()
+    {
+        var offline = false;
+        var api = new FakeApi(command => Task.FromResult(Volatile.Read(ref offline) && command == "stop" ? NotConnected : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+
+        await client.StopPlaybackAsync(Ct);
+        Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
+
+        await client.DisconnectAsync();
+        Assert.Equal(DeviceConnectionState.Disconnected, client.ConnectionState);
+    }
+
+    [Fact]
     public async Task Hssp_DeviceOffline_StartsReconnect_AtTheFirstRefusedResync()
     {
         var offline = false;
@@ -243,7 +261,41 @@ public class DeviceSafetyTests
         await client.ResyncAsync(60_000, Ct); // large drift: stop and play again
 
         Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
+        var before = api.Commands.Count;
+        await client.ResyncAsync(90_000, Ct); // nothing until the script is on the device again
+        Assert.Equal(before, api.Commands.Count);
         await client.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task Hssp_DeviceOffline_IsNoticedByTheClockCorrectionEveryTenSeconds()
+    {
+        var api = new FakeApi(command => Task.FromResult(command == "synctime" ? NotConnected : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        typeof(HandyApiClient).GetField("_hsspLastResyncTicks", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(client, System.Diagnostics.Stopwatch.GetTimestamp() - 11 * System.Diagnostics.Stopwatch.Frequency);
+
+        await client.ResyncAsync(0, Ct);
+
+        Assert.Equal(1, api.Count("synctime"));
+        Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task ProtocolChange_AfterTheConnectionFailed_StillStopsInHssp()
+    {
+        var api = new FakeApi(command => command == "mode:1" ? throw new HttpRequestException("down") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.False(await client.ConnectAsync(Ct));
+        Assert.Equal(DeviceConnectionState.Error, client.ConnectionState);
+
+        client.SetProtocol(HandyProtocol.HDSP);
+        await client.StopPlaybackAsync(Ct);
+
+        Assert.Equal(1, api.Count("stop"));
     }
 
     [Fact]

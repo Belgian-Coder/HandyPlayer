@@ -737,7 +737,8 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    // Concurrent: on a bad network a stop can take long, and the button must work again meanwhile.
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task EmergencyStopAction()
     {
         try
@@ -890,7 +891,6 @@ public partial class PlayerViewModel : ObservableObject
             var savedKey = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.ConnectionKey));
             if (string.IsNullOrWhiteSpace(savedKey))
             {
-                DeviceStatus = "Enter your connection key first";
                 OnConnectionKeyMissing?.Invoke();
                 return;
             }

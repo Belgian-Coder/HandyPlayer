@@ -167,6 +167,7 @@ public sealed class AppJourneyTests(UiFixture ui)
 
         await d.WaitUntilAsync(() => d.Main.OverlayPage is SettingsViewModel, "settings open");
         await d.WaitUntilAsync(() => d.TryFind("Settings.ConnectionKey") != null, "connection key field visible");
+        await d.WaitUntilAsync(() => d.Find("Settings.ConnectionKey").IsFocused, "focus in the key field");
         await d.ClickAsync("Settings.Connect"); // still empty: says what is missing, does not connect
         Assert.Equal("Enter your connection key first.", ((SettingsViewModel)d.Main.OverlayPage!).ConnectionKeyHint);
         d.Screenshot("key-field");
@@ -178,17 +179,17 @@ public sealed class AppJourneyTests(UiFixture ui)
     [Fact]
     public Task EmergencyStop_IsReachableFromEveryPage() => ui.RunAsync(async d =>
     {
-        foreach (var page in new[] { "Nav.Library", "Nav.Playlists", "Nav.Patterns", "Nav.Settings", "Nav.Statistics" })
+        foreach (var page in new[] { "Nav.NowPlaying", "Nav.Library", "Nav.Playlists", "Nav.Patterns", "Nav.Settings", "Nav.Statistics" })
         {
             await d.ClickAsync(page);
             await d.WaitUntilAsync(() => d.TryFind("Sidebar.EmergencyStop") != null, $"stop button on {page}");
+            Assert.True(d.Find("Sidebar.EmergencyStop").Bounds.Height >= 44);
             ui.Device.Calls.Clear();
             await d.ClickAsync("Sidebar.EmergencyStop");
             await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), $"device emergency stop from {page}");
         }
         await d.ClickAsync("Nav.NowPlaying");
-        Assert.Null(d.TryFind("Sidebar.EmergencyStop"));
-        Assert.NotNull(d.TryFind("Player.EmergencyStop"));
+        Assert.True(d.Find("Player.EmergencyStop").Bounds.Height >= 44);
     });
 
     /// <summary>Opens Settings → Keys and returns the capture button for the PlayPause binding.</summary>

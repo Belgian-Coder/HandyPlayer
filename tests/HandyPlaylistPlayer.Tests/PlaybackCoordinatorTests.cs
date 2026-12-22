@@ -281,6 +281,66 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public async Task EndOfVideo_WhileTheConnectionIsLost_StopsTheDevice_AndAReconnectDoesNotStartIt()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        RaiseConnection(DeviceConnectionState.Connecting);
+        _backend.ClearReceivedCalls();
+
+        _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty);
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+
+        RaiseConnection(DeviceConnectionState.Connected);
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("disconnect", 0)]
+    [InlineData("pause", 0)]
+    [InlineData("other video", 0)]
+    [InlineData("pause and play", 1)]
+    public async Task DuringTheScriptSetupOfAReconnect_TheLastActionWins(string action, int starts)
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        RaiseConnection(DeviceConnectionState.Connecting);
+        _backend.ClearReceivedCalls();
+        var setup = new TaskCompletionSource();
+        _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>())
+            .Returns(c => setup.Task.WaitAsync(c.Arg<CancellationToken>()));
+        RaiseConnection(DeviceConnectionState.Connected); // the setup now hangs on a slow network
+
+        if (action == "disconnect")
+        {
+            await _coordinator.DisconnectDeviceAsync();
+            _backend.ConnectionState.Returns(DeviceConnectionState.Disconnected);
+        }
+        else if (action == "other video") await _coordinator.LoadAsync("other.mp4", null);
+        else await _coordinator.PauseAsync();
+        if (action == "pause and play") await _coordinator.PlayAsync();
+        setup.SetResult();
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        await _backend.Received(starts).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Reconnect_WhileTheVideoBuffers_StartsTheDeviceAgain()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        RaiseConnection(DeviceConnectionState.Connecting);
+        _player.StateChanged += Raise.EventWith(_player, new PlaybackStateChangedEventArgs(PlaybackState.Buffering));
+        Assert.Equal(PlaybackState.Buffering, _coordinator.State);
+        _backend.ClearReceivedCalls();
+
+        RaiseConnection(DeviceConnectionState.Connected);
+
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Reconnect_WhileTheVideoPlays_StartsTheDeviceAgain()
     {
         await LoadScriptAsync();
@@ -294,12 +354,19 @@ public class PlaybackCoordinatorTests
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Reconnect_WhilePaused_StopsTheDevice()
+    [Theory]
+    [InlineData("paused")]
+    [InlineData("setup fails")]
+    [InlineData("no script")]
+    public async Task Reconnect_WhileNothingPlays_StopsTheDevice(string situation)
     {
         await LoadScriptAsync();
         await _coordinator.PlayAsync();
         RaiseConnection(DeviceConnectionState.Connecting);
+        if (situation == "no script") await _coordinator.LoadAsync("other.mp4", null);
+        if (situation == "setup fails")
+            _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromException(new HttpRequestException("upload failed")));
         await _coordinator.PauseAsync();
         _backend.ClearReceivedCalls();
 

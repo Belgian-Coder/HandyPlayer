@@ -1235,7 +1235,10 @@ public partial class SettingsViewModel : ObservableObject
         }
         await SaveConnectionKey();
         ConnectionKeyHint = "Connecting...";
-        if (_playerViewModel.ConnectDeviceCommand.IsRunning) return;
+        // Wait for a connect that is already running, then stop the device on the old key before using the new one.
+        if (_playerViewModel.ConnectDeviceCommand.ExecutionTask is { IsCompleted: false } running) await running;
+        if (_handyClient.ConnectionState is Core.Models.DeviceConnectionState.Connected or Core.Models.DeviceConnectionState.Connecting)
+            await _playerViewModel.DisconnectDeviceCommand.ExecuteAsync(null);
         await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
         ConnectionKeyHint = _handyClient.ConnectionState == Core.Models.DeviceConnectionState.Connected
             ? "Connected."
@@ -1244,10 +1247,15 @@ public partial class SettingsViewModel : ObservableObject
 
     private const int ConnectionTabIndex = 1;
 
+    /// <summary>The page puts the focus in the key field when it opens, then clears this.</summary>
+    public bool FocusConnectionKey { get; set; }
+
     public void ShowConnectionTab()
     {
+        FocusConnectionKey = true;
         SelectedTabIndex = ConnectionTabIndex;
-        ConnectionKeyHint = "Enter your connection key, then click Connect.";
+        SelectedBackendIndex = 0; // the key field is hidden for the other backend
+        ConnectionKeyHint = "Enter your connection key, then click Save and Connect.";
     }
 
     [RelayCommand]
