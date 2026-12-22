@@ -19,7 +19,7 @@ public partial class PatternModeViewModel : ObservableObject
     private FunscriptDocument? _pattern;
     private string _playingText = string.Empty;
 
-    [ObservableProperty] private string _statusText = "Pattern Mode";
+    [ObservableProperty] private string _statusText = string.Empty;
     [ObservableProperty] private PatternType _selectedPattern = PatternType.Sine;
     [ObservableProperty] private double _frequency = 1.0;
     [ObservableProperty] private int _amplitudeMin;
@@ -28,15 +28,20 @@ public partial class PatternModeViewModel : ObservableObject
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private string _seedText = string.Empty;
 
+    /// <summary>For the state of the device and the Connect button.</summary>
+    public PlayerViewModel Player { get; }
+
     public PatternType[] AvailablePatterns { get; } = Enum.GetValues<PatternType>();
 
     public PatternModeViewModel(
         IDispatcher dispatcher,
         IPlaybackCoordinator coordinator,
+        PlayerViewModel player,
         ILogger<PatternModeViewModel> logger)
     {
         _dispatcher = dispatcher;
         _coordinator = coordinator;
+        Player = player;
         _logger = logger;
 
         // The pattern also stops when it ends, on an emergency stop, or when a video is started.

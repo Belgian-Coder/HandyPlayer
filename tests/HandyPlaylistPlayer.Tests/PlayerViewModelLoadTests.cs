@@ -146,6 +146,40 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.False(_player.IsVideoPlaying);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpenScript_KeepsThePositionAndWhetherItPlays(bool playing)
+    {
+        CreateViewModel();
+        Select(Item(1));
+        await Pump();
+        _coordinator.State.Returns(playing ? PlaybackState.Playing : PlaybackState.Paused);
+        _dispatcher.ClearReceivedCalls();
+        var done = Task.CompletedTask;
+
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekPosition = 42_000;
+            done = _player.UseScriptAsync("/v/other.funscript");
+        });
+        await Pump();
+        await done;
+
+        await _dispatcher.Received(1).SendAsync(new LoadMediaCommand("/v/1.mp4", "/v/other.funscript"), Arg.Any<CancellationToken>());
+        await _dispatcher.Received(1).SendAsync(new SeekCommand(42_000), Arg.Any<CancellationToken>());
+        await _dispatcher.Received(playing ? 1 : 0).SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task OpenScript_WithoutAVideo_SaysWhatToDo()
+    {
+        CreateViewModel();
+        await _player.UseScriptAsync("/v/other.funscript");
+        Assert.Contains("Open a video first", _player.ErrorText, StringComparison.Ordinal);
+        Assert.Empty(_player.ScriptName);
+    }
+
     [Fact]
     public async Task SkippingDuringALoad_PlaysOnlyTheLastTrack()
     {

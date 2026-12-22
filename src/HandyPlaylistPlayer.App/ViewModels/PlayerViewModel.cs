@@ -69,15 +69,25 @@ public partial class PlayerViewModel : ObservableObject
     [ObservableProperty] private double _seekPosition;
     [ObservableProperty] private double _seekMaximum = 100;
     [ObservableProperty] private double _volume = 0.8;
-    [ObservableProperty] private string _currentVideoPath = string.Empty;
-    [ObservableProperty] private string _currentScriptPath = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VideoName))]
+    private string _currentVideoPath = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ScriptName))]
+    private string _currentScriptPath = string.Empty;
+    public string VideoName => Path.GetFileName(CurrentVideoPath);
+    public string ScriptName => CurrentVideoPath.Length == 0 ? ""
+        : CurrentScriptPath.Length == 0 ? "No script"
+        : $"Script: {Path.GetFileName(CurrentScriptPath)}{(CurrentScript == null ? " (cannot be read)" : "")}";
     [ObservableProperty] private bool _isDeviceConnected;
     /// <summary>Also while the app reconnects by itself, so the user can end that.</summary>
     [ObservableProperty] private bool _canDisconnect;
     [ObservableProperty] private bool _isConnecting;
     [ObservableProperty] private string _connectionHealthText = "";
     [ObservableProperty] private string _connectionQualityColor = "Gray";
-    [ObservableProperty] private FunscriptDocument? _currentScript;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ScriptName))]
+    private FunscriptDocument? _currentScript;
     [ObservableProperty] private string _errorText = string.Empty;
     [ObservableProperty] private bool _isVideoVisible = true;
     [ObservableProperty] private bool _isFullscreen;
@@ -869,18 +879,35 @@ public partial class PlayerViewModel : ObservableObject
 
             if (files.Count > 0)
             {
-                CurrentScriptPath = files[0].Path.LocalPath;
-                if (!string.IsNullOrEmpty(CurrentVideoPath))
-                {
-                    await _dispatcher.SendAsync(new LoadMediaCommand(CurrentVideoPath, CurrentScriptPath));
-                    CurrentScript = _coordinator.CurrentScript;
-                }
+                await UseScriptAsync(files[0].Path.LocalPath);
             }
         }
         catch (Exception ex)
         {
             ShowError(ex, "Failed to open script");
         }
+    }
+
+    /// <summary>Uses another script for the open video, which goes on where it was.</summary>
+    internal async Task UseScriptAsync(string scriptPath)
+    {
+        if (string.IsNullOrEmpty(CurrentVideoPath))
+        {
+            ErrorText = "Open a video first, then its script.";
+            return;
+        }
+        ErrorText = string.Empty;
+        var load = _loadVersion;
+        var playing = IsVideoPlaying;
+        var positionMs = (long)SeekPosition;
+        CurrentScriptPath = scriptPath;
+        var stops = _coordinator.StopCount;
+        await _dispatcher.SendAsync(new LoadMediaCommand(CurrentVideoPath, scriptPath));
+        if (load != _loadVersion) return;
+        CurrentScript = _coordinator.CurrentScript;
+        if (positionMs > 0) await _dispatcher.SendAsync(new SeekCommand(positionMs));
+        if (!playing || load != _loadVersion || _coordinator.StopCount != stops) return;
+        await _dispatcher.SendAsync(new PlayPauseCommand(false));
     }
 
     /// <summary>Set by the main window: opens the place where the connection key is entered.</summary>

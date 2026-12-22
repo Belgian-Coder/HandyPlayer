@@ -120,6 +120,16 @@
                             <DoubleTransition Property="Opacity" Duration="0:0:0.3" Easing="CubicEaseInOut" />
                         </Transitions>
                     </StackPanel.Transitions>
+                    <!-- What is playing -->
+                    <Grid ColumnDefinitions="Auto,*" Margin="10,2,10,0"
+                          IsVisible="{Binding VideoName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Text="{Binding VideoName}" ToolTip.Tip="{Binding CurrentVideoPath}"
+                                   AutomationProperties.AutomationId="Player.VideoName" MaxWidth="520"
+                                   FontSize="{StaticResource FontSizeBody}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Text="{Binding ScriptName}" ToolTip.Tip="{Binding CurrentScriptPath}"
+                                   AutomationProperties.AutomationId="Player.ScriptName" Margin="12,0,0,0"
+                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.7" TextTrimming="CharacterEllipsis" />
+                    </Grid>
                     <Grid>
                         <Slider x:Name="SeekSlider" Classes="seek-slider" Minimum="0"
                                 Maximum="{Binding SeekMaximum}"
