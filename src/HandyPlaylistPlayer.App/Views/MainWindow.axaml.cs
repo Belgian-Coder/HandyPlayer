@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
+        if (DataContext is MainViewModel vm) vm.LeaveFullscreen = () => SetFullscreen(vm, false);
         ShowKeys();
     }
 
@@ -62,9 +63,13 @@ public partial class MainWindow : Window
     private async void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel mainVm) return;
-        // Settings keybind capture owns the keyboard: global shortcuts must not intercept it
-        // (Escape would trigger Emergency Stop instead of cancelling the capture).
-        if (mainVm.OverlayPage is SettingsViewModel { IsCapturingKey: true }) return;
+        // Settings keybind capture owns the keyboard: global shortcuts must not intercept it. Only Emergency Stop
+        // goes first while something moves; with nothing moving, Escape cancels the capture.
+        if (mainVm.OverlayPage is SettingsViewModel { IsCapturingKey: true } settings)
+        {
+            if (!IsMoving(mainVm) || _keybindings.GetAction(e.Key.ToString()) != nameof(KeybindingMap.Escape)) return;
+            settings.CancelKeyCaptureCommand.Execute(null);
+        }
         var player = mainVm.Player;
         if (mainVm.ShowShortcutHelp && e.Key == Key.Escape)
         {

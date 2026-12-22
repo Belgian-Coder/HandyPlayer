@@ -671,7 +671,9 @@ public partial class PlayerViewModel : ObservableObject
     /// A streamed move needs half a round trip to reach the device, so it is sent that much earlier: the offset is added
     /// to the video time. In HSSP mode the device follows the server clock, which already contains the delay.
     /// </summary>
-    private int AutoOffset(long rtt) => _handyClient.Protocol == HandyProtocol.HSSP ? 0 : (int)(rtt / 2);
+    private int AutoOffset(long rtt) => AutoOffset(_handyClient.Protocol, rtt);
+
+    internal static int AutoOffset(HandyProtocol protocol, long rtt) => protocol == HandyProtocol.HSSP ? 0 : (int)(rtt / 2);
 
     internal async Task ApplyDefaultSettingsOnConnect()
     {
@@ -1299,13 +1301,16 @@ public partial class PlayerViewModel : ObservableObject
     internal Task ApplyPairingOffsetAsync(QueueItem item) =>
         ApplyPairingOffsetAsync(item, item.Script);
 
-    /// <summary>The queue can be older than the pair: the user or a scan can have chosen another script meanwhile.</summary>
+    /// <summary>
+    /// The queue can be older than the library: the user or a scan can have chosen another script meanwhile, or moved a file.
+    /// </summary>
     private async Task UsePairOfNowAsync(QueueItem item)
     {
         if (_pairingRepo == null || item.Video.Id <= 0 || item.Script is { Id: <= 0 }) return; // a script the user opened stays
         try
         {
-            if (await _pairingRepo.GetForVideoAsync(item.Video.Id) is { } pairing && pairing.ScriptFileId != item.Script?.Id
+            if (await _mediaFileRepo.GetByIdAsync(item.Video.Id) is { IsScript: false } video) item.Video.FullPath = video.FullPath;
+            if (await _pairingRepo.GetForVideoAsync(item.Video.Id) is { } pairing
                 && await _mediaFileRepo.GetByIdAsync(pairing.ScriptFileId) is { IsScript: true } script)
                 item.Script = script;
         }

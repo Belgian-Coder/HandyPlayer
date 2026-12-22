@@ -289,7 +289,7 @@ public partial class LibraryViewModel : ObservableObject
             await Task.Run(() => scan(progress, _closing.Token));
             await LoadAsync(checkFiles: true);
             if (OnScanCompleted != null) await OnScanCompleted();
-            ScanStatus = ScanResult(Roots.Where(scanned), [.. skipped.Keys.Order()]);
+            ScanStatus = ScanResult(Roots.Where(scanned), [.. skipped.Keys.Order().Select(f => Path.GetFileName(f))]);
         }
         catch (Exception ex)
         {
@@ -1342,6 +1342,12 @@ public partial class MissingFileViewModel : ObservableObject
     {
         if (_parent.ConfirmAction != null && !await _parent.ConfirmAction(
                 $"Remove '{DisplayName}' from the library?\n\nIts pairing, playlist entries and playback history are removed too.")) return;
+        if (File.Exists(FullPath))
+        {
+            _parent.RemoveMissingFile(this);
+            _parent.StatusText = $"'{DisplayName}' is there again, so it stays in the library";
+            return;
+        }
         try
         {
             await _parent.Dispatcher.SendAsync(new RemoveMediaFromLibraryCommand(MediaItem));

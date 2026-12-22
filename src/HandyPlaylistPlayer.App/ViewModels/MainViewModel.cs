@@ -94,7 +94,11 @@ public partial class MainViewModel : ObservableObject
         _logger = logger;
 
         _playlistListViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
-        _playerViewModel.QueuePanel.OnLibraryWanted = () => SelectedNavIndex = 1;
+        _playerViewModel.QueuePanel.OnLibraryWanted = () =>
+        {
+            if (IsFullscreen) LeaveFullscreen?.Invoke(); // it has no other pages
+            SelectedNavIndex = 1;
+        };
         _libraryViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
         _playerViewModel.OnConnectionKeyMissing = () =>
         {
@@ -251,6 +255,9 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Set by the window, which must change its own state too.</summary>
+    internal Action? LeaveFullscreen { get; set; }
+
     [RelayCommand]
     private void ToggleFullscreen()
     {
@@ -320,6 +327,9 @@ public partial class MainViewModel : ObservableObject
         ];
         FullscreenHint = $"Move the mouse to the bottom of the screen to show the controls. Press {Keys(map.Escape)} to leave fullscreen.";
     }
+
+    // The video is a window of the system on Windows and Linux: it would cover the list.
+    partial void OnShowShortcutHelpChanged(bool value) => _playerViewModel.IsVideoVisible = !value && SelectedNavIndex == 0;
 
     [RelayCommand]
     private void ToggleShortcutHelp() => ShowShortcutHelp = !ShowShortcutHelp;

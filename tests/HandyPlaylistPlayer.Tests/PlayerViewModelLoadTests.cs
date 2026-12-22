@@ -531,6 +531,23 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Equal(8, _player.OverrideControls.CurrentScriptId);
     }
 
+    /// <summary>"Relocate" keeps the ids, so the queue went on with the old paths.</summary>
+    [Fact]
+    public async Task AVideoWhoseFilesWereMovedWhileItWaitedInTheQueue_PlaysFromTheNewPlace()
+    {
+        CreateViewModel();
+        var item = Item(1);
+        item.Script = Script(7);
+        _pairs.GetForVideoAsync(1).Returns(new Pairing { VideoFileId = 1, ScriptFileId = 7 });
+        _media.GetByIdAsync(1).Returns(new MediaItem { Id = 1, FullPath = "/new/1.mp4" });
+        _media.GetByIdAsync(7).Returns(new MediaItem { Id = 7, FullPath = "/new/7.funscript", IsScript = true });
+
+        Select(item);
+        await Pump();
+
+        await _dispatcher.Received(1).SendAsync(new LoadMediaCommand("/new/1.mp4", "/new/7.funscript"), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Resume_UsesThePositionSavedLast_NotTheOneInTheQueue()
     {
@@ -634,6 +651,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             settings.NudgeCalibrationOffsetCommand.Execute("-10");
             Assert.Equal(-1, settings.DefaultOffsetMs);
         });
+        Assert.Equal((0, 45), (PlayerViewModel.AutoOffset(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HSSP, 90), PlayerViewModel.AutoOffset(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HDSP, 90)));
 
         _coordinator.StopCount.Returns(1);
         avalonia.RunOnUiThread(() => settings.OnCalibrationTick(null, EventArgs.Empty)); // the headless clock never fires it

@@ -119,27 +119,32 @@
             </Border>
         </Panel>
 
-        <!-- Fullscreen first-use hint -->
-        <Border Grid.ColumnSpan="2" ZIndex="50"
-                IsVisible="{Binding ShowFullscreenHint}"
-                IsHitTestVisible="False"
-                HorizontalAlignment="Center" VerticalAlignment="Top"
-                Margin="0,40,0,0"
-                Background="{DynamicResource OverlaySemiLightBrush}" CornerRadius="{StaticResource RadiusLg}" Padding="16,8">
-            <TextBlock Text="{Binding FullscreenHint}"
-                       FontSize="{StaticResource FontSizeSubtitle}" Foreground="White" Opacity="0.9" />
-        </Border>
-
-        <!-- What a key just changed -->
-        <Border Grid.ColumnSpan="2" ZIndex="51"
-                IsVisible="{Binding Player.KeyMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                IsHitTestVisible="False"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,90,0,0"
-                Background="{DynamicResource OverlayDarkBrush}" CornerRadius="{StaticResource RadiusLg}" Padding="16,8">
-            <TextBlock Text="{Binding Player.KeyMessage}" AutomationProperties.AutomationId="KeyMessage"
-                       AutomationProperties.LiveSetting="Polite"
-                       FontSize="{StaticResource FontSizeSubtitle}" Foreground="White" />
-        </Border>
+        <!-- Messages above the video. On Windows and Linux the video is a window of the system and covers everything in
+             this window, whatever its ZIndex, so they need a window of their own. -->
+        <Popup Placement="AnchorAndGravity" PlacementAnchor="Top" PlacementGravity="Bottom" VerticalOffset="40">
+            <Popup.IsOpen>
+                <MultiBinding Converter="{x:Static BoolConverters.Or}" Mode="OneWay">
+                    <Binding Path="ShowFullscreenHint" />
+                    <Binding Path="Player.KeyMessage" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" />
+                </MultiBinding>
+            </Popup.IsOpen>
+            <StackPanel Spacing="8" IsHitTestVisible="False">
+                <!-- Fullscreen first-use hint -->
+                <Border IsVisible="{Binding ShowFullscreenHint}" HorizontalAlignment="Center"
+                        Background="{DynamicResource OverlayDarkBrush}" CornerRadius="{StaticResource RadiusLg}" Padding="16,8">
+                    <TextBlock Text="{Binding FullscreenHint}"
+                               FontSize="{StaticResource FontSizeSubtitle}" Foreground="White" />
+                </Border>
+                <!-- What a key just changed -->
+                <Border IsVisible="{Binding Player.KeyMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                        HorizontalAlignment="Center"
+                        Background="{DynamicResource OverlayDarkBrush}" CornerRadius="{StaticResource RadiusLg}" Padding="16,8">
+                    <TextBlock Text="{Binding Player.KeyMessage}" AutomationProperties.AutomationId="KeyMessage"
+                               AutomationProperties.LiveSetting="Polite"
+                               FontSize="{StaticResource FontSizeSubtitle}" Foreground="White" />
+                </Border>
+            </StackPanel>
+        </Popup>
 
         <!-- Keyboard shortcut help overlay — covers entire window -->
         <Border Grid.ColumnSpan="2" ZIndex="100"

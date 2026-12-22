@@ -106,6 +106,23 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         return created;
     }
 
+    /// <summary>The box kept the name of the first playlist, and Enter gave it to the second.</summary>
+    [Fact]
+    public void Rename_Ends_WhenAnotherPlaylistIsChosen()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var other = new Playlist { Id = 2, Name = "B" };
+            var (vm, _, _) = SelectPlaylist(PlaylistTypes.Static, other);
+            vm.StartRenameCommand.Execute(null);
+            Assert.True(vm.IsRenaming);
+
+            vm.SelectedPlaylist = other;
+
+            Assert.False(vm.IsRenaming);
+        });
+    }
+
     [Fact]
     public void DeletePlaylist_AsksFirst()
     {
@@ -491,6 +508,27 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     [Fact]
+    public void FixMissing_KeepsAFileThatIsThereAgain()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            _avalonia.RunOnUiThread(() =>
+            {
+                var video = new MediaItem { Id = 7, FullPath = file, Filename = "clip" };
+                var (vm, dispatcher, _, _) = CreateLibraryVm([video]);
+                vm.ConfirmAction = _ => Task.FromResult(true);
+
+                WaitFor(new MissingFileViewModel(video, vm).RemoveCommand.ExecuteAsync(null));
+
+                Assert.DoesNotContain(dispatcher.ReceivedCalls(), call => call.GetArguments().Any(a => a is RemoveMediaFromLibraryCommand));
+                Assert.Contains("there again", vm.StatusText);
+            });
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
     public void DeleteSelected_ConfirmsPairedScriptCount_AndReportsFailedCount()
     {
         var dir = Path.Combine(Path.GetTempPath(), "not there"); // what is gone comes from the command, not from the disk
@@ -646,13 +684,13 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             dispatcher.SendAsync(Arg.Do<ScanLibraryCommand>(command =>
             {
                 command.Progress!.Report(new ScanProgress(1, 1, 1, null, ["one.mp4"]));
-                command.Progress.Report(new ScanProgress(1, 1, 1, null, ["two.mp4"]));
+                command.Progress.Report(new ScanProgress(1, 1, 1, null, ["/a/two.mp4", "/b/two.mp4"]));
             }), Arg.Any<CancellationToken>());
 
             WaitFor(vm.ScanAllCommand.ExecuteAsync(null));
 
             Assert.Contains("B", vm.ScanStatus);
-            Assert.Contains("2 files skipped (in use or not readable): one.mp4, two.mp4", vm.ScanStatus);
+            Assert.Contains("3 files skipped (in use or not readable): two.mp4, two.mp4, one.mp4", vm.ScanStatus);
         });
     }
 

@@ -121,7 +121,7 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
         var item = Assert.IsType<ListBoxItem>(grid.ContainerFromIndex(0));
         Assert.True(item.IsSelected);
         d.Screenshot("selected card");
-        var card = item.GetVisualDescendants().OfType<Border>().First(x => x.DataContext == library.Items[0] && x.Padding.Left == 8);
+        var card = item.GetVisualDescendants().OfType<Border>().First(x => x.Classes.Contains("library-card"));
         var name = card.GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible && t.Text == library.Items[0].DisplayName);
         var (back, text) = (((ISolidColorBrush)card.Background!).Color, ((ISolidColorBrush)name.Foreground!).Color);
         Assert.True(HandyPlaylistPlayer.App.Themes.AccentColors.Contrast(back, text) >= 4.5, $"{text} on {back}");
@@ -175,10 +175,15 @@ public sealed class LargeLibraryTests(UiFixture ui) : IClassFixture<LargeLibrary
         d.Screenshot("long messages");
         Assert.InRange(d.Find("Library.Status").Bounds.Width, 100, d.Window.Width);
         library.StatusText = library.ScanStatus = "";
+        UiDriver.Pump();
 
-        Assert.True(grid.ContainerFromIndex(1)!.Focus());
+        var card = grid.ContainerFromIndex(1)!;
+        Assert.True(card.Focus());
+        UiDriver.Pump();
+        Assert.Same(card, d.Window.FocusManager!.GetFocusedElement());
         d.Press(Key.Space, PhysicalKey.Space);
-        Assert.True(library.Items[1].IsSelected);
+        Assert.True(library.Items[1].IsSelected, $"focus: {d.Window.FocusManager!.GetFocusedElement()}, checked: {library.SelectedCount}");
+        Assert.False(card.GetVisualDescendants().OfType<CheckBox>().Single().Focusable); // Tab would go to a box that nobody sees
         Assert.Equal(1, library.SelectedCount);
         d.Press(Key.Space, PhysicalKey.Space);
         Assert.False(library.HasSelection);

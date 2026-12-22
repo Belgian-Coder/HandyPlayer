@@ -25,9 +25,14 @@ public partial class QueuePanelView : UserControl
         {
             if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || DataContext is not QueuePanelViewModel vm
                 || e.Source is not ListBoxItem { DataContext: QueueItemViewModel item }) return;
-            vm.PlayItemCommand.Execute(item); // like a double-click
             e.Handled = true;
+            if (_enterIsDown) return; // held down: it would start the video again and again
+            _enterIsDown = true;
+            vm.PlayItemCommand.Execute(item); // like a double-click
         }, RoutingStrategies.Tunnel);
+        // On the window: the focus can be elsewhere when the key goes up.
+        AttachedToVisualTree += (_, e) => TopLevel.GetTopLevel(this)?.AddHandler(KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel, true);
+        DetachedFromVisualTree += (_, e) => (e.RootVisual as TopLevel)?.RemoveHandler(KeyUpEvent, OnKeyUp);
         DataContextChanged += OnDataContextChanged;
 
         // Drag-drop setup
@@ -38,6 +43,13 @@ public partial class QueuePanelView : UserControl
         QueueList.AddHandler(DragDrop.DragOverEvent, OnDragOver);
         QueueList.AddHandler(DragDrop.DropEvent, OnDrop);
         QueueList.AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
+    }
+
+    private bool _enterIsDown;
+
+    private void OnKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) _enterIsDown = false;
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

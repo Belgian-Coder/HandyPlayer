@@ -63,6 +63,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         await PlayAsync(d, ui);
         var coordinator = d.Service<IPlaybackCoordinator>();
         await coordinator.StopAsync();
+        d.Main.Player.CurrentVideoPath = "/none/slow.mp4";
         await coordinator.LoadAsync("/none/slow.mp4", null);
         await d.WaitUntilAsync(() => !d.Main.Player.IsPlaying, "it is paused");
         await d.ClickAsync("Nav.NowPlaying");
@@ -232,31 +233,79 @@ public sealed class WindowKeysTests(UiFixture ui)
 
     /// <summary>Tab as a shortcut made every page unusable without a mouse.</summary>
     [Fact]
-    public Task Tab_CannotBecomeAShortcut() => ui.RunAsync(async d =>
+    public Task Tab_CannotBecomeAShortcut() => ui.RunAsync(d => WithKeyCaptureAsync(d, (settings, entry, key) =>
+    {
+        d.Press(Key.Tab, PhysicalKey.Tab);
+
+        Assert.False(settings.IsCapturingKey);
+        Assert.Equal(key, entry.Key);
+        return Task.CompletedTask;
+    }));
+
+    /// <summary>The page that waits for a key kept every key, also the one that stops the device.</summary>
+    [Fact]
+    public Task EmergencyStop_WorksWhileAPageWaitsForAShortcut() => ui.RunAsync(async d =>
+    {
+        await PlayAsync(d, ui);
+        await WithKeyCaptureAsync(d, async (settings, entry, key) =>
+        {
+            d.Press(Key.Escape, PhysicalKey.Escape);
+
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+            Assert.False(settings.IsCapturingKey);
+            Assert.Equal(key, entry.Key);
+        });
+        await d.Service<IPlaybackCoordinator>().StopAsync();
+    });
+
+    private static async Task WithKeyCaptureAsync(UiDriver d, Func<SettingsViewModel, KeybindingEntry, string, Task> scenario)
     {
         await d.ClickAsync("Nav.Settings");
         var settings = (SettingsViewModel)d.Main.OverlayPage!;
         var tab = settings.SelectedTabIndex;
         try
         {
-            settings.SelectedTabIndex = d.Window.GetVisualDescendants().OfType<SettingsView>().Last()
-                .GetVisualDescendants().OfType<TabItem>().ToList().FindIndex(t => t.Header as string == "Keys");
+            var page = d.Window.GetVisualDescendants().OfType<SettingsView>().Last();
+            settings.SelectedTabIndex = page.GetVisualDescendants().OfType<TabItem>().ToList().FindIndex(t => t.Header as string == "Keys");
             UiDriver.Pump();
             var entry = settings.Keybindings[0];
             var key = entry.Key;
+            // As after a click on its button
+            Assert.True(page.GetVisualDescendants().OfType<Button>().First(x => x.IsEffectivelyVisible && x.Focusable).Focus());
             settings.StartKeyCaptureCommand.Execute(entry);
+            UiDriver.Pump();
             Assert.True(settings.IsCapturingKey);
-
-            d.Press(Key.Tab, PhysicalKey.Tab);
-
-            Assert.False(settings.IsCapturingKey);
-            Assert.Equal(key, entry.Key);
+            await scenario(settings, entry, key);
         }
         finally
         {
             settings.SelectedTabIndex = tab;
             await d.ClickAsync("Nav.NowPlaying");
         }
+    }
+
+    /// <summary>In fullscreen the button did nothing: there are no other pages.</summary>
+    [Fact]
+    public Task OpenLibrary_FromTheEmptyQueue_LeavesFullscreen() => ui.RunAsync(async d =>
+    {
+        ((MainWindow)d.Window).SetFullscreen(d.Main, true);
+        d.Main.Player.QueuePanel.OpenLibraryCommand.Execute(null);
+        UiDriver.Pump();
+        Assert.False(d.Main.IsFullscreen);
+        Assert.Equal(1, d.Main.SelectedNavIndex);
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
+    /// <summary>On Windows and Linux the video is a window of the system and covered the list of keys.</summary>
+    [Fact]
+    public Task KeyHelp_HidesTheVideo() => ui.RunAsync(d =>
+    {
+        var (main, player) = (d.Main, d.Main.Player);
+        main.ShowShortcutHelp = true;
+        Assert.False(player.IsVideoVisible);
+        main.ShowShortcutHelp = false;
+        Assert.True(player.IsVideoVisible);
+        return Task.CompletedTask;
     });
 
     [Fact]
@@ -278,6 +327,19 @@ public sealed class WindowKeysTests(UiFixture ui)
             d.Press(Key.Enter, PhysicalKey.Enter);
 
             await d.WaitUntilAsync(() => queue.CurrentIndex == 2, "the third video plays");
+
+            // Held down, the key repeats: the video must not start again and again.
+            Assert.True(list.ContainerFromIndex(0)!.Focus());
+            d.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            UiDriver.Pump();
+            Assert.Equal(0, queue.CurrentIndex);
+            Assert.True(list.ContainerFromIndex(1)!.Focus());
+            d.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            UiDriver.Pump();
+            Assert.Equal(0, queue.CurrentIndex);
+            d.Window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            d.Press(Key.Enter, PhysicalKey.Enter);
+            Assert.Equal(1, queue.CurrentIndex);
         }
         finally
         {

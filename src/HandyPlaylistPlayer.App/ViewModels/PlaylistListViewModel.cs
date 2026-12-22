@@ -155,6 +155,7 @@ public partial class PlaylistListViewModel : ObservableObject
     partial void OnSelectedPlaylistChanged(Playlist? value)
     {
         if (_reloading) return;
+        IsRenaming = false; // the name in the box belongs to the playlist before
         PlaylistItemFilter = string.Empty;
         if (value != null)
             _ = LoadPlaylistItemsAsync(value);
