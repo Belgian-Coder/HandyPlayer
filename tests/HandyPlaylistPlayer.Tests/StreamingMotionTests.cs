@@ -104,7 +104,8 @@ public class StreamingMotionTests
         rig.Play(0, 2000, Script("0:0 5000:0 5100:10 6000:0"));
         rig.Pipeline.Settings = new() { RangeMin = rangeMin, Invert = invert };
         rig.Play(2000, 5200, Script("0:0 5000:0 5100:10 6000:0"));
-        AssertNoFastMove(rig.Moves[1]);
+        Assert.All(rig.Moves, AssertNoFastMove);
+        Assert.NotEqual(0, rig.Real);
     }
 
     [Theory]
@@ -129,11 +130,14 @@ public class StreamingMotionTests
     {
         var script = Script("0:0 1000:100 1040:95 2000:0");
         var rig = new Rig();
-        rig.Tick(0, script, arrives: false);
-        rig.Now += 1000;
+        rig.Tick(0, script);
+        rig.Now += 10;
+        Assert.Equal(100, rig.Tick(10, script, arrives: false)?.Position);
+        rig.Now += 990;
         rig.Place.Lose(); // what the engine does when the device says so
         rig.Tick(1000, script);
-        AssertNoFastMove(rig.Moves[0]);
+        Assert.Equal(2, rig.Moves.Count);
+        AssertNoFastMove(rig.Moves[1]);
     }
 
     [Fact]
