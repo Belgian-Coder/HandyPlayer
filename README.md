@@ -43,8 +43,8 @@ No plans on maintaining this applicatino in the future, feel free to adapt and r
 ### Device Control
 
 - **Handy API** (Cloud) — two protocol modes selectable in Settings:
-  - **HSSP** (server-synced): Uploads script to Handy hosting, server handles all timing. Periodic resync with drift detection (soft every 10s, hard on >500ms drift). Best for reliability — no continuous network traffic during playback. Override controls do **not** apply (server plays the raw script).
-  - **HDSP** (direct streaming): Client sends positions in real-time via the tick engine at 10ms intervals. Override controls (range, invert, speed limit) apply in real-time. Higher network traffic but full control over transforms.
+  - **HSSP** (server-synced): Uploads script to Handy hosting, server handles all timing. Periodic resync with drift detection (soft every 10s, hard on >500ms drift). Best for reliability — no continuous network traffic during playback. Script settings do **not** apply (server plays the raw script).
+  - **HDSP** (direct streaming): Client sends positions in real-time via the tick engine at 10ms intervals. Script settings (range, invert, speed limit) apply in real-time. Higher network traffic but full control over transforms.
   - SHA-256 script caching to avoid re-uploads (HSSP)
   - Server time sync with 30-round RTD measurements and IQR outlier rejection
   - Exponential backoff retry on network errors
@@ -116,9 +116,9 @@ Per-video script offset can be saved to a pairing for automatic recall on future
 - Auto-advance to next track on media end
 - **M3U import/export** — export playlists as M3U files, import M3U playlists with automatic library matching
 
-### Movement Controls (Override Panel)
+### Script settings
 
-Access the override panel from the player controls or press `O`. These controls apply in real-time for HDSP mode. In HSSP mode, only Offset affects sync timing.
+Open them with the button **Script settings** in the player, or press `O`. These controls apply in real-time for HDSP mode. In HSSP mode, only Offset affects sync timing.
 
 - **Movement Range** — Upper and lower limits (0-100) controlling the device's travel range
 - **Latency Offset** — Compensate for network/device latency (-500ms to +500ms), with +/-10ms and +/-50ms nudge buttons. **Save to Video** button persists offset to the current video's script pairing for automatic recall.
@@ -143,7 +143,7 @@ Generate device patterns without loading a video:
 - **Pattern Types**: Sine, Sawtooth, Square, Triangle, Random
 - **Configurable Parameters**: Frequency (Hz), amplitude range (min/max), duration
 - **Random Seeds**: Reproducible random patterns with optional seed input
-- Useful for testing device settings and calibrating overrides
+- Useful for testing device settings and trying script settings
 
 ### Statistics
 
@@ -183,7 +183,7 @@ All shortcuts are customizable in Settings > Keys. Defaults:
 | `P` | Previous track |
 | `+` | Nudge offset +10ms |
 | `-` | Nudge offset -10ms |
-| `O` | Toggle override panel |
+| `O` | Script settings |
 | `[` | Set A-B loop point A |
 | `]` | Set A-B loop point B |
 | `\` | Clear A-B loop |
