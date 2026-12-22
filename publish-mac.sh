@@ -55,8 +55,8 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
 
 # Copy published files into the bundle
-cp -R "$PUBLISH_DIR/"* "$APP_BUNDLE/Contents/MacOS/"
-chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+cp -R "$PUBLISH_DIR/"* "$APP_BUNDLE/Contents/MacOS/" || { echo "ERROR: copying the app failed"; exit 1; }
+chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME" || { echo "ERROR: $APP_NAME is missing from the publish output"; exit 1; }
 [ -f "$APP_BUNDLE/Contents/MacOS/createdump" ] && chmod +x "$APP_BUNDLE/Contents/MacOS/createdump"
 
 # --- Bundle libmpv and ALL its dependencies from Homebrew ---
@@ -91,7 +91,7 @@ if [ -n "$BREW_PREFIX" ] && [ -f "$BREW_PREFIX/lib/libmpv.2.dylib" ]; then
 
             # Copy the library
             echo "  Bundling: $name"
-            cp "$src" "$dest"
+            cp "$src" "$dest" || { echo "ERROR: copying $src failed"; exit 1; }
             chmod 644 "$dest"
             BUNDLED=$((BUNDLED + 1))
 
@@ -146,7 +146,7 @@ APPHOST_TMP=$(mktemp -d)
 cp "$MACOS_DIR/$APP_NAME" "$APPHOST_TMP/$APP_NAME"
 codesign --force --sign - --identifier com.handyplayer.app "$APPHOST_TMP/$APP_NAME" || SIGN_FAILED=1
 codesign --verify --strict "$APPHOST_TMP/$APP_NAME" || SIGN_FAILED=1
-cp "$APPHOST_TMP/$APP_NAME" "$MACOS_DIR/$APP_NAME"
+cp "$APPHOST_TMP/$APP_NAME" "$MACOS_DIR/$APP_NAME" || SIGN_FAILED=1
 rm -rf "$APPHOST_TMP"
 
 # Verify: macOS kills the process (SIGKILL, Code Signature Invalid) when it loads a binary whose
@@ -252,13 +252,13 @@ echo "--- Creating ZIP ---"
 ZIP_NAME="$ARCHIVE_NAME.zip"
 ZIP_PATH="$RELEASE_ROOT/$ZIP_NAME"
 
-(cd "$RELEASE_ROOT" && zip -r -y "$ZIP_NAME" "$APP_NAME.app")
-
-if [ -f "$ZIP_PATH" ]; then
+# A full disk can leave a broken file behind, so the result of the command counts, not only the file.
+if (cd "$RELEASE_ROOT" && zip -r -y "$ZIP_NAME" "$APP_NAME.app") && [ -f "$ZIP_PATH" ]; then
     SIZE=$(du -sh "$ZIP_PATH" | cut -f1)
     echo "  $ZIP_PATH ($SIZE)"
 else
-    echo "  WARNING: ZIP creation failed"
+    echo "ERROR: ZIP creation failed"
+    exit 1
 fi
 
 # --- Create DMG ---
@@ -269,21 +269,23 @@ DMG_PATH="$RELEASE_ROOT/$DMG_NAME"
 DMG_STAGING="$RELEASE_ROOT/dmg-staging"
 
 mkdir -p "$DMG_STAGING"
-cp -R "$APP_BUNDLE" "$DMG_STAGING/"
+cp -R "$APP_BUNDLE" "$DMG_STAGING/" || { echo "ERROR: copying the app for the DMG failed"; exit 1; }
 ln -s /Applications "$DMG_STAGING/Applications"
 
 hdiutil create -volname "$APP_NAME" \
     -srcfolder "$DMG_STAGING" \
     -ov -format UDZO \
     "$DMG_PATH"
+DMG_RESULT=$?
 
 rm -rf "$DMG_STAGING"
 
-if [ -f "$DMG_PATH" ]; then
+if [ "$DMG_RESULT" -eq 0 ] && [ -f "$DMG_PATH" ]; then
     SIZE=$(du -sh "$DMG_PATH" | cut -f1)
     echo "  $DMG_PATH ($SIZE)"
 else
-    echo "  WARNING: DMG creation failed"
+    echo "ERROR: DMG creation failed"
+    exit 1
 fi
 
 # Clean intermediate publish dir (never a caller-supplied prebuilt folder)

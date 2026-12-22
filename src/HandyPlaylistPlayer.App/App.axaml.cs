@@ -10,6 +10,7 @@ using HandyPlaylistPlayer.Core.Features.Device.DisconnectDevice;
 using HandyPlaylistPlayer.Core.Features.Device.UpdateTransformSettings;
 using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptForVideo;
+using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryItems;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
 using HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot;
@@ -28,7 +29,7 @@ using HandyPlaylistPlayer.Core.Features.Playback.LoadMedia;
 using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
 using HandyPlaylistPlayer.Core.Features.Playback.Seek;
 using HandyPlaylistPlayer.Core.Features.Playback.Stop;
-using HandyPlaylistPlayer.Core.Features.Playlists.AddPlaylistItem;
+using HandyPlaylistPlayer.Core.Features.Playlists.AddPlaylistItems;
 using HandyPlaylistPlayer.Core.Features.Playlists.CreatePlaylist;
 using HandyPlaylistPlayer.Core.Features.Playlists.DeletePlaylist;
 using HandyPlaylistPlayer.Core.Features.Playlists.GetAllPlaylists;
@@ -261,7 +262,7 @@ public partial class App : Application
         // Command handlers — Playlists
         services.AddCommandHandler<CreatePlaylistCommand, int, CreatePlaylistHandler>();
         services.AddCommandHandler<DeletePlaylistCommand, Unit, DeletePlaylistHandler>();
-        services.AddCommandHandler<AddPlaylistItemCommand, Unit, AddPlaylistItemHandler>();
+        services.AddCommandHandler<AddPlaylistItemsCommand, Unit, AddPlaylistItemsHandler>();
         services.AddCommandHandler<RemovePlaylistItemCommand, Unit, RemovePlaylistItemHandler>();
 
         // Query handlers — Playlists
@@ -296,6 +297,7 @@ public partial class App : Application
         services.AddQueryHandler<GetLibraryItemsQuery, List<MediaItem>, GetLibraryItemsHandler>();
         services.AddQueryHandler<GetLibraryRootsQuery, List<LibraryRoot>, GetLibraryRootsHandler>();
         services.AddQueryHandler<FindScriptForVideoQuery, MediaItem?, FindScriptForVideoHandler>();
+        services.AddQueryHandler<FindScriptsForVideosQuery, IReadOnlyDictionary<int, MediaItem>, FindScriptsForVideosHandler>();
         services.AddQueryHandler<FindDuplicatesQuery, List<DuplicateGroup>, FindDuplicatesHandler>();
         services.AddQueryHandler<GetMissingFilesQuery, List<MediaItem>, GetMissingFilesHandler>();
 

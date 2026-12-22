@@ -2,7 +2,7 @@ using System.Diagnostics;
 using Avalonia.Threading;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
-using HandyPlaylistPlayer.Core.Features.Library.FindScriptForVideo;
+using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryItems;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
 using HandyPlaylistPlayer.Core.Features.Library.RelocateMediaFile;
@@ -131,7 +131,8 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
                 vm.Items[0].IsSelected = true;
                 vm.Items[0].IsPaired = true;
                 vm.Items[1].IsSelected = true;
-                dispatcher.QueryAsync(Arg.Is<FindScriptForVideoQuery>(q => q.VideoFileId == 1)).Returns(script);
+                dispatcher.QueryAsync(Arg.Is<FindScriptsForVideosQuery>(q => q.VideoFileIds.Single() == 1))
+                    .Returns(new Dictionary<int, MediaItem> { [1] = script });
 
                 string? confirmText = null;
                 vm.ConfirmAction = msg =>
@@ -298,6 +299,29 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             panel.PlayNextCommand.Execute(panel.Items[0]);
             Assert.Equal([3, 1, 4, 2], queue.Items.Select(i => i.Video.Id));
             Assert.Equal(2, queue.CurrentIndex);
+        });
+    }
+
+    [Fact]
+    public void Queue_WithManyVideosAtOnce_CountsTheTotalOnce_AndLoadsNoPictures()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            var panel = new QueuePanelViewModel(queue, Substitute.For<IDispatcher>());
+            panel.SetThumbnailDir(Path.GetTempPath());
+            var headers = 0;
+            panel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(panel.HeaderText)) headers++; };
+            Dispatcher.UIThread.RunJobs();
+            headers = 0;
+
+            queue.Enqueue(Enumerable.Range(1, 2000).Select(i => new QueueItem { Video = new MediaItem { Id = i, DurationMs = 60_000 } }));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(2000, panel.Items.Count);
+            Assert.InRange(headers, 1, 2);
+            Assert.StartsWith("Queue (2000)", panel.HeaderText);
+            Assert.All(panel.Items, i => Assert.Null(i.Thumbnail));
         });
     }
 

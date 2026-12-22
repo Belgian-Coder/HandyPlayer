@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Dispatching;
-using HandyPlaylistPlayer.Core.Features.Library.FindScriptForVideo;
+using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
 using HandyPlaylistPlayer.Core.Features.Settings.GetSetting;
 using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
@@ -160,14 +160,12 @@ public partial class MainViewModel : ObservableObject
             var mediaItems = await Task.Run(() => _mediaFileRepo.GetByIdsAsync(videoIds));
             var mediaMap = mediaItems.ToDictionary(m => m.Id);
 
+            var scripts = await Task.Run(() => _dispatcher.QueryAsync(new FindScriptsForVideosQuery(videoIds)));
             var queueItems = new List<QueueItem>();
             foreach (var id in videoIds)
             {
                 if (!mediaMap.TryGetValue(id, out var video)) continue;
-                MediaItem? script = null;
-                try { script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(id)); }
-                catch { /* pairing may not exist */ }
-                queueItems.Add(new QueueItem { Video = video, Script = script });
+                queueItems.Add(new QueueItem { Video = video, Script = scripts.GetValueOrDefault(id) });
             }
 
             // The user can be faster than this: never disturb a video or queue that is already open.

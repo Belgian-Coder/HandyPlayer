@@ -48,6 +48,18 @@ public partial class QueuePanelView : UserControl
         }
     }
 
+    private void OnPictureOpening(object? sender, CancelRoutedEventArgs e)
+    {
+        if (DataContext is not QueuePanelViewModel vm || (sender as Control)?.DataContext is not QueueItemViewModel item) return;
+        vm.ShowPicture(item);
+        e.Cancel = item.Thumbnail == null; // no empty box
+    }
+
+    private void OnPictureClosing(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is QueueItemViewModel item) QueuePanelViewModel.HidePicture(item);
+    }
+
     private void OnDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is QueuePanelViewModel vm &&

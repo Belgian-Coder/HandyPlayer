@@ -1,0 +1,55 @@
+using HandyPlaylistPlayer.Core.Models;
+
+namespace HandyPlaylistPlayer.Core.Services;
+
+/// <summary>Finds the videos of an M3U playlist in the library.</summary>
+public static class M3uReader
+{
+    /// <summary>
+    /// Returns the videos in the order of the file. A line matches by path (absolute, relative to
+    /// <paramref name="folder"/>, or a file:// address), or else by file name, for a file that moved or came from
+    /// another computer.
+    /// </summary>
+    public static List<MediaItem> Match(IEnumerable<string> lines, string folder, IEnumerable<MediaItem> library)
+    {
+        var videos = library.Where(m => !m.IsScript).ToList();
+        var byPath = new Dictionary<string, MediaItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var video in videos) byPath.TryAdd(Slashes(video.FullPath), video);
+        var byName = videos.ToLookup(v => v.Filename, StringComparer.OrdinalIgnoreCase);
+
+        var result = new List<MediaItem>();
+        var added = new HashSet<int>();
+        foreach (var raw in lines)
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+            if (line.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(line, UriKind.Absolute, out var uri))
+                line = uri.LocalPath;
+            if (Find(line) is { } video && added.Add(video.Id)) result.Add(video);
+        }
+        return result;
+
+        MediaItem? Find(string path)
+        {
+            if (byPath.TryGetValue(Slashes(path), out var exact)) return exact;
+            try
+            {
+                if (byPath.TryGetValue(Slashes(Path.GetFullPath(path.Replace('\\', '/'), folder)), out var relative)) return relative;
+            }
+            catch (ArgumentException) { /* not a path on this computer */ }
+
+            var parts = Slashes(path).Split('/');
+            var extension = Path.GetExtension(parts[^1]);
+            var sameName = byName[Path.GetFileNameWithoutExtension(parts[^1])]
+                .Where(v => extension.Length == 0
+                    || string.Equals(extension.TrimStart('.'), v.Extension.TrimStart('.'), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            // Several folders can hold the same name: prefer the one in a folder of the same name.
+            return sameName.Find(v => parts.Length > 1 && Slashes(v.FullPath).Split('/') is [.., var parent, _]
+                    && string.Equals(parent, parts[^2], StringComparison.OrdinalIgnoreCase))
+                ?? sameName.FirstOrDefault();
+        }
+    }
+
+    private static string Slashes(string path) => path.Replace('\\', '/');
+}

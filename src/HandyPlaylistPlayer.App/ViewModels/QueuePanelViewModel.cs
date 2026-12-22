@@ -6,7 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using HandyPlaylistPlayer.Core.Dispatching;
 using IDispatcher = HandyPlaylistPlayer.Core.Dispatching.IDispatcher;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
-using HandyPlaylistPlayer.Core.Features.Playlists.AddPlaylistItem;
+using HandyPlaylistPlayer.Core.Features.Playlists.AddPlaylistItems;
 using HandyPlaylistPlayer.Core.Features.Playlists.CreatePlaylist;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
@@ -226,10 +226,7 @@ public partial class QueuePanelViewModel : ObservableObject
         {
             var name = $"Queue {DateTime.Now:yyyy-MM-dd HH:mm}";
             var playlistId = await _dispatcher.SendAsync(new CreatePlaylistCommand(name));
-            for (int i = 0; i < _queue.Items.Count; i++)
-            {
-                await _dispatcher.SendAsync(new AddPlaylistItemCommand(playlistId, _queue.Items[i].Video.Id, i));
-            }
+            await _dispatcher.SendAsync(new AddPlaylistItemsCommand(playlistId, _queue.Items.Select(i => i.Video.Id).ToList()));
             SaveStatus = $"Saved as '{name}'";
             _ = ClearSaveStatusAfterDelay();
         }
@@ -311,15 +308,23 @@ public partial class QueuePanelViewModel : ObservableObject
 
     public void SetThumbnailDir(string dir) => _thumbnailDir = dir;
 
-    private void LoadThumbnailForItem(QueueItemViewModel vm)
+    /// <summary>The picture is only in memory while its tooltip is open.</summary>
+    public void ShowPicture(QueueItemViewModel vm)
     {
-        if (_thumbnailDir == null) return;
+        if (_thumbnailDir == null || vm.Thumbnail != null) return;
         var path = Path.Combine(_thumbnailDir, $"{vm.QueueItem.Video.Id}.jpg");
         if (File.Exists(path))
         {
             try { vm.Thumbnail = new Avalonia.Media.Imaging.Bitmap(path); }
             catch (Exception) { /* corrupt or locked thumbnail file — skip */ }
         }
+    }
+
+    public static void HidePicture(QueueItemViewModel vm)
+    {
+        var picture = vm.Thumbnail;
+        vm.Thumbnail = null;
+        picture?.Dispose();
     }
 
     /// <summary>Updates the watched indicator on queue items matching the given media file ID.</summary>
@@ -347,8 +352,21 @@ public partial class QueuePanelViewModel : ObservableObject
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             SyncItems(e);
-            OnPropertyChanged(nameof(HeaderText));
         });
+    }
+
+    private bool _headerWaits;
+
+    /// <summary>The total is counted once for all changes that come together, such as a playlist of 1,000 videos.</summary>
+    private void UpdateHeader()
+    {
+        if (_headerWaits) return;
+        _headerWaits = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _headerWaits = false;
+            OnPropertyChanged(nameof(HeaderText));
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     private void OnCurrentItemChanged(object? sender, QueueItem? item)
@@ -377,10 +395,9 @@ public partial class QueuePanelViewModel : ObservableObject
                 {
                     var vm = new QueueItemViewModel(qi, e.NewStartingIndex + i == _queue.CurrentIndex);
                     Items.Insert(e.NewStartingIndex + i, vm);
-                    LoadThumbnailForItem(vm);
                 }
             }
-            OnPropertyChanged(nameof(HeaderText));
+            UpdateHeader();
             return;
         }
 
@@ -394,7 +411,7 @@ public partial class QueuePanelViewModel : ObservableObject
                     Items.RemoveAt(idx);
             }
             UpdateCurrentHighlight();
-            OnPropertyChanged(nameof(HeaderText));
+            UpdateHeader();
             return;
         }
 
@@ -406,9 +423,8 @@ public partial class QueuePanelViewModel : ObservableObject
             var qi = _queue.Items[i];
             var vm = new QueueItemViewModel(qi, i == _queue.CurrentIndex);
             Items.Add(vm);
-            LoadThumbnailForItem(vm);
         }
-        OnPropertyChanged(nameof(HeaderText));
+        UpdateHeader();
     }
 
     private void UpdateCurrentHighlight()

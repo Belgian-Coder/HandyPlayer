@@ -120,7 +120,9 @@
                             <Border Padding="6,0,0,0"
                                     BorderBrush="Transparent" BorderThickness="2,2,0,0"
                                     Classes.now-playing="{Binding IsCurrent}"
-                                    Classes.dragging-source="{Binding IsDraggingThis}">
+                                    Classes.dragging-source="{Binding IsDraggingThis}"
+                                    ToolTip.ToolTipOpening="OnPictureOpening"
+                                    ToolTip.ToolTipClosing="OnPictureClosing">
                                 <Border.Styles>
                                     <Style Selector="Border.now-playing">
                                         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
@@ -132,8 +134,7 @@
                                 </Border.Styles>
                                 <ToolTip.Tip>
                                     <Image Source="{Binding Thumbnail}" Width="180" Height="120"
-                                           Stretch="UniformToFill"
-                                           IsVisible="{Binding Thumbnail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                           Stretch="UniformToFill" />
                                 </ToolTip.Tip>
                                 <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                                     <!-- Watched eye icon -->

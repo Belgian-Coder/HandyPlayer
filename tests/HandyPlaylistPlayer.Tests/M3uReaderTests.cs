@@ -1,0 +1,43 @@
+using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Services;
+using Xunit;
+
+namespace HandyPlaylistPlayer.Tests;
+
+public class M3uReaderTests
+{
+    private static readonly string Folder = Path.GetFullPath("/lists");
+
+    private static MediaItem Video(int id, string path) => new()
+    {
+        Id = id, FullPath = Path.GetFullPath(path), Filename = Path.GetFileNameWithoutExtension(path), Extension = Path.GetExtension(path),
+    };
+
+    private static readonly MediaItem[] Library =
+    [
+        Video(1, "/v/a.mp4"), Video(2, "/v/b.mp4"), Video(3, "/v/one/intro.mp4"), Video(4, "/v/two/intro.mp4"),
+        Video(5, "/lists/near.mkv"), Video(6, "/v/with space.mp4"),
+    ];
+
+    private static IEnumerable<int> Ids(params string[] lines) => M3uReader.Match(lines, Folder, Library).Select(m => m.Id);
+
+    [Fact]
+    public void KeepsTheOrderOfTheFile_AndTakesEveryVideoOnce() =>
+        Assert.Equal([2, 1], Ids("#EXTM3U", "#EXTINF:10,B", Library[1].FullPath, "", Library[0].FullPath, Library[1].FullPath));
+
+    [Theory]
+    [InlineData("near.mkv", 5)]
+    [InlineData("../v/a.mp4", 1)]
+    [InlineData(@"E:\old\B.MP4", 2)] // moved, or from another computer
+    [InlineData(@"E:\old\two\intro.mp4", 4)] // two videos have this name: the folder decides
+    public void FindsAVideo(string line, int id) => Assert.Equal([id], Ids(line));
+
+    [Fact]
+    public void FindsAFileAddress() => Assert.Equal([6], Ids(new Uri(Library[5].FullPath).AbsoluteUri));
+
+    [Theory]
+    [InlineData("a.mkv")] // another format is another file
+    [InlineData("https://example.com/stream")]
+    [InlineData("unknown.mp4")]
+    public void SkipsTheRest(string line) => Assert.Empty(Ids(line));
+}

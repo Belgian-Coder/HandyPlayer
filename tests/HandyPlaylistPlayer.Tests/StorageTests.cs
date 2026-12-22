@@ -1,3 +1,4 @@
+using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Storage;
 using HandyPlaylistPlayer.Storage.Repositories;
@@ -172,6 +173,25 @@ public sealed class StorageTests : IAsyncLifetime
 
         Assert.Equal(0, await ScalarAsync("SELECT COUNT(*) FROM pairings"));
         Assert.Equal(0, await playlists.GetItemCountAsync(playlist));
+    }
+
+    [Fact]
+    public async Task FindScriptsForVideos_ReturnsTheBestScriptOfEveryVideo()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var a = await media.UpsertAsync(Video(rootId, "/lib/a.mp4"));
+        var b = await media.UpsertAsync(Video(rootId, "/lib/b.mp4"));
+        var none = await media.UpsertAsync(Video(rootId, "/lib/none.mp4"));
+        var shared = await media.UpsertAsync(Script(rootId, "/lib/shared.funscript"));
+        var chosen = await media.UpsertAsync(Script(rootId, "/lib/chosen.funscript"));
+        var pairings = new PairingRepository(_config);
+        await pairings.UpsertAsync(a, shared, isManual: false);
+        await pairings.UpsertAsync(b, shared, isManual: false);
+        await pairings.UpsertAsync(b, chosen, isManual: true);
+
+        var scripts = await new FindScriptsForVideosHandler(pairings, media).HandleAsync(new([a, b, none]), TestContext.Current.CancellationToken);
+
+        Assert.Equal([(a, shared), (b, chosen)], scripts.Select(s => (s.Key, s.Value.Id)).OrderBy(s => s.Key));
     }
 
     [Fact]

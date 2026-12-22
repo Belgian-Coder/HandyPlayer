@@ -9,11 +9,13 @@ using HandyPlaylistPlayer.Core.Features.Playlists.CreatePlaylist;
 using HandyPlaylistPlayer.Core.Features.Playlists.DeletePlaylist;
 using HandyPlaylistPlayer.Core.Features.Playlists.GetAllPlaylists;
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptForVideo;
+using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryItems;
 using HandyPlaylistPlayer.Core.Features.Playlists.GetPlaylistItems;
 using HandyPlaylistPlayer.Core.Features.Playlists.RemovePlaylistItem;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Runtime;
+using HandyPlaylistPlayer.Core.Services;
 using HandyPlaylistPlayer.Core.Models;
 using Microsoft.Extensions.Logging;
 
@@ -407,23 +409,8 @@ public partial class PlaylistListViewModel : ObservableObject
             var path = OpenFileAction != null ? await OpenFileAction.Invoke() : null;
             if (path == null) return;
             var lines = await File.ReadAllLinesAsync(path);
-            var filePaths = lines
-                .Where(l => !l.StartsWith('#') && !string.IsNullOrWhiteSpace(l))
-                .Select(l => l.Trim())
-                .ToList();
             var allMedia = await _dispatcher.QueryAsync(new GetLibraryItemsQuery());
-            var matched = allMedia
-                .Where(m => !m.IsScript && filePaths.Any(p =>
-                {
-                    if (string.Equals(p, m.FullPath, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                    if (!string.Equals(Path.GetFileNameWithoutExtension(p), m.Filename, StringComparison.OrdinalIgnoreCase))
-                        return false;
-                    var ext = Path.GetExtension(p);
-                    return string.IsNullOrEmpty(ext) ||
-                           string.Equals(ext.TrimStart('.'), m.Extension.TrimStart('.'), StringComparison.OrdinalIgnoreCase);
-                }))
-                .ToList();
+            var matched = await Task.Run(() => M3uReader.Match(lines, Path.GetDirectoryName(Path.GetFullPath(path))!, allMedia));
             if (matched.Count == 0)
             {
                 StatusText = "No matching library items found";
@@ -453,14 +440,10 @@ public partial class PlaylistListViewModel : ObservableObject
 
     private async Task<List<QueueItem>> BuildQueueItemsAsync(IEnumerable<MediaItem> items)
     {
-        var result = new List<QueueItem>();
-        foreach (var m in items)
-        {
-            MediaItem? script = null;
-            try { script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(m.Id)); }
-            catch { /* pairing may not exist */ }
-            result.Add(new QueueItem { Video = m, Script = script });
-        }
-        return result;
+        var videos = items.ToList();
+        IReadOnlyDictionary<int, MediaItem> scripts = new Dictionary<int, MediaItem>();
+        try { scripts = await Task.Run(() => _dispatcher.QueryAsync(new FindScriptsForVideosQuery(videos.Select(v => v.Id).ToList()))); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Script lookup failed; the videos play without a script"); }
+        return videos.Select(v => new QueueItem { Video = v, Script = scripts.GetValueOrDefault(v.Id) }).ToList();
     }
 }

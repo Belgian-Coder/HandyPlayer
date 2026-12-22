@@ -11,6 +11,7 @@ using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
 using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptForVideo;
+using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryItems;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
 using HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot;
@@ -20,7 +21,6 @@ using HandyPlaylistPlayer.Core.Features.Library.FindDuplicates;
 using HandyPlaylistPlayer.Core.Features.Library.GetMissingFiles;
 using HandyPlaylistPlayer.Core.Features.Library.RelocateMediaFile;
 using HandyPlaylistPlayer.Core.Features.Library.UpdatePairingOffset;
-using HandyPlaylistPlayer.Core.Features.Playlists.AddPlaylistItem;
 using HandyPlaylistPlayer.Core.Features.Playlists.GetAllPlaylists;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Runtime;
@@ -714,23 +714,27 @@ public partial class LibraryViewModel : ObservableObject
         UpdateSelectionState();
     }
 
+    private async Task<IReadOnlyDictionary<int, MediaItem>> FindScriptsAsync(List<LibraryItemViewModel> items)
+    {
+        var ids = items.Where(i => i.IsPaired).Select(i => i.MediaItem.Id).ToList();
+        if (ids.Count == 0) return new Dictionary<int, MediaItem>();
+        try { return await Task.Run(() => _dispatcher.QueryAsync(new FindScriptsForVideosQuery(ids))); }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Script lookup failed");
+            return new Dictionary<int, MediaItem>();
+        }
+    }
+
     [RelayCommand]
     private async Task AddSelectedToQueue()
     {
         var selected = Items.Where(i => i.IsSelected).ToList();
         if (selected.Count == 0) return;
 
-        var queueItems = new List<QueueItem>();
-        foreach (var item in selected)
-        {
-            MediaItem? script = null;
-            if (item.IsPaired)
-            {
-                try { script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id)); }
-                catch (Exception ex) { _logger.LogDebug(ex, "Script lookup failed"); }
-            }
-            queueItems.Add(new QueueItem { Video = item.MediaItem, Script = script });
-        }
+        var scripts = await FindScriptsAsync(selected);
+        var queueItems = selected
+            .Select(i => new QueueItem { Video = i.MediaItem, Script = scripts.GetValueOrDefault(i.MediaItem.Id) }).ToList();
         _queue.Enqueue(queueItems);
         StatusText = $"Added {selected.Count} items to queue";
     }
@@ -792,21 +796,14 @@ public partial class LibraryViewModel : ObservableObject
             var itemsToDelete = new List<MediaItem>();
             var seenScriptIds = new HashSet<int>();
             int scriptCount = 0;
+            var scripts = await FindScriptsAsync(selected);
             foreach (var item in selected)
             {
                 itemsToDelete.Add(item.MediaItem);
-                if (item.IsPaired)
+                if (scripts.TryGetValue(item.MediaItem.Id, out var script) && seenScriptIds.Add(script.Id))
                 {
-                    try
-                    {
-                        var script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id));
-                        if (script != null && seenScriptIds.Add(script.Id))
-                        {
-                            itemsToDelete.Add(script);
-                            scriptCount++;
-                        }
-                    }
-                    catch (Exception ex) { _logger.LogDebug(ex, "Script lookup failed"); }
+                    itemsToDelete.Add(script);
+                    scriptCount++;
                 }
             }
 
