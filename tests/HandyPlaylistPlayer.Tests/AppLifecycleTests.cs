@@ -81,16 +81,21 @@ public class AppLifecycleTests
         AppShutdown.OnCrash(() => throw new ObjectDisposedException("services"), "no exception", () => false); // while closing
     }
 
-    /// <summary>With HSSP the device goes on alone, so a stop that needs its third attempt gets the time for it.</summary>
+    /// <summary>
+    /// With HSSP the device goes on alone. So a stop that needs its third attempt gets the time for it, and so does a play
+    /// that is still on its way when the stop is done already.
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Shutdown_WaitsLonger_OnlyForADeviceThatCanStillMove(bool moves)
     {
-        var stop = Task.Delay(1000, CancellationToken.None);
+        var stopped = Task.Delay(moves ? 1000 : 0, CancellationToken.None);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
 
-        AppShutdown.WaitForTheDevice(stop, () => moves, TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(30));
+        AppShutdown.WaitForTheDevice(Task.CompletedTask, () => !stopped.IsCompleted, TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(30));
 
-        Assert.Equal(moves, stop.IsCompleted);
+        Assert.True(stopped.IsCompleted);
+        Assert.True(clock.ElapsedMilliseconds < 10_000);
     }
 }

@@ -793,6 +793,32 @@ public class DeviceSafetyTests
         await client.DisconnectAsync();
     }
 
+    /// <summary>The server can handle that play after the stop. The app closed in between, and the device played on alone.</summary>
+    [Fact]
+    public async Task Hssp_AStop_IsMissing_UntilThePlayBeforeItIsAnsweredAndStoppedToo()
+    {
+        var reply = new TaskCompletionSource<string>();
+        var asked = new TaskCompletionSource();
+        var api = new FakeApi(command =>
+        {
+            if (command != "play") return Task.FromResult(Ok);
+            asked.TrySetResult();
+            return reply.Task;
+        });
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        var play = client.StartPlaybackAsync(0, Ct);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        await client.StopPlaybackAsync(Ct);
+        Assert.True(client.IsStopMissing);
+
+        reply.SetResult(Ok);
+        await play;
+        Assert.False(client.IsStopMissing);
+        await client.DisconnectAsync();
+    }
+
     /// <summary>Otherwise every play would measure again, and wait for it again.</summary>
     [Fact]
     public async Task AMeasurementThatIsCutShort_StillCorrectsTheClock()

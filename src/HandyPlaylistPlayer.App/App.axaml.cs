@@ -172,7 +172,7 @@ public partial class App : Application
                 provider.GetRequiredService<MainViewModel>().CancelStartupScan();
                 provider.GetRequiredService<LibraryViewModel>().CancelScan();
                 provider.GetRequiredService<SettingsViewModel>().CancelScan();
-                provider.GetRequiredService<LibraryWatcher>().Dispose();
+                _ = Task.Run(provider.GetRequiredService<LibraryWatcher>().Dispose); // can wait for a network folder that is gone
                 provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false);
             },
             [player.SaveProgressAsync, () => SaveQueueAsync(provider, wasPlaying)],

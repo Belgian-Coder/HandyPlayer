@@ -397,14 +397,25 @@ public class HandyApiClientTests
         await hosting.Received(2).UploadScriptAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>With a reason in the answer, a busy server looked like a device that does not take the script.</summary>
+    [Theory]
+    [InlineData(429, false)]
+    [InlineData(503, true)]
+    public void ABusyServerWithAReason_IsNotARefusal(int status, bool unreachable)
+    {
+        using var response = new HttpResponseMessage((HttpStatusCode)status);
+        var error = HandyApiException.FromResponse(response, """{"error":{"code":1000,"message":"busy"}}""")!;
+
+        Assert.Equal(((HttpStatusCode?)(HttpStatusCode)status, unreachable, false), (error.Status, error.IsDeviceUnreachable, error.IsRefused));
+        Assert.Contains("busy", error.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Every failure said "Check the key", also when the key was right.</summary>
     [Theory]
     [InlineData(200, """{"connected":false}""", HandyConnectProblem.DeviceOffline, "Check the key")]
     [InlineData(400, "", HandyConnectProblem.DeviceOffline, "Check the key")]
     [InlineData(429, "", HandyConnectProblem.TooManyRequests, "Wait a minute")]
     [InlineData(503, "", HandyConnectProblem.ServerProblem, "server has a problem")]
-    [InlineData(429, """{"error":{"code":1000,"message":"slow down"}}""", HandyConnectProblem.TooManyRequests, "Wait a minute")]
-    [InlineData(503, """{"error":{"code":1000,"message":"busy"}}""", HandyConnectProblem.ServerProblem, "server has a problem")]
     [InlineData(0, "", HandyConnectProblem.NoInternet, "internet connection")]
     public async Task AFailedConnect_SaysWhatToCheck(int status, string body, HandyConnectProblem problem, string text)
     {

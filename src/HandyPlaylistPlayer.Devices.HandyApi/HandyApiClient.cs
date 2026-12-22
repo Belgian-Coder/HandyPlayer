@@ -435,7 +435,9 @@ public class HandyApiClient : IDeviceBackend
     private volatile bool _lastStopFailed;
     private volatile bool _deviceMayMove; // a play was sent and no stop has arrived since
 
-    /// <summary>The last stop did not arrive, so the device can still move.</summary>
+    private int _playsInFlight;
+
+    /// <summary>The last stop did not arrive, or a play is still on its way, so the device can still move.</summary>
     public bool IsStopMissing
     {
         get { lock (_hsspStateLock) return _deviceMayMove && !_hsspWanted; }
@@ -498,6 +500,7 @@ public class HandyApiClient : IDeviceBackend
             {
                 if (!IsCurrent(epoch)) throw new SupersededException();
                 rate = _playbackRate;
+                if (!sent) Interlocked.Increment(ref _playsInFlight);
                 _deviceMayMove = sent = true;
                 return await client.PutAsJsonAsync("hssp/play",
                     new HandyHsspPlayRequest
@@ -514,6 +517,10 @@ public class HandyApiClient : IDeviceBackend
         {
             // The device may still handle a play that timed out here, so the check below runs in this case too.
             failure = ExceptionDispatchInfo.Capture(ex);
+        }
+        finally
+        {
+            if (sent) Interlocked.Decrement(ref _playsInFlight);
         }
 
         bool stopAgain;
@@ -564,7 +571,7 @@ public class HandyApiClient : IDeviceBackend
                     StopArrived(stillWanted);
                     return;
                 }
-                refused = !error.IsDeviceUnreachable;
+                refused = !error.IsDeviceOffline; // the server answers, so the mode switch can still get through
                 _logger.LogWarning("HSSP stop attempt {Attempt}/{Max} failed: {Body}", attempt, attempts, body);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -596,7 +603,9 @@ public class HandyApiClient : IDeviceBackend
     private void StopArrived(Func<bool> stillWanted)
     {
         _lastStopFailed = false;
-        if (stillWanted()) _deviceMayMove = false; // not when a newer play is on its way
+        // Not when a newer play is on its way, or an older one that the server can still handle after this stop:
+        // that one is stopped again when its answer comes.
+        if (stillWanted() && Volatile.Read(ref _playsInFlight) == 0) _deviceMayMove = false;
         if (_connectionKey != null) _movingKeys.TryRemove(_connectionKey, out _);
         _reconnectsForStop = 0;
     }

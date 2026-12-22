@@ -11,7 +11,7 @@ internal static class AppShutdown
 {
     internal static readonly TimeSpan DeviceTime = TimeSpan.FromSeconds(5);
     /// <summary>
-    /// The rest of the three attempts of a stop, for a device that can still move: with HSSP it goes on without the app.
+    /// The rest of the three attempts of a stop, or of a play that is still on its way: with HSSP the device goes on without the app.
     /// </summary>
     internal static readonly TimeSpan MoreDeviceTime = TimeSpan.FromSeconds(8);
     internal static readonly TimeSpan SaveTime = TimeSpan.FromSeconds(2);
@@ -51,7 +51,8 @@ internal static class AppShutdown
 
     internal static void WaitForTheDevice(Task stop, Func<bool> isStopMissing, TimeSpan time, TimeSpan more)
     {
-        if (!Wait(stop, time, "stop the device") && isStopMissing()) Wait(stop, more, "stop the device that still moves");
+        Wait(stop, time, "stop the device");
+        if (!SpinWait.SpinUntil(() => !isStopMissing(), more)) Log.Warning("Shutdown: the device can still move");
     }
 
     private static Task Start(Func<Task> save)
@@ -60,15 +61,12 @@ internal static class AppShutdown
         catch (Exception ex) { return Task.FromException(ex); }
     }
 
-    /// <summary>False when the task needs more time.</summary>
-    private static bool Wait(Task task, TimeSpan time, string what)
+    private static void Wait(Task task, TimeSpan time, string what)
     {
         try
         {
-            if (task.Wait(time)) return true;
-            Log.Warning("Shutdown: no time left to {Step}", what);
-            return false;
+            if (!task.Wait(time)) Log.Warning("Shutdown: no time left to {Step}", what);
         }
-        catch (Exception ex) { Log.Warning(ex, "Shutdown: failed to {Step}", what); return true; }
+        catch (Exception ex) { Log.Warning(ex, "Shutdown: failed to {Step}", what); }
     }
 }
