@@ -49,10 +49,11 @@ internal sealed class MpvWaits
     }
 
     /// <summary>
-    /// Sends a seek and waits until mpv has finished it, for at most <paramref name="limit"/>. A newer seek takes over
-    /// and ends the wait. Returns false when a stop, another load or closing ended it.
+    /// Sends a seek and waits until mpv has finished it. Every <paramref name="limit"/> it asks whether mpv is still
+    /// busy, for an event that never comes. A newer seek takes over and ends the wait. Returns false when a stop,
+    /// another load or closing ended it.
     /// </summary>
-    public async Task<bool> SeekAsync(long targetMs, Func<bool> send, TimeSpan limit)
+    public async Task<bool> SeekAsync(long targetMs, Func<bool> send, Func<bool> stillSeeking, TimeSpan limit)
     {
         var seek = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock)
@@ -63,7 +64,10 @@ internal sealed class MpvWaits
             _seek = seek;
             _seekTargetMs = targetMs;
         }
-        if (await Task.WhenAny(seek.Task, Task.Delay(limit)) != seek.Task) seek.TrySetResult(true);
+        while (await Task.WhenAny(seek.Task, Task.Delay(limit)) != seek.Task)
+        {
+            if (!stillSeeking()) seek.TrySetResult(true);
+        }
         return await seek.Task;
     }
 

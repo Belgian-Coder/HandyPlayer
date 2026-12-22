@@ -277,9 +277,12 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
             // keep-open pauses again at once when unpaused on the last frame: start over instead.
             if (!await SeekCoreAsync(0)) return;
         }
-        else if (!await _waits.RunningSeek)
+        else
         {
-            return; // stopped, or another video
+            while (_waits.RunningSeek is { IsCompleted: false } running) // a newer seek can take over
+            {
+                if (!await running) return; // stopped, or another video
+            }
         }
         MpvInterop.SetPropertyString(_mpv, "pause", "no");
     }
@@ -330,7 +333,8 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         _logger.LogDebug("SeekAsync: {Pos}ms ({Secs}s)", positionMs, secs);
         // "absolute" seek mode, "exact" for precise positioning
         return await _waits.SeekAsync(positionMs,
-            () => MpvInterop.Command(_mpv, "seek", secs, "absolute", "exact") >= 0, SeekLimit);
+            () => MpvInterop.Command(_mpv, "seek", secs, "absolute", "exact") >= 0,
+            stillSeeking: () => IsFlagSet("seeking"), SeekLimit);
     }
 
     // ── Event loop ────────────────────────────────────────────────────────

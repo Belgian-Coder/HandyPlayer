@@ -516,6 +516,73 @@ public class PlaybackCoordinatorTests
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
+    private async Task PlayWithScriptAsync()
+    {
+        _parser.ParseFileAsync("script.funscript").Returns(new FunscriptDocument { Actions = [new(0, 0), new(60_000, 100)] });
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadAsync("video.mp4", "script.funscript");
+        await _coordinator.PlayAsync();
+        Assert.Equal(PlaybackState.Playing, _coordinator.State);
+        _backend.ClearReceivedCalls();
+    }
+
+    /// <summary>In HSSP the device plays by itself. It went on at the old place while a slow video was still seeking.</summary>
+    [Fact]
+    public async Task Seek_StopsTheDeviceFirst_AndOnlyTheNewestSeekStartsIt()
+    {
+        await PlayWithScriptAsync();
+        var (first, second) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _player.SeekAsync(5000).Returns(first.Task);
+        _player.SeekAsync(9000).Returns(second.Task);
+
+        var older = _coordinator.SeekAsync(5000);
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        var newer = _coordinator.SeekAsync(9000);
+        first.SetResult();
+        await older;
+        await _backend.DidNotReceive().SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+
+        second.SetResult();
+        await newer;
+        await _backend.Received(1).SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        await _backend.Received(1).SeekPlaybackAsync(9000, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Seek_InTheVideoBefore_DoesNotMoveTheDevice_InTheNextOne()
+    {
+        await PlayWithScriptAsync();
+        var stopping = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(stopping.Task, Task.CompletedTask);
+        var seek = _coordinator.SeekAsync(5000);
+        await _coordinator.LoadAsync("next.mp4", "script.funscript");
+        var play = _coordinator.PlayAsync();
+
+        stopping.SetResult();
+        await seek;
+        await play;
+
+        await _backend.DidNotReceive().SeekPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AVideoThatHangsWhileItOpens_DoesNotHoldUpTheNextOne()
+    {
+        var opening = new TaskCompletionSource();
+        _player.LoadAsync("slow.mp4").Returns(opening.Task);
+        _player.StopAsync().Returns(_ => { opening.TrySetResult(); return Task.CompletedTask; }); // as mpv ends the load
+        _coordinator.SetMediaPlayer(_player);
+
+        var slow = _coordinator.LoadAsync("slow.mp4", null);
+        Assert.False(slow.IsCompleted);
+        await _coordinator.LoadAsync("next.mp4", null).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await slow;
+        await _player.Received(1).LoadAsync("next.mp4");
+    }
+
     [Fact]
     public async Task Seek_ThatTheDeviceRefuses_SetsUpTheScriptAgain()
     {

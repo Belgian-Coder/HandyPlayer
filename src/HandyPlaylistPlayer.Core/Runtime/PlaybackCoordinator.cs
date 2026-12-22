@@ -134,6 +134,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogInformation("LoadAsync: video={Video}, script={Script}", videoPath, scriptPath ?? "(none)");
 
         CancelDeviceSync();
+        var load = await OvertakeLoadAsync();
         await _loadLock.WaitAsync(ct);
         try
         {
@@ -146,7 +147,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _currentScript = null; // if loading fails, the previous script must not drive the device
             _pipeline.Reset();
 
-            await _mediaPlayer.LoadAsync(videoPath);
+            Interlocked.Exchange(ref _opening, 1); // before the check, so that a newer load sees it or is seen here
+            try
+            {
+                if (load == Volatile.Read(ref _loads)) await _mediaPlayer.LoadAsync(videoPath);
+            }
+            finally { Interlocked.Exchange(ref _opening, 0); }
+            if (load != Volatile.Read(ref _loads)) return; // the user chose something else meanwhile
 
             if (scriptPath != null)
             {
@@ -188,6 +195,21 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             _loadLock.Release();
         }
+    }
+
+    private int _loads;   // number of the newest load
+    private int _opening; // 1 while the player opens a video
+
+    /// <summary>A video that hangs while it opens, for example on a network folder, must not hold up the next one.</summary>
+    private async Task<int> OvertakeLoadAsync()
+    {
+        var load = Interlocked.Increment(ref _loads);
+        if (Volatile.Read(ref _opening) == 1 && _mediaPlayer is { } player)
+        {
+            if (await CatchAsync(player.StopAsync) is { } error)
+                _logger.LogWarning(error.SourceException, "Failed to end the load of the previous video");
+        }
+        return load;
     }
 
     public async Task PrepareNextAsync(string? scriptPath, CancellationToken ct = default)
@@ -245,6 +267,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private async Task LoadPatternCoreAsync(FunscriptDocument pattern, CancellationToken ct)
     {
         CancelDeviceSync();
+        await OvertakeLoadAsync();
         await _loadLock.WaitAsync(ct);
         try
         {
@@ -336,6 +359,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         // Before the device: a reconnect that finishes right now starts the device only when the state is "playing".
         SetState(PlaybackState.Playing);
 
+        await SeekStopped(); // the stop of a seek that runs now would end this start
         var sync = Volatile.Read(ref _syncTask);
         if (!IsDeviceReady)
             _logger.LogWarning("Device playback NOT started: connected={Conn}, hasScript={Script}",
@@ -550,10 +574,23 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         _logger.LogInformation("SeekAsync: position={Position}ms, isStreaming={IsStream}", positionMs, IsStreamingMode);
 
+        var intent = Volatile.Read(ref _intent);
+        var seek = Interlocked.Increment(ref _seekNumber);
+        bool IsNewest() => Volatile.Read(ref _seekNumber) == seek;
+        bool DevicePlaysTheScript() => DeviceShouldPlay && State == PlaybackState.Playing && !IsStreamingMode && IsDeviceReady && DeviceHasScript;
+
         // Suppress HSSP resync during the entire seek operation (media seek + device seek)
         _isSeeking = true;
         try
         {
+            // The device plays the script by itself: it must not go on at the old place while a slow video seeks.
+            // Only when playing: seeking while paused or stopped just shows another frame.
+            if (DevicePlaysTheScript())
+            {
+                var stop = CatchAsync(() => _deviceBackend!.StopPlaybackAsync());
+                lock (_seekStopLock) _seekStop = _seekStop.IsCompleted ? stop : Task.WhenAll(_seekStop, stop);
+            }
+
             if (_isPatternMode)
             {
                 if (_patternClock != null)
@@ -564,11 +601,15 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 await _mediaPlayer.SeekAsync(positionMs);
             }
 
-            // Only sync device seek when playback is active — seeking while paused/stopped
-            // should only update the video frame, not start the device
-            if (DeviceShouldPlay && State == PlaybackState.Playing && !IsStreamingMode && IsDeviceReady && DeviceHasScript)
+            if (!IsNewest()) return; // that one starts the device, at the right place
+            await SeekStopped(); // a late stop would end the new start
+
+            // After a new play or another video, that play starts the device.
+            if (IsNewest() && IsLatest(intent) && DevicePlaysTheScript())
             {
-                await _deviceBackend!.SeekPlaybackAsync(Math.Max(0, positionMs + TransformSettings.OffsetMs));
+                var now = CurrentPositionMs; // the video plays on while the device stops
+                if (now < positionMs || now > positionMs + 5000) now = positionMs;
+                await _deviceBackend!.SeekPlaybackAsync(Math.Max(0, now + TransformSettings.OffsetMs));
                 await StopIfNotWantedAsync(_deviceBackend);
             }
             // Streaming engine automatically picks up the new position on next tick
@@ -576,12 +617,21 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to seek device playback");
-            if (DeviceShouldPlay && !IsStreamingMode && IsDeviceReady) _ = StartDeviceSync(); // it may have lost the script
+            if (IsNewest() && DeviceShouldPlay && !IsStreamingMode && IsDeviceReady) _ = StartDeviceSync(); // it may have lost the script
         }
         finally
         {
-            _isSeeking = false;
+            if (IsNewest()) _isSeeking = false;
         }
+    }
+
+    private int _seekNumber;
+    private readonly Lock _seekStopLock = new();
+    private Task _seekStop = Task.CompletedTask; // the stops that seeks sent; never fails
+
+    private Task SeekStopped()
+    {
+        lock (_seekStopLock) return _seekStop;
     }
 
     public async Task ConnectDeviceAsync(CancellationToken ct = default)

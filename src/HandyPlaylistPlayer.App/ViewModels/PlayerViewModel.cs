@@ -1042,12 +1042,20 @@ public partial class PlayerViewModel : ObservableObject
         ErrorText = string.Empty;
     }
 
-    public void OnSeekStarted() => BeginSeeking();
+    private int _seekNumber;      // only the newest seek may move the seek bar and end the seeking
+    private long? _stepTarget;    // where the running step goes: the next quick step starts there
 
-    private void BeginSeeking()
+    public void OnSeekStarted()
+    {
+        _stepTarget = null;
+        BeginSeeking();
+    }
+
+    private int BeginSeeking()
     {
         _seekDelayCts?.Cancel(); // the end of an earlier seek must not end this one
         _isSeeking = true;
+        return ++_seekNumber;
     }
 
     public void OnSeekPreview(double value)
@@ -1058,6 +1066,8 @@ public partial class PlayerViewModel : ObservableObject
     public async Task OnSeekCompleted(double value)
     {
         SeekPreviewText = "";
+        _stepTarget = null;
+        var seek = BeginSeeking();
         try
         {
             await _dispatcher.SendAsync(new SeekCommand((long)value));
@@ -1066,6 +1076,8 @@ public partial class PlayerViewModel : ObservableObject
         {
             ShowError(ex, "Seek failed");
         }
+
+        if (seek != _seekNumber) return; // the user is already busy with another one
 
         // Set position explicitly after seek — stale TimeChanged events from
         // ResumeSeekPause's brief resume may have overwritten SeekPosition.
@@ -1376,38 +1388,41 @@ public partial class PlayerViewModel : ObservableObject
         });
     }
 
-    [RelayCommand]
+    // Every click counts, also while a slow video still seeks
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SeekForward() => HandleSeekForward();
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SeekBackward() => HandleSeekBackward();
 
     // Keyboard shortcut handlers
-    public async Task HandleSeekForward()
+    public Task HandleSeekForward()
     {
-        BeginSeeking();
         var duration = _coordinator.DurationMs;
-        var target = Math.Min(_coordinator.CurrentPositionMs + _seekStepMs,
-            Math.Max(0, duration - Math.Min(500, duration)));
-        SeekPosition = target;
-        TimeDisplay = FormatTime(target, _coordinator.DurationMs);
-        await _dispatcher.SendAsync(new SeekCommand(target));
-        // Keep _isSeeking true briefly — VLC fires stale TimeChanged events
-        // on a background thread after the seek completes
-        _ = ClearSeekingAfterDelay();
+        return SeekStepAsync(from => Math.Min(from + _seekStepMs, Math.Max(0, duration - Math.Min(500, duration))));
     }
 
-    public async Task HandleSeekBackward()
+    public Task HandleSeekBackward() => SeekStepAsync(from => Math.Max(0, from - _seekStepMs));
+
+    private async Task SeekStepAsync(Func<long, long> step)
     {
-        BeginSeeking();
-        var target = Math.Max(0, _coordinator.CurrentPositionMs - _seekStepMs);
+        var target = step(_stepTarget ?? _coordinator.CurrentPositionMs);
+        var seek = BeginSeeking();
+        _stepTarget = target;
         SeekPosition = target;
         TimeDisplay = FormatTime(target, _coordinator.DurationMs);
-        await _dispatcher.SendAsync(new SeekCommand(target));
-        _ = ClearSeekingAfterDelay();
+        try { await _dispatcher.SendAsync(new SeekCommand(target)); }
+        finally
+        {
+            if (seek == _seekNumber)
+            {
+                _stepTarget = null;
+                // Keep _isSeeking true briefly: stale position events can still come after the seek
+                _ = EndSeekingAsync(500);
+            }
+        }
     }
 
-    private Task ClearSeekingAfterDelay() => EndSeekingAsync(500);
     public void HandleNudgeOffsetPlus() => OverrideControls.NudgeOffsetCommand.Execute("10");
     public void HandleNudgeOffsetMinus() => OverrideControls.NudgeOffsetCommand.Execute("-10");
 

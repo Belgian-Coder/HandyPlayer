@@ -466,6 +466,37 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         });
     }
 
+    /// <summary>A slow video takes a second for a seek. Quick steps in that time counted as one, and a drag was thrown back.</summary>
+    [Fact]
+    public async Task Seeks_WhileAnEarlierOneRuns_AddUp_AndDoNotDisturbADrag()
+    {
+        CreateViewModel();
+        _coordinator.DurationMs.Returns(600_000);
+        _coordinator.CurrentPositionMs.Returns(100_000);
+        var running = new TaskCompletionSource<Unit>();
+        var targets = new List<long>();
+        _dispatcher.SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>())
+            .Returns(ci => { targets.Add(ci.Arg<SeekCommand>().PositionMs); return running.Task; });
+
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekForwardCommand.Execute(null);
+            Assert.True(_player.SeekForwardCommand.CanExecute(null));
+            _player.SeekForwardCommand.Execute(null);
+            _player.SeekBackwardCommand.Execute(null);
+            _ = _player.OnSeekCompleted(300_000);
+            _player.OnSeekStarted();
+            _player.SeekPosition = 400_000; // the drag
+        });
+        running.SetResult(Unit.Value);
+        await Pump();
+
+        var step = targets[0] - 100_000;
+        Assert.True(step > 0);
+        Assert.Equal([100_000 + step, 100_000 + 2 * step, 100_000 + step, 300_000], targets);
+        Assert.Equal(400_000, _player.SeekPosition);
+    }
+
     private sealed class MovementCounter : HttpMessageHandler
     {
         private int _movements;
