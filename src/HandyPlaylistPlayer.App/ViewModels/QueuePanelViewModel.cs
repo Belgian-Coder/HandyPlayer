@@ -222,12 +222,17 @@ public partial class QueuePanelViewModel : ObservableObject
     private async Task SaveAsPlaylist()
     {
         if (_queue.Items.Count == 0) return;
+        if (_queue.Items.All(i => i.Video.Id == 0)) // opened with Open Video
+        {
+            SaveStatus = "Not saved: add the folder of these videos to the library first";
+            return;
+        }
         try
         {
             var name = $"Queue {DateTime.Now:yyyy-MM-dd HH:mm}";
             var playlistId = await _dispatcher.SendAsync(new CreatePlaylistCommand(name));
-            await _dispatcher.SendAsync(new AddPlaylistItemsCommand(playlistId, _queue.Items.Select(i => i.Video.Id).ToList()));
-            SaveStatus = $"Saved as '{name}'";
+            var left = await _dispatcher.SendAsync(new AddPlaylistItemsCommand(playlistId, _queue.Items.Select(i => i.Video.Id).ToList()));
+            SaveStatus = left == 0 ? $"Saved as '{name}'" : $"Saved as '{name}', without {left} not in the library";
             _ = ClearSaveStatusAfterDelay();
         }
         catch (Exception)

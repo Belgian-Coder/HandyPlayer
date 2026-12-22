@@ -300,9 +300,10 @@ public partial class PlaylistListViewModel : ObservableObject
     {
         if (SelectedPlaylistItems.Count == 0) return;
         var stops = _coordinator.StopCount;
+        var playlist = SelectedPlaylist; // another one can be selected during the lookup
         var items = await BuildQueueItemsAsync(SelectedPlaylistItems);
         if (_coordinator.StopCount != stops) return; // stopped meanwhile
-        ApplyPresetForPlaylist();
+        ApplyPreset(playlist);
         _queue.Clear();
         _queue.Enqueue(items);
         if (shuffle)
@@ -438,11 +439,11 @@ public partial class PlaylistListViewModel : ObservableObject
         }
     }
 
-    private void ApplyPresetForPlaylist()
+    private void ApplyPreset(Playlist? playlist)
     {
-        if (SelectedPlaylist == null) return;
+        if (playlist == null) return;
         var preset = _overrideControls.Presets
-            .FirstOrDefault(p => p.PlaylistId == SelectedPlaylist.Id);
+            .FirstOrDefault(p => p.PlaylistId == playlist.Id);
         if (preset != null)
             _overrideControls.SelectedPreset = preset;
     }

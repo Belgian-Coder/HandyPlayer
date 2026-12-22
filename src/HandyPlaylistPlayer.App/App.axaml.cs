@@ -262,7 +262,7 @@ public partial class App : Application
         // Command handlers — Playlists
         services.AddCommandHandler<CreatePlaylistCommand, int, CreatePlaylistHandler>();
         services.AddCommandHandler<DeletePlaylistCommand, Unit, DeletePlaylistHandler>();
-        services.AddCommandHandler<AddPlaylistItemsCommand, Unit, AddPlaylistItemsHandler>();
+        services.AddCommandHandler<AddPlaylistItemsCommand, int, AddPlaylistItemsHandler>();
         services.AddCommandHandler<RemovePlaylistItemCommand, Unit, RemovePlaylistItemHandler>();
 
         // Query handlers — Playlists

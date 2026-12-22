@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Runtime.ExceptionServices;
@@ -117,8 +118,8 @@ public class HandyApiClient : IDeviceBackend
             CancelReconnect();
             if (_deviceMayMove && _httpClient is { } oldDevice)
             {
-                _movingKey = old;
-                _ = KeepStoppingAsync(oldDevice, () => _connectionKey != old, disposeClient: true, CancellationToken.None);
+                _movingKeys[old] = true;
+                _ = KeepStoppingAsync(oldDevice, () => _connectionKey != old, oldKey: old, CancellationToken.None);
                 _httpClient = null;
             }
             BeginStop();
@@ -126,7 +127,11 @@ public class HandyApiClient : IDeviceBackend
             _lastStopFailed = false;
             _reconnectsForStop = 0;
             // Back to a device that never got its stop: a connect sends it, and a failed connect keeps trying.
-            if (key == _movingKey) _deviceMayMove = _lastStopFailed = true;
+            if (_movingKeys.ContainsKey(key))
+            {
+                _deviceMayMove = _lastStopFailed = true;
+                _protocol = HandyProtocol.HSSP; // the only mode that goes on without the app; in HDSP no stop would be sent
+            }
         }
         _connectionKey = key;
         PauseReconnect(); // it would keep retrying on the client disposed below
@@ -527,7 +532,7 @@ public class HandyApiClient : IDeviceBackend
     {
         _lastStopFailed = false;
         if (stillWanted()) _deviceMayMove = false; // not when a newer play is on its way
-        if (_movingKey == _connectionKey) _movingKey = null;
+        if (_connectionKey != null) _movingKeys.TryRemove(_connectionKey, out _);
         _reconnectsForStop = 0;
     }
 
@@ -549,7 +554,7 @@ public class HandyApiClient : IDeviceBackend
     internal TimeSpan LateStopDelay { get; set; } = TimeSpan.FromSeconds(5);
     private const int LateStopTries = 120; // 10 minutes
     private CancellationTokenSource? _lateStopCts;
-    private volatile string? _movingKey; // the device of this key did not get its last stop
+    private readonly ConcurrentDictionary<string, bool> _movingKeys = new(); // the devices of these keys did not get their last stop
 
     private void CancelLateStop() => Interlocked.Exchange(ref _lateStopCts, null)?.Cancel();
 
@@ -559,10 +564,10 @@ public class HandyApiClient : IDeviceBackend
         if (ConnectionState != DeviceConnectionState.Disconnected || !_deviceMayMove || _httpClient is not { } client) return;
         var cts = new CancellationTokenSource();
         Interlocked.Exchange(ref _lateStopCts, cts)?.Cancel();
-        _ = KeepStoppingAsync(client, () => _deviceMayMove, disposeClient: false, cts.Token);
+        _ = KeepStoppingAsync(client, () => _deviceMayMove, oldKey: null, cts.Token);
     }
 
-    private async Task KeepStoppingAsync(HttpClient client, Func<bool> needed, bool disposeClient, CancellationToken ct)
+    private async Task KeepStoppingAsync(HttpClient client, Func<bool> needed, string? oldKey, CancellationToken ct)
     {
         try
         {
@@ -577,7 +582,7 @@ public class HandyApiClient : IDeviceBackend
                     using var response = await client.PutAsync("hssp/stop", null, timeout.Token);
                     if (HandyApiException.FromResponse(response, await response.Content.ReadAsStringAsync(timeout.Token)) != null) continue;
                     _logger.LogInformation("The late HSSP stop arrived");
-                    if (disposeClient) _movingKey = null;
+                    if (oldKey != null) _movingKeys.TryRemove(oldKey, out _);
                     else if (!ct.IsCancellationRequested) StopArrived(() => true);
                     return;
                 }
@@ -590,7 +595,7 @@ public class HandyApiClient : IDeviceBackend
         catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException) { }
         finally
         {
-            if (disposeClient) client.Dispose();
+            if (oldKey != null) client.Dispose();
         }
     }
 

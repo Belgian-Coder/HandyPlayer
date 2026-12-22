@@ -187,7 +187,7 @@ public sealed class StorageTests : IAsyncLifetime
         var playlists = new PlaylistRepository(_config);
         var playlist = await playlists.CreateAsync("p");
 
-        await new AddPlaylistItemsHandler(playlists, media).HandleAsync(new(playlist, [b, gone, a]), TestContext.Current.CancellationToken);
+        Assert.Equal(1, await new AddPlaylistItemsHandler(playlists, media).HandleAsync(new(playlist, [b, gone, a]), TestContext.Current.CancellationToken));
 
         Assert.Equal([b, a], (await playlists.GetItemsAsync(playlist)).Select(i => i.Id));
     }

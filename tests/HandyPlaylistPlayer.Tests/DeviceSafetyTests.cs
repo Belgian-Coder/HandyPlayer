@@ -389,8 +389,11 @@ public class DeviceSafetyTests
         Assert.Equal(sent, api.Commands.Count);
     }
 
-    [Fact]
-    public async Task BackToAKeyWhoseDeviceNeverGotItsStop_KeepsTryingToStopIt()
+    [Theory]
+    [InlineData(HandyProtocol.HSSP, false)]
+    [InlineData(HandyProtocol.HDSP, false)] // the user also changed the mode
+    [InlineData(HandyProtocol.HSSP, true)]  // the other device missed its stop as well
+    public async Task BackToAKeyWhoseDeviceNeverGotItsStop_KeepsTryingToStopIt(HandyProtocol other, bool otherMovesToo)
     {
         var offline = false;
         var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
@@ -398,8 +401,18 @@ public class DeviceSafetyTests
         Assert.True(await client.ConnectAsync(Ct));
         await client.StartPlaybackAsync(0, Ct);
         Volatile.Write(ref offline, true);
+        await client.DisconnectAsync();
+        client.SetProtocol(other);
         client.SetConnectionKey("another-key");
+        Volatile.Write(ref offline, false);
+        Assert.True(await client.ConnectAsync(Ct));
+        if (otherMovesToo)
+        {
+            await client.StartPlaybackAsync(0, Ct);
+            Volatile.Write(ref offline, true);
+        }
         client.SetConnectionKey("test-key");
+        Volatile.Write(ref offline, true);
         api.Commands.Clear();
 
         await client.StopPlaybackAsync(Ct);
