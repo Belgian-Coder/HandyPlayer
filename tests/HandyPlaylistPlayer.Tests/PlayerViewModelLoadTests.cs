@@ -651,7 +651,6 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             settings.NudgeCalibrationOffsetCommand.Execute("-10");
             Assert.Equal(-1, settings.DefaultOffsetMs);
         });
-        Assert.Equal((0, 45), (PlayerViewModel.AutoOffset(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HSSP, 90), PlayerViewModel.AutoOffset(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HDSP, 90)));
 
         _coordinator.StopCount.Returns(1);
         avalonia.RunOnUiThread(() => settings.OnCalibrationTick(null, EventArgs.Empty)); // the headless clock never fires it
@@ -722,19 +721,49 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Equal(targets[0] - 100_000 + 400, targets[1] - targets[0]);
     }
 
+    /// <summary>The device knows the delay itself with HSSP, so the calibration must not count it twice.</summary>
+    [Theory]
+    [InlineData(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HSSP)]
+    [InlineData(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HDSP)]
+    public async Task TheAutomaticCalibration_UsesTheOffsetOfVideos(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol protocol)
+    {
+        CreateViewModel();
+        _dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+        var handy = new HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new HandyPlaylistPlayer.Devices.HandyApi.ServerTimeSyncService(NullLogger<HandyPlaylistPlayer.Devices.HandyApi.ServerTimeSyncService>.Instance),
+            NullLogger<HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient>.Instance, () => new MovementCounter { DelayMs = 15 });
+        handy.SetProtocol(protocol);
+        handy.SetConnectionKey("test-key");
+        Assert.True(await handy.ConnectAsync(TestContext.Current.CancellationToken));
+        await handy.ProbeRttAsync(TestContext.Current.CancellationToken);
+        Assert.True(handy.AvgRoundTripMs >= 10, $"{handy.AvgRoundTripMs}");
+
+        avalonia.RunOnUiThread(() =>
+        {
+            var settings = new SettingsViewModel(_dispatcher, handy, _player, Substitute.For<IVideoPlayer>(),
+                new DatabaseConfig(":memory:"), Substitute.For<IPlaylistRepository>(), Substitute.For<IPresetRepository>(),
+                _coordinator, NullLogger<SettingsViewModel>.Instance) { DefaultOffsetMs = 0 };
+            var expected = protocol == HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HSSP ? 0 : (int)(handy.AvgRoundTripMs / 2);
+            Assert.Equal(expected, settings.CalibrationOffsetMs);
+        });
+    }
+
     private sealed class MovementCounter : HttpMessageHandler
     {
+        public int DelayMs { get; init; }
         private int _movements;
         public int Movements => Volatile.Read(ref _movements);
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (DelayMs > 0) await Task.Delay(DelayMs, ct);
             var path = request.RequestUri!.AbsolutePath;
             if (path.EndsWith("/hdsp/xpt", StringComparison.Ordinal)) Interlocked.Increment(ref _movements);
             var body = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
                 : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? """{"time":1700000000000}"""
                 : """{"result":0}""";
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) };
         }
     }
 }

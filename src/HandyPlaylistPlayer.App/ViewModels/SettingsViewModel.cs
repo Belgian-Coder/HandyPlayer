@@ -1224,6 +1224,8 @@ public partial class SettingsViewModel : ObservableObject
     private void UseAutomaticOffset() => DefaultOffsetMs = 0;
 
     /// <summary>What a video would use: the default offset, or the automatic one.</summary>
+    private int? _shownCalibrationOffsetMs;
+
     internal int CalibrationOffsetMs => DefaultOffsetMs != 0 ? DefaultOffsetMs : PlayerViewModel.AutoOffset(_handyClient.Protocol, _handyClient.AvgRoundTripMs);
 
     internal void OnCalibrationTick(object? sender, EventArgs e)
@@ -1250,6 +1252,12 @@ public partial class SettingsViewModel : ObservableObject
 
         // Update visual indicator
         CalibrationIndicatorTop = 180.0 * (1.0 - position / 100.0);
+
+        if (_shownCalibrationOffsetMs != CalibrationOffsetMs) // the automatic one follows the delay
+        {
+            _shownCalibrationOffsetMs = CalibrationOffsetMs;
+            OnPropertyChanged(nameof(CalibrationOffsetText));
+        }
 
         // Send one position command at each phase transition. As with a video, the offset is added to the time.
         var goingUp = Math.Max(0, elapsedMs + CalibrationOffsetMs) % CalibrationCycleMs < CalibrationHalfCycleMs;
