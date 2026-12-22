@@ -3,6 +3,7 @@ using HandyPlaylistPlayer.Core.Dispatching;
 using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
 using HandyPlaylistPlayer.Core.Features.Library.GetMissingFiles;
 using HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot;
+using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Services;
@@ -68,6 +69,26 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
 
     private Task Pair() => new AutoPairingEngine(new FilenameNormalizer(), _media, _pairings,
         NullLogger<AutoPairingEngine>.Instance).RunPairingAsync();
+
+    /// <summary>The file was moved and scanned again, so the library had it twice. Removing the old one lost its position and pair.</summary>
+    [Fact]
+    public async Task RemovingTheOldPlaceOfAMovedVideo_KeepsItsData()
+    {
+        var oldPath = FilePath("a", "clip.mp4");
+        var a = await _roots.AddAsync(Path.Combine(_dir, "a"));
+        await Scan(a);
+        var old = (await _media.GetByPathAsync(oldPath))!;
+        await _media.SaveLastPositionAsync(old.Id, 90_000);
+        var newPath = FilePath("b", "clip.mp4");
+        File.Delete(oldPath);
+        await Scan(await _roots.AddAsync(Path.Combine(_dir, "b")));
+
+        await new RemoveMediaFromLibraryHandler(_media, _pairings, NullLogger<RemoveMediaFromLibraryHandler>.Instance)
+            .HandleAsync(new RemoveMediaFromLibraryCommand(old), TestContext.Current.CancellationToken);
+
+        Assert.Null(await _media.GetByIdAsync(old.Id));
+        Assert.Equal(90_000, (await _media.GetByPathAsync(newPath))!.LastPositionMs);
+    }
 
     [Theory]
     [InlineData("Show.01.funscript", "Show.02.mp4")]

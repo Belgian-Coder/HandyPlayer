@@ -121,14 +121,14 @@
 
         <!-- Messages above the video. On Windows and Linux the video is a window of the system and covers everything in
              this window, whatever its ZIndex, so they need a window of their own. -->
-        <Popup Placement="AnchorAndGravity" PlacementAnchor="Top" PlacementGravity="Bottom" VerticalOffset="40">
+        <Popup IsHitTestVisible="False" TakesFocusFromNativeControl="False" Placement="AnchorAndGravity" PlacementAnchor="Top" PlacementGravity="Bottom" VerticalOffset="40">
             <Popup.IsOpen>
                 <MultiBinding Converter="{x:Static BoolConverters.Or}" Mode="OneWay">
                     <Binding Path="ShowFullscreenHint" />
                     <Binding Path="Player.KeyMessage" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" />
                 </MultiBinding>
             </Popup.IsOpen>
-            <StackPanel Spacing="8" IsHitTestVisible="False">
+            <StackPanel Spacing="8">
                 <!-- Fullscreen first-use hint -->
                 <Border IsVisible="{Binding ShowFullscreenHint}" HorizontalAlignment="Center"
                         Background="{DynamicResource OverlayDarkBrush}" CornerRadius="{StaticResource RadiusLg}" Padding="16,8">

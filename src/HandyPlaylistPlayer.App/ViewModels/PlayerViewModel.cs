@@ -17,6 +17,7 @@ using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
 using HandyPlaylistPlayer.Core.Features.Playback.Seek;
 using HandyPlaylistPlayer.Core.Features.Playback.Stop;
 using HandyPlaylistPlayer.Core.Features.Library.ToggleWatched;
+using HandyPlaylistPlayer.Core.Features.Library;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Core.Models;
@@ -1167,7 +1168,19 @@ public partial class PlayerViewModel : ObservableObject
 
     private (QueueItem Item, bool Paused, int Stops)? _opening; // the video that the player is opening now
 
+    private int _loading;
+
+    /// <summary>A video is being opened and can start by itself in a moment, so Emergency Stop has something to stop.</summary>
+    public bool IsLoading => _loading > 0;
+
     private async Task LoadAndPlayItem(QueueItem item)
+    {
+        _loading++;
+        try { await LoadAndPlayItemCore(item); }
+        finally { _loading--; }
+    }
+
+    private async Task LoadAndPlayItemCore(QueueItem item)
     {
         _opening = null;
         var load = ++_loadVersion;
@@ -1310,6 +1323,7 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             if (await _mediaFileRepo.GetByIdAsync(item.Video.Id) is { IsScript: false } video) item.Video.FullPath = video.FullPath;
+            else if (await _mediaFileRepo.FindMovedAsync(item.Video) is { } moved) item.Video = moved; // "Relocate" made one of the two
             if (await _pairingRepo.GetForVideoAsync(item.Video.Id) is { } pairing
                 && await _mediaFileRepo.GetByIdAsync(pairing.ScriptFileId) is { IsScript: true } script)
                 item.Script = script;

@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.App.Views;
@@ -223,6 +224,8 @@ public sealed class WindowKeysTests(UiFixture ui)
             UiDriver.Pump();
             Assert.Equal("Offset +490 ms", player.KeyMessage);
             Assert.True(d.Find("KeyMessage").IsEffectivelyVisible);
+            // The video is a window of the system on Windows and Linux: only another window is above it, and clicks go through.
+            Assert.False(d.Find("KeyMessage").FindLogicalAncestorOfType<Avalonia.Controls.Primitives.Popup>()!.IsHitTestVisible);
             d.Screenshot("offset key");
             player.HandleNudgeOffsetPlus();
             Assert.Equal("Offset +500 ms (the limit)", player.KeyMessage);

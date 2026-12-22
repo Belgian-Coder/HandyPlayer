@@ -721,6 +721,44 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Equal(targets[0] - 100_000 + 400, targets[1] - targets[0]);
     }
 
+    /// <summary>Emergency Stop did nothing at this moment, because nothing plays yet.</summary>
+    [Fact]
+    public async Task WhileAVideoIsOpened_ThereIsSomethingToStop()
+    {
+        CreateViewModel();
+        var hold = HoldLoad(1);
+        Select(Item(1));
+        await Pump();
+        Assert.True(_player.IsLoading);
+
+        hold.SetResult(Unit.Value);
+        await Pump();
+
+        Assert.False(_player.IsLoading);
+    }
+
+    /// <summary>"Relocate" and a scan make one row of two, and the queue had the one that is gone.</summary>
+    [Fact]
+    public async Task AQueuedVideo_WhoseRowIsGone_UsesTheOneWithTheSameFile()
+    {
+        CreateViewModel();
+        var path = Path.GetTempFileName();
+        try
+        {
+            var item = Item(1);
+            item.Video.FileSize = 5;
+            _media.GetByIdAsync(1).Returns((MediaItem?)null);
+            _media.FindByFilenameAsync("1.mp4", false).Returns([new MediaItem { Id = 2, FullPath = path, Filename = "1.mp4", Extension = ".mp4", FileSize = 5 }]);
+
+            Select(item);
+            await Pump();
+
+            await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == path), Arg.Any<CancellationToken>());
+            Assert.Equal(2, item.Video.Id);
+        }
+        finally { File.Delete(path); }
+    }
+
     /// <summary>The device knows the delay itself with HSSP, so the calibration must not count it twice.</summary>
     [Theory]
     [InlineData(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HSSP)]

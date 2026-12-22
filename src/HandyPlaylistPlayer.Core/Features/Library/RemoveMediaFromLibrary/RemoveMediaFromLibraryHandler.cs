@@ -15,6 +15,12 @@ public class RemoveMediaFromLibraryHandler(
         // A scan or "Relocate" can have found the file elsewhere since the user saw it: its data must stay.
         if (await mediaRepo.GetByIdAsync(item.Id) is { } now && now.FullPath != item.FullPath)
             throw new InvalidOperationException($"the library found it at {now.FullPath}");
+        if (await mediaRepo.FindMovedAsync(item) is { } moved)
+        {
+            await mediaRepo.MergeIntoAsync(item.Id, moved.Id);
+            logger.LogInformation("Removed the old place {Path} from the library; its data is with {NewPath}", item.FullPath, moved.FullPath);
+            return Unit.Value;
+        }
         if (!item.IsScript)
             await pairingRepo.DeleteForVideoAsync(item.Id);
 
