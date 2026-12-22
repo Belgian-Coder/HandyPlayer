@@ -120,4 +120,27 @@ public class FunscriptParserTests
 
         Assert.Equal(100, doc.Range);
     }
+
+    [Fact]
+    public async Task ANumberAsVersion_AndADecimalRange_AreRead()
+    {
+        using var stream = new MemoryStream("""{"version":1.1,"range":89.6,"actions":[{"at":100,"pos":5}]}"""u8.ToArray());
+        var doc = await _parser.ParseAsync(stream, TestContext.Current.CancellationToken);
+        Assert.Equal(("1.1", 90, 1), (doc.Version, doc.Range, doc.Actions.Count));
+    }
+
+    [Theory]
+    [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    [InlineData("utf-8")]
+    public async Task AFileInAnyUnicodeForm_IsRead(string encoding)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, """{"actions":[{"at":100,"pos":5}]}""", Encoding.GetEncoding(encoding), TestContext.Current.CancellationToken);
+            Assert.Single((await _parser.ParseFileAsync(path, TestContext.Current.CancellationToken)).Actions);
+        }
+        finally { File.Delete(path); }
+    }
 }

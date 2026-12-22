@@ -214,4 +214,27 @@ public class ScriptTransformPipelineTests
         pipeline.Reset();
         Assert.Equal(100, pipeline.Transform(100, 0));
     }
+
+    /// <summary>Each step is less than 1% here. They were rounded down one by one, so the device never went up.</summary>
+    [Fact]
+    public void LowSpeedLimit_StepsAddUp_InBothDirections()
+    {
+        var pipeline = new ScriptTransformPipeline { Settings = new TransformSettings { SpeedLimit = 40 } };
+        var up = 0;
+        for (var i = 1; i <= 50; i++) up = pipeline.Transform(100, i * 20, moveMs: 20);
+        Assert.InRange(up, 39, 40); // 40% per second, for one second
+
+        var down = 0;
+        for (var i = 51; i <= 75; i++) down = pipeline.Transform(0, i * 20, moveMs: 20);
+        Assert.InRange(down, 19, 20);
+    }
+
+    [Theory]
+    [InlineData(100, 80)]
+    [InlineData(0, 20)]
+    public void MoreIntensity_StaysInsideTheChosenRange(int position, int expected)
+    {
+        var pipeline = new ScriptTransformPipeline { Settings = new TransformSettings { RangeMin = 20, RangeMax = 80, Intensity = 2 } };
+        Assert.Equal(expected, pipeline.Transform(position, 100));
+    }
 }

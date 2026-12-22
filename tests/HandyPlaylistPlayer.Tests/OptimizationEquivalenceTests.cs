@@ -21,7 +21,7 @@ public partial class OptimizationEquivalenceTests
     private static string ReferenceNormalize(string filename)
     {
         var name = Path.GetFileNameWithoutExtension(filename);
-        name = name.ToLowerInvariant();
+        name = name.Normalize().ToLowerInvariant();
         name = RefBracket().Replace(name, " ");
         name = RefTags().Replace(name, " ");
         name = RefSeparator().Replace(name, " ");
@@ -30,7 +30,7 @@ public partial class OptimizationEquivalenceTests
     }
 
     [GeneratedRegex(@"\[[^\]]*\]|\([^\)]*\)")] private static partial Regex RefBracket();
-    [GeneratedRegex(@"\b(?:1080p|2160p|4k|720p|480p|uhd|hd|sd|x264|x265|h264|h265|hevc|avc|av1|60fps|30fps|120fps|vr|lr|tb|sbs|180|360|trailer|teaser|preview|sample|bluray|bdrip|webrip|webdl|dvdrip|hdtv|aac|ac3|dts|flac|mp3|remastered|extended|uncut|directors)\b", RegexOptions.IgnoreCase)] private static partial Regex RefTags();
+    [GeneratedRegex(@"(?<![\p{L}\p{Mn}\p{Nd}\u200C\u200D])(?:1080p|2160p|4k|720p|480p|uhd|hd|sd|x264|x265|h264|h265|hevc|avc|av1|60fps|30fps|120fps|vr|lr|tb|sbs|180|360|bluray|bdrip|webrip|webdl|dvdrip|hdtv|aac|ac3|dts|flac|mp3|remastered|extended|uncut|directors)(?![\p{L}\p{Mn}\p{Nd}\u200C\u200D])", RegexOptions.IgnoreCase)] private static partial Regex RefTags();
     [GeneratedRegex(@"[_\-.]")] private static partial Regex RefSeparator();
     [GeneratedRegex(@"\s+")] private static partial Regex RefWhitespace();
 

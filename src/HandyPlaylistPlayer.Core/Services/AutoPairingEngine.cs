@@ -167,7 +167,8 @@ public class AutoPairingEngine(
         var videoDir = Path.GetDirectoryName(video.FullPath) ?? "";
 
         // Rule 1: Same folder, exact basename
-        var exactMatch = scripts.FindExact(videoDir, video.Filename);
+        var exactMatch = scripts.FindExact(videoDir, video.Filename)
+            ?? scripts.FindExact(videoDir, video.Filename + video.Extension); // "Video.mp4.funscript"
         if (exactMatch != null)
             return (exactMatch, 1.0);
 

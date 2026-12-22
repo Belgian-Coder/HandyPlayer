@@ -281,4 +281,17 @@ public class AutoPairingEngineTests
         await _pairingRepo.DidNotReceive().ReplaceAutoPairingsAsync(Arg.Any<IReadOnlyList<Pairing>>());
         await _pairingRepo.DidNotReceive().ClearAutoPairingsAsync();
     }
+
+    /// <summary>Without their extension and tags, both names are "movie": the first script then went to both videos.</summary>
+    [Fact]
+    public async Task ScriptsWithTheExtensionOfTheVideo_GoToTheirOwnVideo()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", "Movie"), MakeVideo(2, "/videos", "Movie.1080p")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(12, "/videos", "Movie.1080p.mp4"), MakeScript(11, "/videos", "Movie.mp4")]);
+
+        await _engine.RunPairingAsync();
+
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(Arg.Is<IReadOnlyList<Pairing>>(l =>
+            l.Count == 2 && l.All(p => p.ScriptFileId == p.VideoFileId + 10)));
+    }
 }

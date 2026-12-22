@@ -36,9 +36,9 @@ public class FunscriptParser : IFunscriptParser
 
         return new FunscriptDocument
         {
-            Version = raw.Version ?? "1.0",
+            Version = raw.Version is { ValueKind: JsonValueKind.String or JsonValueKind.Number } version ? version.ToString() : "1.0",
             Inverted = raw.Inverted,
-            Range = Math.Clamp(raw.Range ?? 100, 0, 100),
+            Range = (int)Math.Round(Math.Clamp(raw.Range ?? 100, 0, 100)),
             Actions = actions
         };
     }
@@ -47,20 +47,27 @@ public class FunscriptParser : IFunscriptParser
     {
         // (Measured: async FileStream + unbuffered reads was ~1.5x slower than the default for the serializer's 16 KB reads.)
         await using var stream = File.OpenRead(filePath);
-        return await ParseAsync(stream, ct);
+        var start = new byte[2];
+        var read = await stream.ReadAtLeastAsync(start, start.Length, throwOnEndOfStream: false, ct);
+        stream.Position = 0;
+        if (read < 2 || start is not ([0xFF, 0xFE] or [0xFE, 0xFF])) return await ParseAsync(stream, ct);
+
+        // UTF-16, as PowerShell and older Windows editors save it. JSON is read as UTF-8 only.
+        using var reader = new StreamReader(stream, System.Text.Encoding.Unicode, detectEncodingFromByteOrderMarks: true);
+        return await ParseAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(await reader.ReadToEndAsync(ct))), ct);
     }
 }
 
 internal sealed class RawFunscript
 {
     [JsonPropertyName("version")]
-    public string? Version { get; set; }
+    public JsonElement? Version { get; set; } // text or a number
 
     [JsonPropertyName("inverted")]
     public bool Inverted { get; set; }
 
     [JsonPropertyName("range")]
-    public int? Range { get; set; }
+    public double? Range { get; set; }
 
     [JsonPropertyName("actions")]
     public List<RawAction>? Actions { get; set; }

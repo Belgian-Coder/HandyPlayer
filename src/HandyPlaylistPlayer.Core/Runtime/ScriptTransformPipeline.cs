@@ -6,7 +6,8 @@ public class ScriptTransformPipeline
 {
     public TransformSettings Settings { get; set; } = TransformSettings.Default;
 
-    private long _previousOutput; // pause, stop and the end of a video send the device to 0
+    // Not rounded: with a low speed limit a short move is less than 1%, and those steps must add up.
+    private double _previousOutput; // pause, stop and the end of a video send the device to 0
     private long _previousTimeMs;
 
     /// <param name="moveMs">How long the device takes for this move. Without it, the time since the previous call counts.</param>
@@ -30,12 +31,13 @@ public class ScriptTransformPipeline
             pos = mid + (pos - mid) * intensity;
         }
 
-        // 4. Clamp
-        pos = Math.Clamp(pos, 0, 100);
+        // 4. Clamp: more intensity never leaves the chosen range
+        pos = Math.Clamp(pos, Math.Clamp(Math.Min(settings.RangeMin, settings.RangeMax), 0, 100),
+            Math.Clamp(Math.Max(settings.RangeMin, settings.RangeMax), 0, 100));
 
         // 5. Edging throttle — reduce movement when speed exceeds threshold
         var prevTime = Interlocked.Read(ref _previousTimeMs);
-        var prevOutput = (int)Interlocked.Read(ref _previousOutput);
+        var prevOutput = Volatile.Read(ref _previousOutput);
         var dt = moveMs ?? (prevTime > 0 ? currentTimeMs - prevTime : 0);
         if (settings.EdgeThreshold.HasValue)
         {
@@ -62,15 +64,15 @@ public class ScriptTransformPipeline
             }
         }
 
-        var result = (int)Math.Clamp(pos, 0, 100);
-        Interlocked.Exchange(ref _previousOutput, result);
+        pos = Math.Clamp(pos, 0, 100);
+        Volatile.Write(ref _previousOutput, pos);
         Interlocked.Exchange(ref _previousTimeMs, currentTimeMs);
-        return result;
+        return (int)pos;
     }
 
     public void Reset()
     {
-        Interlocked.Exchange(ref _previousOutput, 0);
+        Volatile.Write(ref _previousOutput, 0);
         Interlocked.Exchange(ref _previousTimeMs, 0);
     }
 }
