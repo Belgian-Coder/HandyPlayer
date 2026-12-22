@@ -231,6 +231,22 @@ public class DeviceSafetyTests
     }
 
     [Fact]
+    public async Task Hssp_DeviceOffline_StartsReconnect_AtTheFirstRefusedResync()
+    {
+        var offline = false;
+        var api = new FakeApi(command => Task.FromResult(Volatile.Read(ref offline) && command == "play" ? NotConnected : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+
+        await client.ResyncAsync(60_000, Ct); // large drift: stop and play again
+
+        Assert.Equal(DeviceConnectionState.Connecting, client.ConnectionState);
+        await client.DisconnectAsync();
+    }
+
+    [Fact]
     public async Task EmergencyStop_Hdsp_EndsTheStrokeWithAModeSwitch_AndReturnsToStreaming()
     {
         var api = new FakeApi();

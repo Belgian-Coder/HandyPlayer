@@ -247,6 +247,68 @@ public class PlaybackCoordinatorTests
         await _backend.Received(1).EmergencyStopAsync();
     }
 
+    private async Task LoadScriptAsync()
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        var script = new FunscriptDocument { Actions = [new FunscriptAction(0, 0), new FunscriptAction(60_000, 100)] };
+        _parser.ParseFileAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(script);
+        await _coordinator.LoadAsync("video.mp4", "video.funscript");
+        _backend.ClearReceivedCalls();
+    }
+
+    private void RaiseConnection(DeviceConnectionState state)
+    {
+        _backend.ConnectionState.Returns(state);
+        _backend.ConnectionStateChanged += Raise.Event<EventHandler<DeviceConnectionState>>(_backend, state);
+    }
+
+    [Theory]
+    [InlineData(DeviceConnectionState.Connecting)]
+    [InlineData(DeviceConnectionState.Error)]
+    public async Task PauseAndStop_WhileTheConnectionIsLost_StillStopTheDevice(DeviceConnectionState state)
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        RaiseConnection(state);
+
+        await _coordinator.PauseAsync();
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+
+        await _coordinator.StopAsync();
+        await _backend.Received(2).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        await _backend.DidNotReceive().SendPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Reconnect_WhileTheVideoPlays_StartsTheDeviceAgain()
+    {
+        await LoadScriptAsync();
+        RaiseConnection(DeviceConnectionState.Connecting);
+        await _coordinator.PlayAsync();
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+
+        RaiseConnection(DeviceConnectionState.Connected);
+
+        await _backend.Received(1).SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>());
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Reconnect_WhilePaused_StopsTheDevice()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        RaiseConnection(DeviceConnectionState.Connecting);
+        await _coordinator.PauseAsync();
+        _backend.ClearReceivedCalls();
+
+        RaiseConnection(DeviceConnectionState.Connected);
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task EmergencyStop_DeviceThrows_StillStopsMediaPlayer()
     {

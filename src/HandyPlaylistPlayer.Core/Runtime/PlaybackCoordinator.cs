@@ -18,6 +18,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private int _intent;
     private volatile bool _playRequested;
     private int _stopCount;
+    private int _connecting; // > 0 while ConnectDeviceAsync runs
     private IMediaPlayer? _mediaPlayer;
     private IDeviceBackend? _deviceBackend;
     private FunscriptDocument? _currentScript;
@@ -320,6 +321,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         await StopStreamingEngineAsync();
 
+        StopUnreachableDevice();
         if (!IsStreamingMode && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
         {
             try
@@ -335,6 +337,16 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (IsLatest(intent))
             SetState(PlaybackState.Paused);
         mediaError?.Throw();
+    }
+
+    /// <summary>
+    /// In HSSP the device plays the script by itself, so it can go on moving while the connection is lost. Not
+    /// awaited: without a network this takes seconds, and the video must stop at once.
+    /// </summary>
+    private void StopUnreachableDevice()
+    {
+        if (!IsStreamingMode && _deviceBackend is { ConnectionState: DeviceConnectionState.Connecting or DeviceConnectionState.Error } device)
+            _ = CatchAsync(() => device.StopPlaybackAsync());
     }
 
     public Task StopAsync()
@@ -368,6 +380,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         await StopStreamingEngineAsync();
 
+        StopUnreachableDevice();
         if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
         {
             try
@@ -523,40 +536,60 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogInformation("ConnectDeviceAsync called: isStreaming={IsStream}, hasScript={HasScript}",
             IsStreamingMode, _currentScript != null);
 
-        await _deviceBackend.ConnectAsync(ct);
-
-        _logger.LogInformation("ConnectDeviceAsync: device state after connect = {State}", _deviceBackend.ConnectionState);
-
-        // If a script is already loaded, set it up on the newly connected device
-        if (_deviceBackend.ConnectionState == DeviceConnectionState.Connected && _currentScript != null)
+        Interlocked.Increment(ref _connecting);
+        try
         {
-            try
-            {
-                await _deviceBackend.SetupScriptAsync(_currentScript, ct);
-                _logger.LogInformation("Script auto-setup on device connect");
+            await _deviceBackend.ConnectAsync(ct);
+            _logger.LogInformation("ConnectDeviceAsync: device state after connect = {State}", _deviceBackend.ConnectionState);
+            await SyncDeviceAsync(reconnected: false, ct);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _connecting);
+        }
+    }
 
-                // If playback is already active, start device playback at current position
-                var intent = Volatile.Read(ref _intent);
-                if (_playRequested && State == PlaybackState.Playing && (_mediaPlayer != null || IsPatternOnlyMode()))
-                {
-                    if (IsStreamingMode)
-                    {
-                        _logger.LogInformation("Starting streaming engine after connect (HDSP)");
-                        StartStreamingEngine(intent);
-                    }
-                    else
-                    {
-                        var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
-                        _logger.LogInformation("Starting playback after connect (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
-                        await _deviceBackend.StartPlaybackAsync(pos, ct);
-                    }
-                    _logger.LogInformation("Device playback started at {Position}ms after connect", CurrentPositionMs);
-                }
-            }
-            catch (Exception ex)
+    /// <summary>
+    /// Brings a device that just (re)connected in line with the player: loads the current script and starts it when
+    /// the video plays. After a reconnect it also stops a device that kept playing its script while the user paused.
+    /// </summary>
+    private async Task SyncDeviceAsync(bool reconnected, CancellationToken ct = default)
+    {
+        await _loadLock.WaitAsync(ct); // not between the steps of loading another video
+        try
+        {
+            if (_deviceBackend?.ConnectionState != DeviceConnectionState.Connected || _currentScript == null) return;
+
+            await _deviceBackend.SetupScriptAsync(_currentScript, ct);
+            _logger.LogInformation("Script set up after the device connected (reconnected={Reconnected})", reconnected);
+
+            var intent = Volatile.Read(ref _intent);
+            if (_playRequested && State == PlaybackState.Playing && (_mediaPlayer != null || IsPatternOnlyMode()))
             {
-                _logger.LogWarning(ex, "Failed to auto-setup script on device connect");
+                if (IsStreamingMode)
+                {
+                    StartStreamingEngine(intent);
+                }
+                else
+                {
+                    var pos = Math.Max(0, CurrentPositionMs + TransformSettings.OffsetMs);
+                    await _deviceBackend.StartPlaybackAsync(pos, ct);
+                }
+                _logger.LogInformation("Device playback started at {Position}ms after connect (offset={Offset}ms)",
+                    CurrentPositionMs, TransformSettings.OffsetMs);
             }
+            else if (reconnected && !IsStreamingMode && IsLatest(intent))
+            {
+                await _deviceBackend.StopPlaybackAsync(ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to set up the script after the device connected");
+        }
+        finally
+        {
+            _loadLock.Release();
         }
     }
 
@@ -650,6 +683,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         var intent = Volatile.Read(ref _intent);
         await StopStreamingEngineAsync();
 
+        StopUnreachableDevice();
         if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
         {
             try
@@ -678,6 +712,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private void OnDeviceStateChanged(object? sender, DeviceConnectionState state)
     {
         DeviceStateChanged?.Invoke(this, state);
+        // The backend reconnected by itself. ConnectDeviceAsync does this step on its own.
+        if (state == DeviceConnectionState.Connected && Volatile.Read(ref _connecting) == 0)
+            _ = SyncDeviceAsync(reconnected: true);
     }
 
     public void Dispose()

@@ -568,11 +568,13 @@ public class HandyApiClient : IDeviceBackend
             using (await client.PutAsync("hssp/stop", null, ct)) { }
             await SendHsspPlayAsync(client, mediaTimeMs, epoch, attempts: 1, ct);
             _hsspResyncFailures = 0;
+            _consecutiveFailures = 0;
             _logger.LogInformation("HSSP hard resync completed at {Time}ms", mediaTimeMs);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "HSSP hard resync FAILED at {Time}ms", mediaTimeMs);
+            OnHsspSendFailed(ex);
             // Backdate the last update so the next position update still sees the drift and retries.
             var frequency = System.Diagnostics.Stopwatch.Frequency;
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -593,18 +595,32 @@ public class HandyApiClient : IDeviceBackend
         Interlocked.Exchange(ref _hsspLastResyncTicks, System.Diagnostics.Stopwatch.GetTimestamp());
         try
         {
-            using (await client.PutAsJsonAsync("hssp/synctime",
+            using var response = await client.PutAsJsonAsync("hssp/synctime",
                 new HandyHsspSyncTimeRequest
                 {
                     CurrentTime = mediaTimeMs,
                     ServerTime = serverTime,
                     Filter = 1.0
-                }, HandyApiJson.Options, ct)) { }
+                }, HandyApiJson.Options, ct);
+            var error = HandyApiException.FromResponse(response, await response.Content.ReadAsStringAsync(ct));
+            if (error != null) throw error;
+            _consecutiveFailures = 0;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "HSSP soft resync FAILED at {Time}ms", mediaTimeMs);
+            OnHsspSendFailed(ex);
         }
+    }
+
+    /// <summary>
+    /// HSSP sends only a command every 10 seconds, so waiting for three failures would take half a minute. When the
+    /// server says the device is gone, reconnect at once; a network failure can be a single lost request.
+    /// </summary>
+    private void OnHsspSendFailed(Exception ex)
+    {
+        if (ex is HandyApiException { IsDeviceUnreachable: true }) TryAutoReconnect();
+        else if (ex is not HandyApiException) OnSendFailed();
     }
 
     /// <summary>A newer start or stop replaced this command. Not retried by RetryAsync.</summary>
