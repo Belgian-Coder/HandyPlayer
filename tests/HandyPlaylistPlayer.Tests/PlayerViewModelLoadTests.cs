@@ -3,6 +3,7 @@ using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Dispatching;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
+using HandyPlaylistPlayer.Core.Features.PatternMode.GeneratePattern;
 using HandyPlaylistPlayer.Core.Features.Playback.LoadMedia;
 using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
 using HandyPlaylistPlayer.Core.Features.Playback.Seek;
@@ -139,17 +140,29 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     }
 
     /// <summary>The time in the pattern was saved as the place in the video.</summary>
-    [Fact]
-    public async Task ASeekInAPattern_IsNotThePlaceOfTheVideo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the pattern is over before the next video
+    public async Task ASeekInAPattern_IsNotThePlaceOfTheVideo(bool isOver)
     {
         _media.GetByIdAsync(1).Returns(Item(1, 60_000).Video);
         var queue = await PlayFromAQueue();
+        avalonia.RunOnUiThread(() => _player.SeekPosition = 70_000);
         _coordinator.IsPatternMode.Returns(true);
         _coordinator.CurrentPositionMs.Returns(20_000);
         _coordinator.DurationMs.Returns(120_000);
         avalonia.RunOnUiThread(() => _ = _player.HandleSeekForward());
         await Pump();
-        Assert.True(_player.SeekPosition > 20_000);
+        avalonia.RunOnUiThread(() => _ = _player.HandleSeekForward());
+        await Pump();
+        Assert.InRange(_player.SeekPosition, 20_001, 60_000);
+        if (isOver)
+        {
+            _coordinator.IsPatternMode.Returns(false);
+            _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
+            await Pump();
+            Assert.Equal(70_000, _player.SeekPosition);
+        }
         avalonia.RunOnUiThread(() =>
         {
             queue.Enqueue([Item(2)]);
@@ -157,7 +170,33 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         });
         await Pump();
         Assert.Equal(2, queue.CurrentItem?.Video.Id);
-        await _media.DidNotReceive().SaveLastPositionAsync(1, Arg.Any<long?>());
+        await _media.Received().SaveLastPositionAsync(1, 70_000);
+        await _media.DidNotReceive().SaveLastPositionAsync(1, Arg.Is<long?>(ms => ms != 70_000));
+    }
+
+    /// <summary>It would leave the video half opened: without its script, its tracks and its place.</summary>
+    [Fact]
+    public async Task APattern_WaitsUntilTheVideoIsOpen()
+    {
+        CreateViewModel();
+        var hold = HoldLoad(1);
+        Select(Item(1));
+        await Pump();
+        PatternModeViewModel patterns = null!;
+        avalonia.RunOnUiThread(() =>
+        {
+            patterns = new PatternModeViewModel(_dispatcher, _coordinator, _player, NullLogger<PatternModeViewModel>.Instance);
+            patterns.PlayPatternCommand.Execute(null);
+        });
+        await Pump();
+        Assert.StartsWith("A video is still opening", patterns.StatusText);
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<GeneratePatternCommand>(), Arg.Any<CancellationToken>());
+
+        hold.SetResult(Unit.Value);
+        await Pump();
+        avalonia.RunOnUiThread(() => patterns.PlayPatternCommand.Execute(null));
+        await Pump();
+        await _dispatcher.Received(1).SendAsync(Arg.Any<GeneratePatternCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>The load looked for its saved position in that moment, and then played the pattern.</summary>

@@ -26,9 +26,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private readonly DevicePlace _place = new();
     private IMediaPlayer? _mediaPlayer;
     private IDeviceBackend? _deviceBackend;
-    private FunscriptDocument? _currentScript;
-    private volatile bool _isPatternMode;
-    private PatternClockMediaPlayer? _patternClock;
+    private volatile FunscriptDocument? _videoScript;
+
+    /// <summary>
+    /// A pattern lies over the video, which waits at its place with its own script. Every stop takes the pattern away, and
+    /// then everything is as it was. Only a pause keeps it.
+    /// </summary>
+    private volatile ActivePattern? _pattern;
+    private sealed record ActivePattern(FunscriptDocument Script, PatternClockMediaPlayer Clock);
     private readonly ScriptTransformPipeline _pipeline = new();
     private StreamingTickEngine? _tickEngine;
 
@@ -45,13 +50,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     }
 
     public PlaybackState State { get; private set; } = PlaybackState.Stopped;
-    public long CurrentPositionMs => _isPatternMode ? (_patternClock?.PositionMs ?? 0) : (_mediaPlayer?.PositionMs ?? 0);
-    public long DurationMs => _isPatternMode ? (_patternClock?.DurationMs ?? 0) : (_mediaPlayer?.DurationMs ?? 0);
+    public long CurrentPositionMs => _pattern?.Clock.PositionMs ?? _mediaPlayer?.PositionMs ?? 0;
+    public long DurationMs => _pattern?.Clock.DurationMs ?? _mediaPlayer?.DurationMs ?? 0;
     public DeviceConnectionState DeviceState => _deviceBackend?.ConnectionState ?? DeviceConnectionState.Disconnected;
     public bool IsStreamingMode => _deviceBackend?.IsStreamingMode ?? false;
-    public FunscriptDocument? CurrentScript => _currentScript;
+    public FunscriptDocument? CurrentScript => _pattern is { } pattern ? pattern.Script : _videoScript;
     /// <summary>Also while the pattern still loads: the video before it can go away without ending the pattern.</summary>
-    public bool IsPatternMode => _isPatternMode || Volatile.Read(ref _patternLoads) > 0;
+    public bool IsPatternMode => _pattern != null || Volatile.Read(ref _patternLoads) > 0;
     private int _patternLoads;
     public int StopCount => Volatile.Read(ref _stopCount);
 
@@ -62,7 +67,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         set
         {
             Volatile.Write(ref _playbackRate, value);
-            if (_isPatternMode) return; // a pattern has its own clock
+            if (_pattern != null) return; // a pattern has its own clock
             _tickEngine?.UpdatePlaybackRate(value);
             _ = _deviceBackend?.SetPlaybackRateAsync(value);
         }
@@ -152,11 +157,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             await StopCoreAsync();
             ScriptSetupFailed = false;
-            _isPatternMode = false;
+            _deviceHasPatternRate = false;
             _ = _deviceBackend?.SetPlaybackRateAsync(PlaybackRate);
-            _patternClock?.Dispose();
-            _patternClock = null;
-            _currentScript = null; // if loading fails, the previous script must not drive the device
+            _videoScript = null; // if loading fails, the previous script must not drive the device
             _pipeline.Reset();
 
             Interlocked.Exchange(ref _opening, 1); // before the check, so that a newer load sees it or is seen here
@@ -174,33 +177,33 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                     // Use pre-parsed script if it matches (gapless transition)
                     if (_preparedScriptPath == scriptPath && _preparedScript != null && _preparedFile == FileState(scriptPath))
                     {
-                        _currentScript = _preparedScript;
+                        _videoScript = _preparedScript;
                         _logger.LogInformation("Using pre-parsed script ({Count} actions) for gapless transition",
-                            _currentScript.Actions.Count);
+                            _videoScript.Actions.Count);
                     }
                     else
                     {
-                        _currentScript = await _parser.ParseFileAsync(scriptPath, ct);
+                        _videoScript = await _parser.ParseFileAsync(scriptPath, ct);
                         _logger.LogInformation("Loaded script with {Count} actions, deviceConnected={Conn}",
-                            _currentScript.Actions.Count, _deviceBackend?.ConnectionState);
+                            _videoScript.Actions.Count, _deviceBackend?.ConnectionState);
                     }
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Failed to parse funscript — video will still play without device control");
-                    _currentScript = null;
+                    _videoScript = null;
                 }
 
                 // Clear prepared state regardless (used or not)
                 _preparedScriptPath = null;
                 _preparedScript = null;
 
-                if (_currentScript != null && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
-                    await SetUpScriptAsync(_currentScript, ct);
+                if (_videoScript != null && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
+                    await SetUpScriptAsync(_videoScript, ct);
             }
             else
             {
-                _currentScript = null;
+                _videoScript = null;
             }
         }
         finally
@@ -280,29 +283,45 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private async Task LoadPatternCoreAsync(FunscriptDocument pattern, CancellationToken ct)
     {
+        var (stops, load) = (StopCount, Volatile.Read(ref _loads));
         CancelDeviceSync();
-        await OvertakeLoadAsync();
         await _loadLock.WaitAsync(ct);
         try
         {
-            await StopCoreAsync();
+            if (IsOvertaken()) return;
+            await StopCoreAsync(rewind: false);
+            if (IsOvertaken()) return;
             ScriptSetupFailed = false;
             _pipeline.Reset();
-            _currentScript = pattern;
-            _isPatternMode = true;
+            _pattern = new ActivePattern(pattern, new PatternClockMediaPlayer(pattern.DurationMs));
+            if (IsOvertaken()) // a stop in this moment did not see it yet
+            {
+                LeavePattern();
+                return;
+            }
+            _deviceHasPatternRate = true;
             _ = _deviceBackend?.SetPlaybackRateAsync(1.0);
-            _patternClock?.Dispose();
-            _patternClock = new PatternClockMediaPlayer(pattern.DurationMs);
-            _logger.LogInformation("Loaded pattern with {Count} actions (duration={Duration}ms)",
-                _currentScript.Actions.Count, pattern.DurationMs);
+            _logger.LogInformation("Loaded pattern with {Count} actions (duration={Duration}ms)", pattern.Actions.Count, pattern.DurationMs);
 
             if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
-                await SetUpScriptAsync(_currentScript, ct);
+                await SetUpScriptAsync(pattern, ct);
         }
         finally
         {
             _loadLock.Release();
         }
+
+        // What came after the click on the pattern wins: a stop, or another video.
+        bool IsOvertaken() => stops != StopCount || load != Volatile.Read(ref _loads);
+    }
+
+    private volatile bool _deviceHasPatternRate;
+
+    private ActivePattern? LeavePattern()
+    {
+        var pattern = Interlocked.Exchange(ref _pattern, null);
+        if (pattern != null) ScriptSetupFailed = false; // that was about its script
+        return pattern;
     }
 
     private volatile FunscriptDocument? _deviceScript; // the script that the device has; it plays that one, whatever the video
@@ -322,7 +341,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Failed to set up the script on the device");
-            ScriptSetupFailed = ReferenceEquals(script, _currentScript) && IsDeviceReady; // a lost connection has its own message
+            ScriptSetupFailed = ReferenceEquals(script, CurrentScript) && IsDeviceReady; // a lost connection has its own message
             return false;
         }
     }
@@ -330,7 +349,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public async Task PlayAsync(FunscriptDocument? onlyThis = null)
     {
         _logger.LogInformation("PlayAsync called: hasMediaPlayer={HasMP}, hasScript={HasScript}, deviceConnected={DevConn}, isStreaming={IsStream}",
-            _mediaPlayer != null, _currentScript != null,
+            _mediaPlayer != null, CurrentScript != null,
             _deviceBackend?.ConnectionState == DeviceConnectionState.Connected,
             IsStreamingMode);
 
@@ -345,7 +364,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await _loadLock.WaitAsync();
             try
             {
-                if (StopCount != stops || !ReferenceEquals(_currentScript, onlyThis)) return;
+                if (StopCount != stops || !ReferenceEquals(CurrentScript, onlyThis)) return;
                 intent = NewIntent(play: true);
             }
             finally { _loadLock.Release(); }
@@ -356,11 +375,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _loadLock.Release();
         if (!IsLatest(intent)) return;
 
-        if (_isPatternMode)
+        if (_pattern is { } pattern)
         {
-            _patternClock ??= new PatternClockMediaPlayer(_currentScript?.DurationMs ?? 0);
-            await _patternClock.PlayAsync();
-            _ = StopWhenPatternEndsAsync(_patternClock, intent);
+            await pattern.Clock.PlayAsync();
+            _ = StopWhenPatternEndsAsync(pattern.Clock, intent);
         }
         else if (_mediaPlayer != null)
         {
@@ -377,7 +395,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         var sync = Volatile.Read(ref _syncTask);
         if (!IsDeviceReady)
             _logger.LogWarning("Device playback NOT started: connected={Conn}, hasScript={Script}",
-                _deviceBackend?.ConnectionState, _currentScript != null);
+                _deviceBackend?.ConnectionState, CurrentScript != null);
         else if (!sync.IsCompleted && !_syncWaits)
             _ = StartDeviceAfterSyncAsync(sync, intent); // the script is not on the device yet
         else if (_syncWaits || (!await StartDeviceAsync(intent) && IsLatest(intent)))
@@ -392,11 +410,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
         var mediaError = await CatchAsync(async () =>
         {
-            if (_isPatternMode)
-            {
-                if (_patternClock != null)
-                    await _patternClock.PauseAsync();
-            }
+            if (_pattern is { } pattern)
+                await pattern.Clock.PauseAsync();
             else if (_mediaPlayer != null)
             {
                 await _mediaPlayer.PauseAsync();
@@ -448,28 +463,24 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         return StopCoreAsync();
     }
 
-    private async Task StopCoreAsync()
+    private async Task StopCoreAsync(bool rewind = true)
     {
         _logger.LogInformation("StopAsync called: isStreaming={IsStream}", IsStreamingMode);
         var intent = NewIntent(play: false);
+        var pattern = LeavePattern(); // at once: a play that comes now is for the video
 
         // Pause + seek to 0 instead of stop — keeps the first frame visible instead of going to black
         var mediaError = await CatchAsync(async () =>
         {
-            if (_isPatternMode)
-            {
-                if (_patternClock != null)
-                {
-                    await _patternClock.PauseAsync();
-                    await _patternClock.SeekAsync(0);
-                }
-            }
+            if (pattern != null)
+                await pattern.Clock.PauseAsync(); // the video waits at its place already
             else if (_mediaPlayer != null)
             {
                 await _mediaPlayer.PauseAsync();
+                if (!rewind) return;
                 // Not awaited: on a slow video the device would go on moving until the seek is done.
-                var rewind = _mediaPlayer.SeekAsync(0);
-                if (rewind.IsCompleted) await rewind;
+                var seek = _mediaPlayer.SeekAsync(0);
+                if (seek.IsCompleted) await seek;
             }
         });
 
@@ -502,6 +513,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogWarning("Emergency stop triggered on coordinator");
         Interlocked.Increment(ref _stopCount);
         NewIntent(play: false);
+        var pattern = LeavePattern();
 
         // Device first: stopping physical motion is the point of an emergency stop, so neither the tick engine
         // nor the media player may prevent it. Every step is isolated; one failure never skips the next.
@@ -521,17 +533,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         var device = _deviceBackend;
         var deviceStop = device != null ? CatchAsync(device.EmergencyStopAsync) : null;
 
-        if (_patternClock != null)
-        {
-            try
-            {
-                await _patternClock.StopAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to stop pattern clock during emergency stop");
-            }
-        }
+        if (pattern != null) await pattern.Clock.StopAsync();
 
         if (_mediaPlayer != null)
         {
@@ -597,11 +599,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             // Only when playing: seeking while paused or stopped just shows another frame.
             if (DevicePlaysTheScript) StopDeviceUntilTheVideoGoesOn();
 
-            if (_isPatternMode)
-            {
-                if (_patternClock != null)
-                    await _patternClock.SeekAsync(positionMs);
-            }
+            if (_pattern is { } pattern)
+                await pattern.Clock.SeekAsync(positionMs);
             else if (_mediaPlayer != null)
             {
                 await _mediaPlayer.SeekAsync(positionMs);
@@ -664,7 +663,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (_deviceBackend == null) throw new InvalidOperationException("Device backend not set");
 
         _logger.LogInformation("ConnectDeviceAsync called: isStreaming={IsStream}, hasScript={HasScript}",
-            IsStreamingMode, _currentScript != null);
+            IsStreamingMode, CurrentScript != null);
 
         Interlocked.Increment(ref _connecting);
         try
@@ -741,7 +740,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private async Task<bool> SetUpAndStartAsync(int intent, CancellationToken ct)
     {
-        if (_currentScript is not { } script || !await SetUpScriptAsync(script, ct)) return false;
+        if (CurrentScript is not { } script || !await SetUpScriptAsync(script, ct)) return false;
 
         // A play that came after this sync began starts the device itself, see PlayAsync.
         if (!IsLatest(intent) || !DeviceShouldPlay || State is not (PlaybackState.Playing or PlaybackState.Buffering)
@@ -758,10 +757,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     }
 
     private bool DeviceShouldPlay => _playRequested && _endingIntent != Volatile.Read(ref _intent);
-    private bool IsDeviceReady => !_disconnecting && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected && _currentScript != null;
+    private bool IsDeviceReady => !_disconnecting && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected && CurrentScript != null;
 
     /// <summary>In HDSP the app streams the positions itself.</summary>
-    private bool DeviceHasScript => IsStreamingMode || (_deviceScript != null && ReferenceEquals(_deviceScript, _currentScript));
+    private bool DeviceHasScript => IsStreamingMode || (_deviceScript != null && ReferenceEquals(_deviceScript, CurrentScript));
 
     /// <summary>A stop, a disconnect or the end of the video that came during a start must win.</summary>
     private async Task StopIfNotWantedAsync(IDeviceBackend device, int intent)
@@ -787,6 +786,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         if (!IsLatest(intent) || !DeviceShouldPlay || !IsDeviceReady || _deviceBackend is not { } device) return true;
         if (!DeviceHasScript) return false; // it would play the script of another video
+        if (_deviceHasPatternRate && _pattern == null)
+        {
+            _deviceHasPatternRate = false;
+            _ = device.SetPlaybackRateAsync(PlaybackRate);
+        }
         try
         {
             if (IsStreamingMode)
@@ -831,7 +835,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private volatile bool _videoWaits; // for data, for example from a slow network folder
     private int _startAfterWait = -1;  // the play whose start was left to the moment that the video goes on
 
-    private bool IsVideoWaiting => _videoWaits && !_isPatternMode;
+    private bool IsVideoWaiting => _videoWaits && _pattern == null;
 
     private bool IsLeftForLater(int intent)
     {
@@ -892,16 +896,18 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 _tickEngine = null;
             }
 
-            var clockSource = _isPatternMode ? _patternClock : _mediaPlayer;
-            if (clockSource == null || _deviceBackend == null || _currentScript == null) return;
+            var pattern = _pattern;
+            var clockSource = pattern?.Clock ?? _mediaPlayer;
+            var script = pattern?.Script ?? _videoScript;
+            if (clockSource == null || _deviceBackend == null || script == null) return;
 
             _tickEngine = new StreamingTickEngine(
-                clockSource, _deviceBackend, _currentScript, _pipeline, _logger, tickRateMs: 10)
+                clockSource, _deviceBackend, script, _pipeline, _logger, tickRateMs: 10)
             {
                 Place = _place
             };
             _tickEngine.UpdateOffset(TransformSettings.OffsetMs);
-            _tickEngine.UpdatePlaybackRate(_isPatternMode ? 1.0 : PlaybackRate);
+            _tickEngine.UpdatePlaybackRate(pattern != null ? 1.0 : PlaybackRate);
             _ = _tickEngine.StartAsync();
             _logger.LogInformation("Started streaming tick engine");
         }
@@ -960,7 +966,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         catch (Exception ex) { _logger.LogWarning(ex, "The device could not be sent down"); }
     }
 
-    private bool IsPatternOnlyMode() => _currentScript != null && (_isPatternMode || _mediaPlayer == null);
+    private bool IsPatternOnlyMode() => _pattern != null;
 
     private void SetState(PlaybackState state)
     {
@@ -972,7 +978,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     {
         _videoWaits = e.State == PlaybackState.Buffering;
         // Pattern playback owns the state, and the end of a seek looks at it itself.
-        if (_isPatternMode) return;
+        if (_pattern != null) return;
         if (!_isSeeking && e.State is (PlaybackState.Buffering or PlaybackState.Playing)) ShowWhetherTheVideoWaits();
 
         var intent = Volatile.Read(ref _intent);
@@ -988,7 +994,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private void OnMediaPositionChanged(object? sender, PositionChangedEventArgs e)
     {
-        if (_isPatternMode) return;
+        if (_pattern != null) return;
 
         PositionChanged?.Invoke(this, e.PositionMs);
 
@@ -1008,7 +1014,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private async Task EndMediaAsync(Action tell, bool isFailure)
     {
-        if (_isPatternMode) return;
+        if (_pattern != null) return;
         // The end came just after a pause or a stop: the device has its stop already, and the next video must not start.
         if (!_playRequested)
         {
@@ -1084,7 +1090,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
-        _patternClock?.Dispose();
         _loadLock.Dispose();
     }
 

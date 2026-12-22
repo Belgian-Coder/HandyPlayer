@@ -81,6 +81,11 @@ public partial class PatternModeViewModel : ObservableObject
                 }
                 seed = s;
             }
+            if (Player.IsOpeningVideoOrScript)
+            {
+                StatusText = "A video is still opening. Try again in a moment.";
+                return;
+            }
             _pattern = await _dispatcher.SendAsync(new GeneratePatternCommand(
                 SelectedPattern, Frequency, AmplitudeMin, AmplitudeMax, DurationSeconds * 1000, seed));
             _playingText = $"Playing {SelectedPattern} at {Frequency:F1} Hz";

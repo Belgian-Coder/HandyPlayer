@@ -380,6 +380,7 @@ public partial class PlayerViewModel : ObservableObject
 
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
+                ShowPlaceInVideo();
                 IsPlaying = IsRunning(state);
                 StatusText = state switch
                 {
@@ -540,8 +541,18 @@ public partial class PlayerViewModel : ObservableObject
 
     private bool _seekedInPattern; // then the time on the screen is one of the pattern
 
-    /// <summary>0 when it is not known; that is never saved.</summary>
-    private long PlaceInVideoMs => _seekedInPattern ? 0 : (long)SeekPosition;
+    private long _placeInVideo;     // from before that seek
+
+    private long PlaceInVideoMs => _seekedInPattern ? _placeInVideo : (long)SeekPosition;
+
+    /// <summary>The pattern is over: the screen shows the place of the video again.</summary>
+    private void ShowPlaceInVideo()
+    {
+        if (!_seekedInPattern || _coordinator.IsPatternMode) return;
+        _seekedInPattern = false;
+        SeekPosition = _placeInVideo;
+        TimeDisplay = FormatTime(_placeInVideo, (long)SeekMaximum);
+    }
 
     /// <summary>The video that played is no longer in the queue: stop it and the device, and forget it.</summary>
     private async Task CloseRemovedVideoAsync()
@@ -968,6 +979,18 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>Uses another script for the open video, which goes on where it was.</summary>
     internal async Task UseScriptAsync(string scriptPath)
     {
+        _scriptsOpening++;
+        try { await UseScriptCoreAsync(scriptPath); }
+        finally { _scriptsOpening--; }
+    }
+
+    private int _scriptsOpening;
+
+    /// <summary>A pattern that starts now would leave the video half opened.</summary>
+    public bool IsOpeningVideoOrScript => IsLoading || _scriptsOpening > 0;
+
+    private async Task UseScriptCoreAsync(string scriptPath)
+    {
         if (string.IsNullOrEmpty(CurrentVideoPath))
         {
             ErrorText = "Open a video first, then its script.";
@@ -1082,6 +1105,7 @@ public partial class PlayerViewModel : ObservableObject
     private int BeginSeeking()
     {
         _seekDelayCts?.Cancel(); // the end of an earlier seek must not end this one
+        if (!_isSeeking && !_seekedInPattern) _placeInVideo = (long)SeekPosition;
         _isSeeking = true;
         return ++_seekNumber;
     }
