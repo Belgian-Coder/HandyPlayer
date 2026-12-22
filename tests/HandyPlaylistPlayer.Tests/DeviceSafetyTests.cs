@@ -733,7 +733,12 @@ public class DeviceSafetyTests
     {
         var late = new TaskCompletionSource<string>();
         var count = 0;
-        var api = new FakeApi(c => c != "xpt" ? Task.FromResult(Ok) : Interlocked.Increment(ref count) == 1 ? late.Task : Task.FromResult(PlayFailed));
+        var api = new FakeApi(c => c != "xpt" ? Task.FromResult(Ok) : Interlocked.Increment(ref count) switch
+        {
+            1 => late.Task,
+            2 => Task.FromResult(PlayFailed),
+            _ => Task.FromResult(Ok), // the second attempt of the refused one
+        });
         var client = Create(api, HandyProtocol.HDSP);
         Assert.True(await client.ConnectAsync(Ct));
         await client.SendPositionAsync(100, 500, Ct);
