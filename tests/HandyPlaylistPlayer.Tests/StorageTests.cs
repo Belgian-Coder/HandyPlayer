@@ -282,6 +282,21 @@ public sealed class StorageTests : IAsyncLifetime
         Assert.Equal("real.mp4", Assert.Single(items).Filename);
     }
 
+    [Theory]
+    [InlineData("a_b", "axb.mp4")]
+    [InlineData("100%", "100x.mp4")]
+    [InlineData("a^b", "ab.mp4")]
+    public async Task SmartItems_WildcardCharactersInTheNameFilter_AreLiteral(string filter, string lookalike)
+    {
+        var (rootId, media) = await SeedRootAsync();
+        await media.UpsertAsync(Video(rootId, $"/lib/{filter}.mp4"));
+        await media.UpsertAsync(Video(rootId, "/lib/" + lookalike));
+
+        var items = await new PlaylistRepository(_config).GetSmartItemsAsync($$"""{"nameContains":"{{filter}}"}""");
+
+        Assert.Equal($"{filter}.mp4", Assert.Single(items).Filename);
+    }
+
     [Fact]
     public async Task RelocateAsync_StoresBaseFilenameDotExtension_AndUpdatesLibraryRoot()
     {

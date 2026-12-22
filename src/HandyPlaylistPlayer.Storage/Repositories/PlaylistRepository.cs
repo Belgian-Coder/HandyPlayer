@@ -316,8 +316,10 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
             var nameFilter = nameContains.GetString();
             if (!string.IsNullOrEmpty(nameFilter))
             {
-                conditions.Add("mf.filename LIKE @nameFilter");
-                cmd.Parameters.AddWithValue("@nameFilter", $"%{nameFilter}%");
+                // '%' and '_' in a name are not wildcards, as for folders above.
+                var literal = nameFilter.Replace("^", "^^").Replace("%", "^%").Replace("_", "^_");
+                conditions.Add("mf.filename LIKE @nameFilter ESCAPE '^'");
+                cmd.Parameters.AddWithValue("@nameFilter", $"%{literal}%");
             }
         }
 
