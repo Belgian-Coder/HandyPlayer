@@ -4,8 +4,30 @@ namespace HandyPlaylistPlayer.Media.Mpv;
 internal sealed class MpvWaits
 {
     private readonly Lock _lock = new();
+    private TaskCompletionSource<bool>? _load;
+    private long _loadId;    // mpv's number for the file being loaded; 0 when it gave none
+    private long _startedId; // the file that the events without a number are about
+    private bool _opened;
     private TaskCompletionSource<bool>? _seek;
     private long _seekTargetMs;
+
+    /// <summary>
+    /// Sends a load and waits until mpv shows the first frame. <paramref name="send"/> returns mpv's number for the file,
+    /// so late events of an earlier file do not count. Returns false when a stop, another load or closing ended it.
+    /// </summary>
+    public async Task<bool> LoadAsync(Func<long> send, TimeSpan limit)
+    {
+        var load = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock) // held while sending: the first events can come before the number is known
+        {
+            End();
+            _loadId = send();
+            _opened = false;
+            _load = load;
+        }
+        if (await Task.WhenAny(load.Task, Task.Delay(limit)) != load.Task) load.TrySetResult(true);
+        return await load.Task;
+    }
 
     /// <summary>
     /// Sends a seek and waits until mpv has finished it, for at most <paramref name="limit"/>. A newer seek takes over
@@ -37,8 +59,44 @@ internal sealed class MpvWaits
     {
         lock (_lock)
         {
+            _load?.TrySetResult(false);
+            _load = null;
             _seek?.TrySetResult(false);
             _seek = null;
+        }
+    }
+
+    private bool IsLoading(long id) => _loadId == 0 || id == _loadId;
+
+    public void OnStartFile(long id)
+    {
+        lock (_lock) _startedId = id;
+    }
+
+    public void OnFileLoaded()
+    {
+        lock (_lock)
+        {
+            if (IsLoading(_startedId)) _opened = true;
+        }
+    }
+
+    /// <summary>Returns the load that failed, for the caller to complete with the reason; null when it was another file.</summary>
+    public TaskCompletionSource<bool>? OnEndFile(long id, MpvEndFileReason reason, long redirectId)
+    {
+        lock (_lock)
+        {
+            if (!IsLoading(id)) return null;
+            if (reason == MpvEndFileReason.Redirect)
+            {
+                _loadId = redirectId; // the file was a list: mpv goes on with what is in it
+                return null;
+            }
+            _seek?.TrySetResult(false);
+            _seek = null;
+            if (reason == MpvEndFileReason.Error) return _load;
+            _load?.TrySetResult(false);
+            return null;
         }
     }
 
@@ -47,6 +105,8 @@ internal sealed class MpvWaits
     {
         lock (_lock)
         {
+            // Not before the file is open: a seek in the previous file ends with this event too.
+            if (_opened) _load?.TrySetResult(true);
             if (!seeking && (atEnd || Math.Abs(positionMs - _seekTargetMs) <= 500)) _seek?.TrySetResult(true);
         }
     }

@@ -44,6 +44,43 @@ public class MpvWaitsTests
     }
 
     [Fact]
+    public async Task Load_IgnoresTheEventsOfAnEarlierFile()
+    {
+        var stopped = _waits.LoadAsync(() => 1, Long);
+        _waits.End();
+        Assert.False(await stopped); // not opened
+
+        var load = _waits.LoadAsync(() => 2, Long);
+        _waits.OnStartFile(1);
+        _waits.OnFileLoaded();
+        _waits.OnPlaybackRestart(0, seeking: false, atEnd: false);
+        Assert.Null(_waits.OnEndFile(1, MpvEndFileReason.Error, 0));
+        _waits.OnEndFile(1, MpvEndFileReason.Stop, 0);
+        _waits.OnStartFile(2);
+        _waits.OnPlaybackRestart(0, seeking: false, atEnd: false); // not open yet
+        Assert.False(load.IsCompleted);
+
+        _waits.OnFileLoaded();
+        _waits.OnPlaybackRestart(0, seeking: false, atEnd: false);
+        Assert.True(await load);
+    }
+
+    [Fact]
+    public async Task Load_FailsWithItsOwnFile_AndFollowsAList()
+    {
+        var broken = _waits.LoadAsync(() => 1, Long);
+        _waits.OnEndFile(1, MpvEndFileReason.Error, 0)!.SetException(new IOException());
+        await Assert.ThrowsAsync<IOException>(() => broken);
+
+        var list = _waits.LoadAsync(() => 2, Long);
+        _waits.OnEndFile(2, MpvEndFileReason.Redirect, 3);
+        _waits.OnStartFile(3);
+        _waits.OnFileLoaded();
+        _waits.OnPlaybackRestart(0, seeking: false, atEnd: false);
+        Assert.True(await list);
+    }
+
+    [Fact]
     public async Task StopLoadOrClose_EndsTheSeekAtOnce_AndALaterPlayIsNotHeldUp()
     {
         var seek = _waits.SeekAsync(1000, () => true, Long);

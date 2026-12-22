@@ -234,6 +234,8 @@ internal struct MpvEventEndFile
 {
     public MpvEndFileReason Reason;
     public int              Error;
+    public long             PlaylistEntryId;  // the number that mpv gave the file, also in MPV_EVENT_START_FILE
+    public long             PlaylistInsertId; // for Redirect: the first of the files that replace it
 }
 
 // ── Render API structs ────────────────────────────────────────────────────
