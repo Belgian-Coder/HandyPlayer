@@ -1042,8 +1042,11 @@ public partial class PlayerViewModel : ObservableObject
         ErrorText = string.Empty;
     }
 
-    public void OnSeekStarted()
+    public void OnSeekStarted() => BeginSeeking();
+
+    private void BeginSeeking()
     {
+        _seekDelayCts?.Cancel(); // the end of an earlier seek must not end this one
         _isSeeking = true;
     }
 
@@ -1382,7 +1385,7 @@ public partial class PlayerViewModel : ObservableObject
     // Keyboard shortcut handlers
     public async Task HandleSeekForward()
     {
-        _isSeeking = true;
+        BeginSeeking();
         var duration = _coordinator.DurationMs;
         var target = Math.Min(_coordinator.CurrentPositionMs + _seekStepMs,
             Math.Max(0, duration - Math.Min(500, duration)));
@@ -1396,7 +1399,7 @@ public partial class PlayerViewModel : ObservableObject
 
     public async Task HandleSeekBackward()
     {
-        _isSeeking = true;
+        BeginSeeking();
         var target = Math.Max(0, _coordinator.CurrentPositionMs - _seekStepMs);
         SeekPosition = target;
         TimeDisplay = FormatTime(target, _coordinator.DurationMs);

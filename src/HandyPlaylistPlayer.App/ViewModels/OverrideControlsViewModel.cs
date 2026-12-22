@@ -63,8 +63,16 @@ public partial class OverrideControlsViewModel : ObservableObject
             var presets = await _dispatcher.QueryAsync(new GetAllPresetsQuery());
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                Presets.Clear();
-                foreach (var p in presets) Presets.Add(p);
+                // Clearing the list also clears the choice, and with it the offset that the next video gets.
+                var chosen = SelectedPreset?.Id;
+                _reloading = true;
+                try
+                {
+                    Presets.Clear();
+                    foreach (var p in presets) Presets.Add(p);
+                    SelectedPreset = Presets.FirstOrDefault(p => p.Id == chosen);
+                }
+                finally { _reloading = false; }
             });
         }
         catch (Exception ex)
@@ -73,9 +81,11 @@ public partial class OverrideControlsViewModel : ObservableObject
         }
     }
 
+    private bool _reloading;
+
     partial void OnSelectedPresetChanged(Preset? value)
     {
-        if (value == null) return;
+        if (value == null || _reloading) return;
         _suppressApply = true;
         RangeMin = value.RangeMin;
         RangeMax = value.RangeMax;

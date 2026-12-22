@@ -1,6 +1,7 @@
 using HandyPlaylistPlayer.App.Controls;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core.Features.PatternMode.GeneratePattern;
+using HandyPlaylistPlayer.Core.Features.Presets.GetAllPresets;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
@@ -27,6 +28,47 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
             vm.SelectedPreset = new Preset { Name = "Soft", EdgeThreshold = 150, EdgeReduction = 0.3 };
             Assert.Equal((150, 0.3), (coordinator.TransformSettings.EdgeThreshold, coordinator.TransformSettings.EdgeReduction));
         });
+    }
+
+    /// <summary>An import and a new preset load the list again. The next video then lost the offset of the preset.</summary>
+    [Fact]
+    public async Task ChosenPreset_StaysChosen_WhenTheListIsLoadedAgain()
+    {
+        var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>());
+        dispatcher.QueryAsync(Arg.Any<GetAllPresetsQuery>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new List<Preset> { new() { Id = 1, Name = "Soft", OffsetMs = 40, RangeMax = 60 } });
+        OverrideControlsViewModel vm = null!;
+        avalonia.RunOnUiThread(() =>
+        {
+            vm = new OverrideControlsViewModel(Substitute.For<IPlaybackCoordinator>(), dispatcher, NullLogger<OverrideControlsViewModel>.Instance);
+            // As the box on the screen does it: no list, no choice
+            vm.Presets.CollectionChanged += (_, e) =>
+            {
+                if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset) vm.SelectedPreset = null;
+            };
+        });
+        async Task Load()
+        {
+            Task load = null!;
+            avalonia.RunOnUiThread(() => load = vm.LoadPresetsAsync());
+            for (var i = 0; i < 200 && !load.IsCompleted; i++)
+            {
+                avalonia.RunOnUiThread(Avalonia.Threading.Dispatcher.UIThread.RunJobs);
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            }
+            Assert.True(load.IsCompletedSuccessfully);
+        }
+        await Load();
+        avalonia.RunOnUiThread(() =>
+        {
+            vm.SelectedPreset = vm.Presets[0];
+            vm.RangeMax = 80; // changed by the user since
+        });
+
+        await Load();
+
+        Assert.Same(vm.Presets[0], vm.SelectedPreset);
+        Assert.Equal(80, vm.RangeMax);
     }
 
     [Fact]

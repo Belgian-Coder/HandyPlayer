@@ -1523,6 +1523,8 @@ public partial class SettingsViewModel : ObservableObject
             using var reader = new StreamReader(stream);
             await ImportJsonAsync(await reader.ReadToEndAsync());
 
+            var (gpuApi, iccProfile) = (MpvGpuApiIndex, MpvIccProfile);
+
             // Show and apply the imported settings now instead of after a restart.
             await LoadSettingsAsync();
             // These three are only shown by LoadSettingsAsync, because at startup the player reads them itself.
@@ -1533,7 +1535,8 @@ public partial class SettingsViewModel : ObservableObject
             if (GetWindow?.Invoke() is Views.MainWindow mainWindow)
                 mainWindow.ReloadKeybindings(_keybindingMap);
 
-            StatusText = "Imported successfully.";
+            StatusText = (gpuApi, iccProfile) == (MpvGpuApiIndex, MpvIccProfile) ? "Imported successfully."
+                : "Imported successfully. The GPU rendering API and ICC color profile change after a restart.";
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
