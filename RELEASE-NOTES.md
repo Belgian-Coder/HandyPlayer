@@ -1,54 +1,38 @@
-# HandyPlayer 1.1.7
+# HandyPlayer 1.1.8
 
-This patch makes connecting a device easier, handles a lost connection better, and stops
-the device when you close the app. It has no new dependencies.
+This patch makes large libraries fast, shows what is playing, and fixes the import of
+settings and playlists. It has no new dependencies.
 
-## Connecting
+## Library
 
-- Connect without a saved key now opens the place where you enter it. You can connect
-  from there with one click.
-- When the connection to the device drops in HSSP mode (the device plays the whole
-  script by itself), the app now reconnects and starts the device again at the right
-  place.
-- Play, pressed while the app is reconnecting, now also starts the device after the
-  reconnect.
-- When the device refuses the script or the start, the app now tries again by itself for
-  as long as the video plays.
-- After five failed tries, the app now keeps trying to reconnect every 30 seconds. The
-  Disconnect button ends that.
-- The choice "Intiface" is now marked as not available yet. It never worked.
+- The grid opens at once, also with thousands of videos. With 5,000 videos it took almost
+  10 seconds, now about 0.1 second.
+- The pictures of the grid no longer stay in memory after you leave the page.
+- Searching and sorting are faster. After the list changes, the selected video stays
+  selected and in view.
+- The number of selected videos only counts the videos you see.
 
-## Device safety
+## Player and patterns
 
-- Emergency Stop is now on every page, and the button is larger.
-- Pause and Stop in HSSP mode now also send a stop while the connection is lost.
-  Before, the device could continue its script. If the stop does not arrive, the app
-  sends it again after it reconnects.
-- When the device does not take a new script, it no longer plays the script of the
-  previous video.
-- When you disconnect, or enter another key, while the device cannot be reached, the app
-  keeps sending the stop for up to 10 minutes. Emergency Stop now also works in that time.
-- Closing the app now stops the device first, and waits up to 5 seconds for it. Before,
-  the device could finish its movement or go on with its script.
-- Opening a video without a script, or another key, now also stops a device that was
-  still busy with the previous script.
+- The player shows the name of the video and of the script, or "No script".
+- Open Script keeps the video where it is, and lets it play on. Before, it went back to
+  the start and paused. Without a video, it now says what to do.
+- The Patterns page shows whether the device is connected and has a Connect button.
+- Emergency Stop, pressed right after Play All, now always wins.
 
-## Starting and closing
+## Playlists and queue
 
-- Closing the app now saves the position and the watch time of the open video.
-- Restore the queue on startup no longer replaces a video that you opened yourself. The
-  last video plays by itself only when it was playing when you closed the app.
-- When the app cannot start, a window now says why and what to do. Before, nothing
-  appeared.
-- A second copy of the app with the same data is now refused, so two copies cannot
-  overwrite each other's data.
+- An imported M3U playlist keeps the order of the file. Relative paths and file://
+  addresses now work, and videos with the same name in different folders are kept apart.
+- Playing or restoring a long playlist starts faster.
+- Save queue as playlist no longer fails when one video has left the library.
+- The queue no longer keeps all its pictures in memory.
 
-## Screens
+## Settings
 
-- Settings > Keys shows the labels on your keyboard, such as "+" and "?", and lists the
-  three keys for loops.
-- The short list of keys in the sidebar is easier to read.
-- Settings > About shows the right version.
+- Import Data now reads the whole file first. A damaged file changes nothing. Before, it
+  was imported halfway.
+- Importing the same file twice no longer doubles your playlists and presets.
 
 ## Limits
 
