@@ -56,6 +56,41 @@ public class TickPlannerTests
             Assert.InRange(time, Strokes[d.Index - 1].At, Strokes[d.Index - 1].At + 10);
     }
 
+    /// <summary>The device stood still for the rest of such a loop: the keyframe had been sent already.</summary>
+    [Theory]
+    [InlineData(2500)] // in the middle of the script
+    [InlineData(5500)] // in its last stroke
+    public void LoopInsideOneStroke_MovesEveryTime(int from)
+    {
+        var planner = new TickPlanner();
+        Run(planner, Strokes, 0, from + 400);
+        for (var i = 0; i < 3; i++)
+        {
+            var sent = Run(planner, Strokes, from, from + 400);
+            var (time, move) = Assert.Single(sent);
+            Assert.Equal(from, time);
+            Assert.Equal(from / 1000 + 1, move.Index);
+            Assert.Equal(500, move.DurationMs); // the time that is left in the stroke
+        }
+    }
+
+    [Fact]
+    public void StepBack_ToBeforeTheScript_BeginsAgainAtTheFirstKeyframe()
+    {
+        FunscriptAction[] late = [new(1000, 0), new(2000, 100)];
+        var planner = new TickPlanner();
+        Run(planner, late, 0, 1500);
+        Assert.Equal([0, 1], Run(planner, late, 0, 1500).Select(s => s.Decision.Index));
+    }
+
+    [Fact]
+    public void SmallJitterOfTheClock_SendsNothingAgain()
+    {
+        var planner = new TickPlanner();
+        Run(planner, Strokes, 0, 2500);
+        Assert.Empty(Run(planner, Strokes, 2420, 2900));
+    }
+
     [Fact]
     public void StartMidScript_JumpsToCurrentSegment_InsteadOfReplayingFromZero()
     {

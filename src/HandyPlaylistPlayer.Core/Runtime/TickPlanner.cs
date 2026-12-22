@@ -39,6 +39,8 @@ public sealed class TickPlanner
 
     private int _lastSentIndex = -1;
     private Part? _planned, _sent; // a part of a long move
+    private long _lastMediaMs;
+    private bool _wentBack; // the media jumped back, and no command for its new place has reached the device yet
 
     /// <summary>The device is on its way to keyframe <see cref="Index"/> while the media is between these times.</summary>
     private readonly record struct Part(int Index, long FromMs, long UntilMs, double PlaybackRate);
@@ -49,6 +51,7 @@ public sealed class TickPlanner
     /// <summary>Record that the keyframe from the last <see cref="TickOutcome.Send"/> decision reached the device.</summary>
     public void MarkSent(int index)
     {
+        _wentBack = false;
         _sent = _planned is { } part && part.Index == index ? part : null;
         _lastSentIndex = _sent == null ? index : index - 1;
     }
@@ -57,6 +60,8 @@ public sealed class TickPlanner
     {
         _lastSentIndex = -1;
         _planned = _sent = null;
+        _lastMediaMs = 0;
+        _wentBack = false;
     }
 
     /// <param name="playbackRate">Speed of the video: at 2 the media reaches the next keyframe in half the time.</param>
@@ -64,18 +69,24 @@ public sealed class TickPlanner
     {
         // Last keyframe whose timestamp <= media time: the media is in segment [mediaIndex, mediaIndex + 1].
         var mediaIndex = FunscriptInterpolator.FindCurrentIndexCore(mediaTimeMs, actions);
+        // A step or loop back can stay inside one stroke, where the keyframe to send is one that was sent already.
+        if (mediaTimeMs < _lastMediaMs - CatchUpWindowMs) _wentBack = true;
+        _lastMediaMs = mediaTimeMs;
         if (mediaIndex < 0)
+        {
+            if (_wentBack) Reset(); // the script begins again
             return new TickDecision(TickOutcome.SkipBefore);
+        }
 
         var resynced = false;
         var sendIdx = _lastSentIndex + 1;
 
         // Steady state: after sending keyframe k the media is still in segment [k-1, k], so
-        // mediaIndex == _lastSentIndex - 1. Only a smaller mediaIndex is a real backward seek. A part of a long move
+        // mediaIndex == _lastSentIndex - 1. A smaller mediaIndex is always a backward seek. A part of a long move
         // counts as its keyframe here: the device is on its way there.
         // Forward: the next keyframe is already further behind the media clock than the catch-up window
         // (seek forward, resume mid-script, long stall) — jump to the current segment.
-        if (mediaIndex < (_sent?.Index ?? _lastSentIndex) - 1
+        if (_wentBack || mediaIndex < (_sent?.Index ?? _lastSentIndex) - 1
             || (sendIdx < Math.Min(mediaIndex + 1, actions.Length - 1) && actions[sendIdx].At < mediaTimeMs - CatchUpWindowMs))
         {
             sendIdx = mediaIndex + 1;
