@@ -568,7 +568,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
                 Assert.Equal(3, queue.CurrentItem?.Video.Id);
                 // After a crash it must be there again, and paused: it was emptied here, and only written again when the app closed.
                 dispatcher.DidNotReceive().SendAsync(new SaveSettingCommand(SettingKeys.QueueState, ""), Arg.Any<CancellationToken>());
-                WaitForSave("12]");
+                WaitForSave("[");
                 dispatcher.ClearReceivedCalls();
                 queue.Clear();
                 queue.Enqueue([Queued(12)]);

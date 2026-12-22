@@ -133,7 +133,7 @@ public class DeviceStaysStillTests
         _device.ClearReceivedCalls();
         await _coordinator.PauseAndMoveDownAsync();
         await Task.Delay(50, Ct);
-        await _device.Received(1).SendPositionAsync(0, Arg.Any<int>());
+        await _device.Received(1).SendPositionAsync(Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());
 
         await _coordinator.EmergencyStopAsync();
         _device.ClearReceivedCalls();
