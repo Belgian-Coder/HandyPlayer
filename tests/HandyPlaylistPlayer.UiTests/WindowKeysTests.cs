@@ -81,7 +81,7 @@ public sealed class WindowKeysTests(UiFixture ui)
             play.SetResult();
         }
         UiDriver.Pump();
-        Assert.DoesNotContain("Pause", ui.Player.Calls);
+        Assert.Equal(["Play"], ui.Player.Calls); // the button would play or pause again
         await coordinator.StopAsync();
     });
 
