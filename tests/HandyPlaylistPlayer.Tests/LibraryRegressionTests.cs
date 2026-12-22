@@ -66,6 +66,8 @@ public sealed class LibraryRegressionTests
                 return inner.Directory.EnumerateDirectories(path, ci.ArgAt<string>(1), ci.ArgAt<EnumerationOptions>(2));
             });
 
+        dir.ResolveLinkTarget(Arg.Any<string>(), Arg.Any<bool>()).Returns((IFileSystemInfo?)null);
+
         var fs = Substitute.For<IFileSystem>();
         fs.Directory.Returns(dir);
         fs.File.Returns(inner.File);
@@ -268,6 +270,8 @@ public sealed class LibraryRegressionTests
             new MediaItem { Id = 2, LibraryRootId = 1, FullPath = deletedFile },
             new MediaItem { Id = 3, LibraryRootId = 1, FullPath = lockedFile }
         ]);
+
+        mediaRepo.GetAllAsync().Returns([]);
 
         IEnumerable<string>? keptPaths = null;
         mediaRepo.When(r => r.DeleteByRootAsync(1, Arg.Any<IEnumerable<string>>()))

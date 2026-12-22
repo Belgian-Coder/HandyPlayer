@@ -601,6 +601,11 @@ public partial class LibraryViewModel : ObservableObject
                 StatusText = "Script not in library — scan first or add the folder";
                 return;
             }
+            if (!scriptFile.IsScript)
+            {
+                StatusText = "That file is not a script";
+                return;
+            }
 
             await _pairingRepo.UpsertAsync(item.MediaItem.Id, scriptFile.Id, isManual: true, confidence: 1.0);
             item.IsPaired = true;
@@ -669,7 +674,7 @@ public partial class LibraryViewModel : ObservableObject
     [RelayCommand]
     private async Task ShowMissingFilesPanel()
     {
-        var missing = await _dispatcher.QueryAsync(new GetMissingFilesQuery());
+        var missing = await Task.Run(() => _dispatcher.QueryAsync(new GetMissingFilesQuery()));
         MissingFiles.Clear();
         foreach (var item in missing)
             MissingFiles.Add(new MissingFileViewModel(item, this));

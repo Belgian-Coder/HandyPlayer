@@ -22,4 +22,6 @@ public interface IMediaFileRepository
     Task SaveDurationAsync(int id, long? fileSize, long durationMs);
     Task UpdateFileHashAsync(int id, string hash);
     Task RelocateAsync(int id, string newFullPath);
+    /// <summary>Changes the path of a row, unless another row already has the new path.</summary>
+    Task RenamePathAsync(int id, string newFullPath);
 }

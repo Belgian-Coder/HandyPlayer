@@ -1,0 +1,247 @@
+using System.IO.Abstractions;
+using HandyPlaylistPlayer.Core.Dispatching;
+using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
+using HandyPlaylistPlayer.Core.Features.Library.GetMissingFiles;
+using HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot;
+using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
+using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Services;
+using HandyPlaylistPlayer.Storage;
+using HandyPlaylistPlayer.Storage.Repositories;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+
+namespace HandyPlaylistPlayer.Tests;
+
+/// <summary>Library scan, pairing and watcher behaviour against a real database and real folders.</summary>
+public sealed class LibraryDataSafetyTests : IAsyncLifetime
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("hp-lib-").FullName;
+    private readonly List<string> _links = [];
+    private DatabaseConfig _config = null!;
+    private LibraryRootRepository _roots = null!;
+    private MediaFileRepository _media = null!;
+    private PairingRepository _pairings = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        _config = new DatabaseConfig(Path.Combine(_dir, "library.db"));
+        await new DatabaseMigrator(_config, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
+        _roots = new LibraryRootRepository(_config);
+        _media = new MediaFileRepository(_config);
+        _pairings = new PairingRepository(_config);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        SqliteConnection.ClearAllPools();
+        try
+        {
+            foreach (var link in _links) Directory.Delete(link); // removes the link, not its target
+            Directory.Delete(_dir, recursive: true);
+        }
+        catch (IOException) { }
+        return ValueTask.CompletedTask;
+    }
+
+    private string FilePath(params string[] parts)
+    {
+        var path = Path.Combine([_dir, .. parts]);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "data");
+        return path;
+    }
+
+    private Task Scan(int rootId) =>
+        new LibraryIndexer(new FileSystem(), _roots, _media, NullLogger<LibraryIndexer>.Instance).ScanRootAsync(rootId);
+
+    private Task<int> Add(int rootId, string path) => _media.UpsertAsync(new MediaItem
+    {
+        LibraryRootId = rootId,
+        FullPath = path,
+        Filename = Path.GetFileNameWithoutExtension(path),
+        Extension = Path.GetExtension(path),
+        IsScript = path.EndsWith(".funscript", StringComparison.Ordinal)
+    });
+
+    private Task Pair() => new AutoPairingEngine(new FilenameNormalizer(), _media, _pairings,
+        NullLogger<AutoPairingEngine>.Instance).RunPairingAsync();
+
+    [Theory]
+    [InlineData("Show.01.funscript", "Show.02.mp4")]
+    [InlineData("[Other].funscript", "[Studio].mp4")]
+    [InlineData("sample.funscript", "trailer.mp4")]
+    public async Task AutoPairing_DoesNotPairUnrelatedNames(string script, string video)
+    {
+        var rootId = await _roots.AddAsync(_dir);
+        await Add(rootId, Path.Combine(_dir, script));
+        var videoId = await Add(rootId, Path.Combine(_dir, video));
+
+        await Pair();
+
+        Assert.Null(await _pairings.GetForVideoAsync(videoId));
+    }
+
+    [Fact]
+    public async Task ManualPairing_ReplacesTheEarlierOne()
+    {
+        var rootId = await _roots.AddAsync(_dir);
+        var video = await Add(rootId, Path.Combine(_dir, "a.mp4"));
+        var first = await Add(rootId, Path.Combine(_dir, "old.funscript"));
+        var second = await Add(rootId, Path.Combine(_dir, "new.funscript"));
+
+        await _pairings.UpsertAsync(video, first, isManual: true);
+        await _pairings.UpsertAsync(video, second, isManual: true);
+
+        Assert.Equal(second, (await _pairings.GetForVideoAsync(video))!.ScriptFileId);
+        Assert.Empty(await _pairings.GetVideoIdsForScriptAsync(first));
+    }
+
+    [Fact]
+    public async Task Scan_FollowsLinks_ButReadsEachFolderOnce()
+    {
+        var inside = FilePath("lib", "a", "one.mp4");
+        FilePath("outside", "two.mp4");
+        var lib = Path.Combine(_dir, "lib");
+        Link(Path.Combine(lib, "a", "loop"), lib);
+        Link(Path.Combine(lib, "again"), Path.Combine(lib, "a"));
+        Link(Path.Combine(lib, "other"), Path.Combine(_dir, "outside"));
+        var rootId = await _roots.AddAsync(lib);
+
+        await Scan(rootId);
+
+        Assert.Equal(
+            new[] { inside, Path.Combine(lib, "other", "two.mp4") }.Order(),
+            (await _media.GetAllAsync()).Select(f => f.FullPath).Order());
+    }
+
+    private void Link(string link, string target)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // A junction needs no special rights, unlike a symbolic link.
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true })!;
+            process.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+        }
+        else
+            Directory.CreateSymbolicLink(link, target);
+        _links.Add(link);
+    }
+
+    [Fact]
+    public async Task Relocate_OutsideEveryLibraryFolder_IsRefused()
+    {
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        var path = Path.Combine(_dir, "lib", "a.mp4");
+        var id = await Add(rootId, path);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _media.RelocateAsync(id, FilePath("away", "a.mp4")));
+
+        Assert.Equal(path, (await _media.GetByIdAsync(id))!.FullPath);
+    }
+
+    [Fact]
+    public async Task NestedLibraryFolder_IsLeftToItsOwnScan_AndRemovingItKeepsTheFiles()
+    {
+        var path = FilePath("lib", "fav", "a.mp4");
+        var outer = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        await Scan(outer);
+        var id = (await _media.GetByPathAsync(path))!.Id;
+        await _media.SaveLastPositionAsync(id, 1234);
+
+        var inner = await _roots.AddAsync(Path.Combine(_dir, "lib", "fav"));
+        await Scan(outer); // the inner folder has not been scanned yet: nothing may be lost
+        Assert.Equal(outer, (await _media.GetByIdAsync(id))!.LibraryRootId);
+        await Scan(inner);
+        await Scan(outer);
+        Assert.Equal(inner, (await _media.GetByIdAsync(id))!.LibraryRootId);
+
+        await _roots.RemoveAsync(inner);
+
+        var kept = await _media.GetByIdAsync(id);
+        Assert.Equal(outer, kept!.LibraryRootId);
+        Assert.Equal(1234, kept.LastPositionMs);
+    }
+
+    [Fact]
+    public async Task Scan_CaseOnlyRename_KeepsTheRow()
+    {
+        var path = FilePath("lib", "MyVideo.mp4");
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        var id = await Add(rootId, Path.Combine(_dir, "lib", "myvideo.mp4"));
+
+        await Scan(rootId);
+
+        var row = Assert.Single(await _media.GetAllAsync());
+        Assert.Equal(id, row.Id);
+        Assert.Equal(path, row.FullPath);
+        Assert.Equal("MyVideo", row.Filename);
+    }
+
+    [Fact]
+    public async Task MissingFiles_SkipUnreachableFolders_AndCanBeCancelled()
+    {
+        var offline = await _roots.AddAsync(Path.Combine(_dir, "offline"));
+        var online = await _roots.AddAsync(_dir);
+        await Add(offline, Path.Combine(_dir, "offline", "a.mp4"));
+        var gone = await Add(online, Path.Combine(_dir, "gone.mp4"));
+        var handler = new GetMissingFilesHandler(_media, _roots);
+
+        var missing = await handler.HandleAsync(new GetMissingFilesQuery());
+
+        Assert.Equal(gone, Assert.Single(missing).Id);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => handler.HandleAsync(new GetMissingFilesQuery(), new CancellationToken(canceled: true)));
+    }
+
+    private LibraryWatcher Watcher(IDispatcher dispatcher) =>
+        new(_roots, dispatcher, NullLogger<LibraryWatcher>.Instance, debounceDelay: TimeSpan.FromMilliseconds(25));
+
+    private static Task NextChange(LibraryWatcher watcher)
+    {
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        watcher.LibraryChanged += (_, _) => changed.TrySetResult();
+        return changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Watcher_RescansWhenAFolderIsRenamedOrDeleted(bool delete)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_dir, "lib", "season.1")).FullName;
+        await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        using var watcher = Watcher(Substitute.For<IDispatcher>());
+        await watcher.StartAsync();
+        var changed = NextChange(watcher);
+
+        if (delete) Directory.Delete(folder);
+        else Directory.Move(folder, folder + "-renamed");
+
+        await changed;
+    }
+
+    [Fact]
+    public async Task AddingAndRemovingALibraryFolder_RestartsTheWatcher()
+    {
+        var lib = Directory.CreateDirectory(Path.Combine(_dir, "lib")).FullName;
+        var dispatcher = Substitute.For<IDispatcher>();
+        using var watcher = Watcher(dispatcher);
+
+        var id = await new AddLibraryRootHandler(_roots, watcher).HandleAsync(new AddLibraryRootCommand(lib));
+        var changed = NextChange(watcher);
+        FilePath("lib", "new.mp4");
+        await changed;
+
+        await new RemoveLibraryRootHandler(_roots, watcher).HandleAsync(new RemoveLibraryRootCommand(id));
+        await Task.Delay(200);
+        dispatcher.ClearReceivedCalls();
+        FilePath("lib", "later.mp4");
+        await Task.Delay(200);
+        await dispatcher.DidNotReceive().SendAsync(Arg.Any<ScanLibraryCommand>(), Arg.Any<CancellationToken>());
+    }
+}
