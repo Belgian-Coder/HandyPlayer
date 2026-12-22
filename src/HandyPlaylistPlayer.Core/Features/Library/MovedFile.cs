@@ -16,6 +16,8 @@ public static class MovedFile
             .Where(m => m.Id != item.Id && m.FileSize == item.FileSize
                 && string.Equals(m.Extension, item.Extension, StringComparison.OrdinalIgnoreCase)).ToList();
         // Not on the UI thread: a network folder that is gone can take long to answer.
-        return same.Count == 1 && await Task.Run(() => !File.Exists(item.FullPath) && File.Exists(same[0].FullPath)) ? same[0] : null;
+        // A file that was moved twice also has a row for the place in between, where it is not any more.
+        var there = same.Count == 0 ? same : await Task.Run(() => File.Exists(item.FullPath) ? [] : same.Where(m => File.Exists(m.FullPath)).ToList());
+        return there.Count == 1 ? there[0] : null;
     }
 }

@@ -19,8 +19,11 @@ public class DeleteMediaFilesHandler(
         foreach (var item in command.Items)
         {
             var row = item.Id > 0 ? item : await mediaRepo.GetByPathAsync(item.FullPath);
-            // Exactly this file: a folder can hold "Clip.mp4" beside "clip.mp4", and only the chosen one may go.
-            if (row == null || Path.GetFileName(row.FullPath) != Path.GetFileName(item.FullPath)) row = item;
+            // Always the file that was chosen, never the path of the row: on some drives "Clip.mp4" is not "clip.mp4".
+            if (row == null) row = item;
+            else if (row != item)
+                row = await Task.Run(() => IsSameFile(row.FullPath, item.FullPath), ct)
+                    ? new Models.MediaItem { Id = row.Id, LibraryRootId = row.LibraryRootId, FullPath = item.FullPath, IsScript = item.IsScript } : item;
             if (row != item) opened.Add(row);
             items.Add(row);
         }
@@ -42,6 +45,13 @@ public class DeleteMediaFilesHandler(
             {
                 try
                 {
+                    // Not in the library under this path, but it can be the same file through a link to its folder.
+                    if (script.Id <= 0 && await mediaRepo.FindByFilenameAsync(Path.GetFileNameWithoutExtension(script.FullPath), isScript: true) is { Count: > 0 })
+                    {
+                        logger.LogInformation("Keeping script: the library has one with the same name: {Path}", script.FullPath);
+                        failedScriptLookups.Add(script.Id);
+                        continue;
+                    }
                     var linked = scriptVideoIds[script.Id] = await pairingRepo.GetVideoIdsForScriptAsync(script.Id) ?? [];
                     if (linked.Count > 0) continue;
                     // A scan can have paired the video with another script since the user was asked: keep this one.
@@ -87,6 +97,15 @@ public class DeleteMediaFilesHandler(
         var deleted = deletedVideoIds.Concat(deletedScriptIds).ToHashSet();
         if (videos.Any(v => opened.Contains(v) && deletedVideoIds.Contains(v.Id))) deleted.Add(0); // the id that the caller knows
         return deleted;
+    }
+
+    /// <summary>Two spellings of one file have the same times and size. True when both are gone.</summary>
+    private static bool IsSameFile(string path, string other)
+    {
+        if (path == other) return true;
+        FileInfo a = new(path), b = new(other);
+        return a.Exists == b.Exists && (!a.Exists
+            || (a.Length, a.CreationTimeUtc, a.LastWriteTimeUtc) == (b.Length, b.CreationTimeUtc, b.LastWriteTimeUtc));
     }
 
     private async Task<bool> TryDeleteItemAsync(Models.MediaItem item, HashSet<int> offline, bool deleteVideoPairings)

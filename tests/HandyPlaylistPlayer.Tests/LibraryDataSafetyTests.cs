@@ -79,8 +79,11 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         await Scan(a);
         var old = (await _media.GetByPathAsync(oldPath))!;
         await _media.SaveLastPositionAsync(old.Id, 90_000);
-        var newPath = FilePath("b", "clip.mp4");
         File.Delete(oldPath);
+        var between = FilePath("c", "clip.mp4"); // it was moved twice
+        await Scan(await _roots.AddAsync(Path.Combine(_dir, "c")));
+        File.Delete(between);
+        var newPath = FilePath("b", "clip.mp4");
         await Scan(await _roots.AddAsync(Path.Combine(_dir, "b")));
 
         await new RemoveMediaFromLibraryHandler(_media, _pairings, NullLogger<RemoveMediaFromLibraryHandler>.Instance)

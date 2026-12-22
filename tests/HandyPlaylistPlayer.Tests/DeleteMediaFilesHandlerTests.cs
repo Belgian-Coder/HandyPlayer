@@ -290,13 +290,68 @@ public class DeleteMediaFilesHandlerTests
         Assert.Contains(video.Id, gone); // else the page says that it could not delete it
     }
 
-    [Fact]
-    public async Task AVideoThatWasOpenedDirectly_IsNotTheOneWithOtherCapitals()
+    /// <summary>The library can know the file by another path, when it was opened through a link to the folder.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AVideoThatWasOpenedThroughALink_KeepsAScriptThatTheLibraryKnows(bool isKnown)
     {
-        _mediaRepo.GetByPathAsync("/nonexistent/Clip.mp4").Returns(new MediaItem { Id = 1, FullPath = "/nonexistent/clip.mp4" });
+        var path = Path.Combine(Path.GetTempPath(), $"link-{Guid.NewGuid():N}.funscript");
+        await File.WriteAllTextAsync(path, "{}", TestContext.Current.CancellationToken);
+        try
+        {
+            _mediaRepo.FindByFilenameAsync(Path.GetFileNameWithoutExtension(path), true)
+                .Returns(isKnown ? [new MediaItem { Id = 2, FullPath = "/library/a.funscript", IsScript = true }] : []);
 
-        await _handler.HandleAsync(new DeleteMediaFilesCommand([new MediaItem { FullPath = "/nonexistent/Clip.mp4" }]));
+            await _handler.HandleAsync(new DeleteMediaFilesCommand(
+                [new MediaItem { FullPath = "/nonexistent/video.mp4" }, new MediaItem { FullPath = path, IsScript = true }]), TestContext.Current.CancellationToken);
 
-        await _mediaRepo.DidNotReceive().DeleteByIdAsync(1);
+            Assert.Equal(isKnown, File.Exists(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>On some drives "Clip.mp4" is another file than "clip.mp4", and the library finds that one too.</summary>
+    [Fact]
+    public async Task AVideoThatWasOpenedDirectly_IsTheOnlyOneThatIsDeleted()
+    {
+        string Create(string text)
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"clip-{Guid.NewGuid():N}.mp4");
+            File.WriteAllText(path, text);
+            return path;
+        }
+        string chosen = Create("chosen"), other = Create("another one");
+        try
+        {
+            _mediaRepo.GetByPathAsync(chosen).Returns(new MediaItem { Id = 1, FullPath = other });
+
+            await _handler.HandleAsync(new DeleteMediaFilesCommand([new MediaItem { FullPath = chosen }]), TestContext.Current.CancellationToken);
+
+            Assert.Equal((false, true), (File.Exists(chosen), File.Exists(other)));
+            await _mediaRepo.DidNotReceive().DeleteByIdAsync(1);
+        }
+        finally { File.Delete(chosen); File.Delete(other); }
+    }
+
+    /// <summary>The app made up the name of the script from the video, with other capitals than the library has.</summary>
+    [Fact]
+    public async Task AScriptInAnotherSpelling_IsStillTheOneThatAnotherVideoUses()
+    {
+        var script = Path.Combine(Path.GetTempPath(), $"clip-{Guid.NewGuid():N}.funscript");
+        await File.WriteAllTextAsync(script, "{}", TestContext.Current.CancellationToken);
+        try
+        {
+            var stored = script.Replace("clip-", "Clip-", StringComparison.Ordinal);
+            if (!File.Exists(stored)) return; // this drive keeps them apart
+            _mediaRepo.GetByPathAsync(script).Returns(new MediaItem { Id = 2, FullPath = stored, IsScript = true });
+            _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([9]);
+
+            await _handler.HandleAsync(new DeleteMediaFilesCommand(
+                [new MediaItem { FullPath = "/nonexistent/video.mp4" }, new MediaItem { FullPath = script, IsScript = true }]), TestContext.Current.CancellationToken);
+
+            Assert.True(File.Exists(script));
+        }
+        finally { File.Delete(script); }
     }
 }
