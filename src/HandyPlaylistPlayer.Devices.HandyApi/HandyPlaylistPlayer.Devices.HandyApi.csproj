@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="HandyPlaylistPlayer.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\HandyPlaylistPlayer.Core\HandyPlaylistPlayer.Core.csproj" />
   </ItemGroup>
 </Project>

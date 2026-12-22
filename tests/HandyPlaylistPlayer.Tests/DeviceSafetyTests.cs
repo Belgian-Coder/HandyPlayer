@@ -363,6 +363,63 @@ public class DeviceSafetyTests
         Assert.Equal(DeviceConnectionState.Error, client.ConnectionState); // no endless reconnect with a key that may be wrong
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopThatFailedAtDisconnect_IsSentWhenTheNetworkIsBack(bool anotherKey)
+    {
+        var offline = false;
+        var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        client.LateStopDelay = TimeSpan.FromMilliseconds(10);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        Volatile.Write(ref offline, true);
+        if (anotherKey) client.SetConnectionKey("another-key");
+        else await client.DisconnectAsync();
+        api.Commands.Clear();
+
+        Volatile.Write(ref offline, false);
+        await Task.Delay(300, Ct);
+
+        // At least one that arrived, and then no more.
+        Assert.Equal("stop", api.Commands.Last());
+        var sent = api.Commands.Count;
+        await Task.Delay(200, Ct);
+        Assert.Equal(sent, api.Commands.Count);
+    }
+
+    [Fact]
+    public async Task StopThatTheDeviceRefuses_LeavesTheScriptMode_WithoutAReconnect()
+    {
+        var api = new FakeApi(command => Task.FromResult(command == "stop" ? """{"error":{"code":3000,"message":"refused","connected":true}}""" : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        api.Commands.Clear();
+
+        await client.StopPlaybackAsync(Ct);
+
+        Assert.Equal("stop stop stop mode:2 mode:1", api.Order);
+        Assert.Equal(DeviceConnectionState.Connected, client.ConnectionState);
+    }
+
+    [Fact]
+    public async Task Disconnect_DuringAConnect_Wins()
+    {
+        var mode = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new FakeApi(command => command == "mode:1" ? mode.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        var connecting = client.ConnectAsync(Ct);
+        await WaitFor(() => api.Count("mode:1") == 1, "the mode switch");
+
+        await client.DisconnectAsync();
+        mode.SetResult(Ok);
+
+        Assert.False(await connecting);
+        Assert.Equal(DeviceConnectionState.Disconnected, client.ConnectionState);
+    }
+
     [Fact]
     public async Task ProtocolChange_AfterADisconnectWhoseStopFailed_WaitsForTheStop()
     {

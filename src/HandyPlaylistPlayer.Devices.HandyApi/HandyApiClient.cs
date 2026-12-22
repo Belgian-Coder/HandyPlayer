@@ -113,9 +113,17 @@ public class HandyApiClient : IDeviceBackend
     {
         if (_connectionKey is { } old && old != key)
         {
-            // Another device: what the old one still does cannot be stopped with this key.
+            // Another device: nothing of the old one counts for it.
             CancelReconnect();
+            if (_deviceMayMove && _httpClient is { } oldDevice)
+            {
+                _ = KeepStoppingAsync(oldDevice, () => _connectionKey != old, disposeClient: true, CancellationToken.None);
+                _httpClient = null;
+            }
+            BeginStop();
             _deviceMayMove = false;
+            _lastStopFailed = false;
+            _reconnectsForStop = 0;
         }
         _connectionKey = key;
         PauseReconnect(); // it would keep retrying on the client disposed below
@@ -145,6 +153,9 @@ public class HandyApiClient : IDeviceBackend
             throw new InvalidOperationException("Connection key not set");
 
         PauseReconnect();
+        CancelLateStop();
+        var disconnects = Volatile.Read(ref _disconnects);
+        SetConnectionState(DeviceConnectionState.Connecting);
         if (_nextProtocol != _protocol)
         {
             if (_hsspPlaying || _deviceMayMove)
@@ -153,13 +164,12 @@ public class HandyApiClient : IDeviceBackend
                 await StopPlaybackAsync(ct);
                 if (_deviceMayMove)
                 {
-                    FailConnect();
+                    FailConnect(disconnects);
                     return false;
                 }
             }
             _protocol = _nextProtocol;
         }
-        SetConnectionState(DeviceConnectionState.Connecting);
 
         try
         {
@@ -168,7 +178,7 @@ public class HandyApiClient : IDeviceBackend
 
             if (result?.Connected != true)
             {
-                FailConnect();
+                FailConnect(disconnects);
                 return false;
             }
 
@@ -188,7 +198,7 @@ public class HandyApiClient : IDeviceBackend
                 if (_protocol == HandyProtocol.HSSP)
                 {
                     _logger.LogError("Connect aborted: server time sync failed in HSSP mode");
-                    FailConnect();
+                    FailConnect(disconnects);
                     return false;
                 }
                 _logger.LogWarning("Connected in HDSP mode without server time sync");
@@ -210,14 +220,14 @@ public class HandyApiClient : IDeviceBackend
 
             _consecutiveFailures = 0;
             _reconnectPaused = false;
-            SetConnectionState(DeviceConnectionState.Connected);
+            if (!EndConnect(DeviceConnectionState.Connected, disconnects)) return false;
             _logger.LogInformation("Connected to Handy device ({Protocol} mode)", _protocol);
             return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to connect to Handy");
-            FailConnect();
+            FailConnect(disconnects);
             return false;
         }
     }
@@ -225,10 +235,24 @@ public class HandyApiClient : IDeviceBackend
     /// <summary>
     /// The connect failed. A reconnect that it interrupted goes on, and so does one for a stop that did not arrive.
     /// </summary>
-    private void FailConnect()
+    private void FailConnect(int disconnects)
     {
-        SetConnectionState(DeviceConnectionState.Error);
+        if (!EndConnect(DeviceConnectionState.Error, disconnects)) return;
         if (_reconnectPaused || (_deviceMayMove && _lastStopFailed)) TryAutoReconnect(alsoAfterError: true);
+    }
+
+    private int _disconnects;
+
+    /// <summary>A disconnect that finished during the connect wins.</summary>
+    private bool EndConnect(DeviceConnectionState state, int disconnects)
+    {
+        lock (_connectionLock)
+        {
+            if (_disconnects != disconnects) return false;
+            ConnectionState = state;
+        }
+        ConnectionStateChanged?.Invoke(this, state);
+        return true;
     }
 
     public async Task DisconnectAsync()
@@ -256,9 +280,11 @@ public class HandyApiClient : IDeviceBackend
         lock (_connectionLock)
         {
             CancelReconnect(); // a stop that failed just now may have started one
+            _disconnects++;
             ConnectionState = DeviceConnectionState.Disconnected;
         }
         ConnectionStateChanged?.Invoke(this, DeviceConnectionState.Disconnected);
+        StartLateStop();
     }
 
     public async Task SetupScriptAsync(FunscriptDocument script, CancellationToken ct = default)
@@ -393,12 +419,14 @@ public class HandyApiClient : IDeviceBackend
     private async Task SendHsspPlayAsync(HttpClient client, long positionMs, int epoch, int attempts, CancellationToken ct)
     {
         ExceptionDispatchInfo? failure = null;
+        var key = _connectionKey;
+        var sent = false;
         try
         {
             await RetryAsync(async () =>
             {
                 if (!IsCurrent(epoch)) throw new SupersededException();
-                _deviceMayMove = true;
+                _deviceMayMove = sent = true;
                 return await client.PutAsJsonAsync("hssp/play",
                     new HandyHsspPlayRequest
                     {
@@ -432,7 +460,7 @@ public class HandyApiClient : IDeviceBackend
             stopAgain = !_hsspWanted;
         }
 
-        if (stopAgain)
+        if (stopAgain && sent && _connectionKey == key)
         {
             _logger.LogInformation("HSSP play was overtaken by a stop — stopping again");
             _deviceMayMove = true; // whatever that stop said: this play can have arrived after it
@@ -450,6 +478,7 @@ public class HandyApiClient : IDeviceBackend
     {
         for (var attempt = 1; attempt <= attempts && stillWanted(); attempt++)
         {
+            var refused = false;
             try
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -459,11 +488,10 @@ public class HandyApiClient : IDeviceBackend
                 var error = HandyApiException.FromResponse(response, body);
                 if (error == null)
                 {
-                    _lastStopFailed = false;
-                    if (stillWanted()) _deviceMayMove = false; // not when a newer play is on its way
-                    _reconnectsForStop = 0;
+                    StopArrived(stillWanted);
                     return;
                 }
+                refused = !error.IsDeviceUnreachable;
                 _logger.LogWarning("HSSP stop attempt {Attempt}/{Max} failed: {Body}", attempt, attempts, body);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -475,14 +503,88 @@ public class HandyApiClient : IDeviceBackend
             if (attempt < attempts) await Task.Delay(200 * attempt, ct);
             else
             {
+                if (refused && stillWanted() && await StopByModeSwitchAsync(client, ct))
+                {
+                    StopArrived(stillWanted);
+                    return;
+                }
                 _lastStopFailed = true;
                 // The device plays the script by itself: reconnect, so that the stop is sent again when it is back.
                 if (_deviceMayMove)
                 {
                     _reconnectsForStop++;
                     TryAutoReconnect(alsoAfterError: true);
+                    StartLateStop();
                 }
             }
+        }
+    }
+
+    private void StopArrived(Func<bool> stillWanted)
+    {
+        _lastStopFailed = false;
+        if (stillWanted()) _deviceMayMove = false; // not when a newer play is on its way
+        _reconnectsForStop = 0;
+    }
+
+    /// <summary>The device answers but refuses hssp/stop: leaving the script mode ends the script too.</summary>
+    private async Task<bool> StopByModeSwitchAsync(HttpClient client, CancellationToken ct)
+    {
+        try { await SetModeAsync(client, HandyDeviceModes.HDSP, ct, attempts: 1); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "The device refused hssp/stop and the mode switch");
+            return false;
+        }
+        try { await SetModeAsync(client, HandyDeviceModes.HSSP, ct); }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { _logger.LogWarning(ex, "Mode not restored; the next script setup does it"); }
+        return true;
+    }
+
+    // ── A stop that did not arrive before a disconnect or another key ──
+    internal TimeSpan LateStopDelay { get; set; } = TimeSpan.FromSeconds(5);
+    private const int LateStopTries = 120; // 10 minutes
+    private CancellationTokenSource? _lateStopCts;
+
+    private void CancelLateStop() => Interlocked.Exchange(ref _lateStopCts, null)?.Cancel();
+
+    /// <summary>After a disconnect no reconnect runs, so the stop itself is tried again until the device takes it.</summary>
+    private void StartLateStop()
+    {
+        if (ConnectionState != DeviceConnectionState.Disconnected || !_deviceMayMove || _httpClient is not { } client) return;
+        var cts = new CancellationTokenSource();
+        Interlocked.Exchange(ref _lateStopCts, cts)?.Cancel();
+        _ = KeepStoppingAsync(client, () => _deviceMayMove, disposeClient: false, cts.Token);
+    }
+
+    private async Task KeepStoppingAsync(HttpClient client, Func<bool> needed, bool disposeClient, CancellationToken ct)
+    {
+        try
+        {
+            for (var i = 0; i < LateStopTries; i++)
+            {
+                await Task.Delay(LateStopDelay, ct);
+                if (!needed()) return;
+                try
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(StopTimeout);
+                    using var response = await client.PutAsync("hssp/stop", null, timeout.Token);
+                    if (HandyApiException.FromResponse(response, await response.Content.ReadAsStringAsync(timeout.Token)) != null) continue;
+                    _logger.LogInformation("The late HSSP stop arrived");
+                    if (!disposeClient && !ct.IsCancellationRequested) StopArrived(() => true);
+                    return;
+                }
+                catch (Exception ex) when (ex is not ObjectDisposedException && !ct.IsCancellationRequested)
+                {
+                    _logger.LogDebug(ex, "Late HSSP stop failed");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException) { }
+        finally
+        {
+            if (disposeClient) client.Dispose();
         }
     }
 
@@ -1058,6 +1160,7 @@ public class HandyApiClient : IDeviceBackend
     public void Dispose()
     {
         CancelReconnect();
+        CancelLateStop();
         try { _hdspTraceWriter?.Dispose(); } catch { }
         _hdspTraceWriter = null;
         _httpClient?.Dispose();

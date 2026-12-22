@@ -548,21 +548,24 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     /// </summary>
     private async Task StartDeviceSync(CancellationToken ct = default)
     {
-        CancelDeviceSync();
+        using var sync = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Cancel(Interlocked.Exchange(ref _syncCts, sync));
         // Visible to PlayAsync before the first step runs.
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Volatile.Write(ref _syncTask, done.Task);
-        try { await SyncDeviceAsync(ct); }
-        finally { done.SetResult(); }
+        try { await SyncDeviceAsync(sync); }
+        finally
+        {
+            Interlocked.CompareExchange(ref _syncCts, null, sync);
+            done.SetResult();
+        }
     }
 
     private const int SyncAttempts = 5;
     private volatile bool _syncWaits;
 
-    private async Task SyncDeviceAsync(CancellationToken ct)
+    private async Task SyncDeviceAsync(CancellationTokenSource sync)
     {
-        using var sync = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Interlocked.Exchange(ref _syncCts, sync);
         var intent = Volatile.Read(ref _intent);
         try
         {
@@ -576,9 +579,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
             for (var attempt = 1; IsDeviceReady; attempt++)
             {
-                if (await SetUpAndStartAsync(intent, sync.Token) || attempt == SyncAttempts) return;
+                if (await SetUpAndStartAsync(intent, sync.Token)) return;
+                // While the video plays, go on: the internet can be away for longer. Otherwise the next play tries again.
+                if (attempt >= SyncAttempts && !(DeviceShouldPlay && IsLatest(intent))) return;
                 _syncWaits = true; // a play in this time begins a new sync
-                try { await Task.Delay(SyncRetryDelay * (1 << (attempt - 1)), sync.Token); }
+                try { await Task.Delay(SyncRetryDelay * (1 << Math.Min(attempt - 1, SyncAttempts - 1)), sync.Token); }
                 finally { _syncWaits = false; }
             }
         }
@@ -589,10 +594,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to stop the device after it connected");
-        }
-        finally
-        {
-            Interlocked.CompareExchange(ref _syncCts, null, sync);
         }
     }
 
@@ -609,9 +610,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         return await StartDeviceAsync(intent);
     }
 
-    private void CancelDeviceSync()
+    private void CancelDeviceSync() => Cancel(Volatile.Read(ref _syncCts));
+
+    private static void Cancel(CancellationTokenSource? sync)
     {
-        try { Volatile.Read(ref _syncCts)?.Cancel(); }
+        try { sync?.Cancel(); }
         catch (ObjectDisposedException) { /* just finished */ }
     }
 

@@ -477,6 +477,36 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public async Task Sync_GoesOnWhileTheVideoPlays_AndEndsAfterAPause()
+    {
+        await LoadScriptAsync();
+        _coordinator.SyncRetryDelay = TimeSpan.FromMilliseconds(1);
+        var setups = 0;
+        var online = false;
+        _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Interlocked.Increment(ref setups);
+            return Volatile.Read(ref online) ? Task.CompletedTask : Task.FromException(new HttpRequestException("no network"));
+        });
+        await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+        RaiseConnection(DeviceConnectionState.Connected);
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        Assert.True(setups > 5, $"{setups} tries");
+
+        await _coordinator.PauseAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var tries = setups;
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.Equal(tries, setups);
+
+        Volatile.Write(ref online, true);
+        await _coordinator.PlayAsync();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Load_WhenTheDeviceDoesNotTakeTheScript_NeverPlaysTheOldScript()
     {
         await LoadScriptAsync();

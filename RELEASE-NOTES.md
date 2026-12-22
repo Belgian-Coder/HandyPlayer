@@ -12,7 +12,8 @@ the device when you close the app. It has no new dependencies.
   place.
 - Play, pressed while the app is reconnecting, now also starts the device after the
   reconnect.
-- When the device refuses the script or the start, the app now tries again by itself.
+- When the device refuses the script or the start, the app now tries again by itself for
+  as long as the video plays.
 - After five failed tries, the app now keeps trying to reconnect every 30 seconds. The
   Disconnect button ends that.
 - The choice "Intiface" is now marked as not available yet. It never worked.
@@ -25,8 +26,8 @@ the device when you close the app. It has no new dependencies.
   sends it again after it reconnects.
 - When the device does not take a new script, it no longer plays the script of the
   previous video.
-- Emergency Stop now also works after a disconnect during which the device could not be
-  reached.
+- When you disconnect, or enter another key, while the device cannot be reached, the app
+  keeps sending the stop for up to 10 minutes. Emergency Stop now also works in that time.
 - Closing the app now stops the device first, and waits up to 5 seconds for it. Before,
   the device could finish its movement or go on with its script.
 - Opening a video without a script, or another key, now also stops a device that was
