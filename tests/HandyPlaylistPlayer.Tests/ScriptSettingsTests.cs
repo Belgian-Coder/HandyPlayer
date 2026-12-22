@@ -122,23 +122,49 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await device.Received(1).SetPlaybackRateAsync(2);
     }
 
-    [Fact]
-    public async Task APattern_DoesNotStartTheVideo_ThatWasOpenedMeanwhile()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APattern_StartsOnlyItself_AndNotAfterAStop(bool stopped)
     {
         var coordinator = Substitute.For<IPlaybackCoordinator>();
-        var handler = new GeneratePatternHandler(coordinator);
-
-        coordinator.CurrentScript.Returns(new FunscriptDocument());
-        await handler.HandleAsync(new GeneratePatternCommand(HandyPlaylistPlayer.Core.Services.PatternType.Sine), TestContext.Current.CancellationToken);
-        await coordinator.DidNotReceive().PlayAsync();
-
-        coordinator.LoadPatternAsync(default!, default).ReturnsForAnyArgs(call =>
+        coordinator.LoadPatternAsync(default!, default).ReturnsForAnyArgs(_ =>
         {
-            coordinator.CurrentScript.Returns(call.Arg<FunscriptDocument>());
+            if (stopped) coordinator.StopCount.Returns(1);
             return Task.CompletedTask;
         });
-        await handler.HandleAsync(new GeneratePatternCommand(HandyPlaylistPlayer.Core.Services.PatternType.Sine), TestContext.Current.CancellationToken);
-        await coordinator.Received(1).PlayAsync();
+
+        var pattern = await new GeneratePatternHandler(coordinator).HandleAsync(
+            new GeneratePatternCommand(HandyPlaylistPlayer.Core.Services.PatternType.Sine), TestContext.Current.CancellationToken);
+
+        await coordinator.Received(stopped ? 0 : 1).PlayAsync(pattern);
+        await coordinator.DidNotReceive().PlayAsync();
+    }
+
+    /// <summary>The video that is being opened first stops the device. A pattern that starts in that time must not start the video.</summary>
+    [Fact]
+    public async Task APattern_DoesNotStartTheVideo_ThatIsBeingOpened()
+    {
+        var player = Substitute.For<IMediaPlayer>();
+        var device = Substitute.For<IDeviceBackend>();
+        device.ConnectionState.Returns(DeviceConnectionState.Connected);
+        var coordinator = new PlaybackCoordinator(Substitute.For<IFunscriptParser>(), NullLogger<PlaybackCoordinator>.Instance);
+        coordinator.SetMediaPlayer(player);
+        coordinator.SetDeviceBackend(device);
+        var pattern = new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] };
+        await coordinator.LoadPatternAsync(pattern, TestContext.Current.CancellationToken);
+        var stopping = new TaskCompletionSource();
+        device.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(stopping.Task);
+
+        var open = coordinator.LoadAsync("video.mp4", null, TestContext.Current.CancellationToken);
+        var play = coordinator.PlayAsync(pattern);
+        Assert.False(open.IsCompleted);
+        stopping.SetResult();
+        await open;
+        await play;
+
+        await player.DidNotReceive().PlayAsync();
+        Assert.NotEqual(PlaybackState.Playing, coordinator.State);
     }
 
     [Fact]

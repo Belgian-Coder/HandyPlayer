@@ -1150,6 +1150,10 @@ public class HandyApiClient : IDeviceBackend
                     var result = await client.GetFromJsonAsync<HandyConnectedResponse>("connected", HandyApiJson.Options, ct);
                     if (result?.Connected == true)
                     {
+                        // First the stop that got lost: it must not wait for anything below that can fail.
+                        bool StopWanted() { lock (_hsspStateLock) return !_hsspWanted; }
+                        if (_protocol == HandyProtocol.HSSP && _deviceMayMove && StopWanted())
+                            await SendHsspStopAsync(client, StopWanted, ct, attempts: 1);
                         // Re-sync time (fewer rounds for reconnect) and restore mode + slide in parallel
                         await _timeSync.SyncAsync(client, rounds: 10, ct: ct);
                         // Without the server time the device would play its script at the wrong moment.

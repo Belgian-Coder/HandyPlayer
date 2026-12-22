@@ -59,11 +59,21 @@ public sealed class LibraryRegressionTests
             });
         dir.ResolveLinkTarget(Arg.Any<string>(), Arg.Any<bool>()).Returns((IFileSystemInfo?)null);
 
+        // The mock file system refuses these options, so its own answer without options is given.
+        var infos = Substitute.For<IDirectoryInfoFactory>();
+        infos.New(Arg.Any<string>()).Returns(ci =>
+        {
+            var folder = inner.DirectoryInfo.New(ci.ArgAt<string>(0));
+            var info = Substitute.For<IDirectoryInfo>();
+            info.EnumerateDirectories(Arg.Any<string>(), Arg.Any<EnumerationOptions>()).Returns(_ => folder.GetDirectories());
+            return info;
+        });
+
         var fs = Substitute.For<IFileSystem>();
         fs.Directory.Returns(dir);
         fs.File.Returns(inner.File);
         fs.FileInfo.Returns(inner.FileInfo);
-        fs.DirectoryInfo.Returns(inner.DirectoryInfo);
+        fs.DirectoryInfo.Returns(infos);
         fs.Path.Returns(inner.Path);
         return fs;
     }

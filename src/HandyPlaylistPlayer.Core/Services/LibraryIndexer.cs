@@ -152,7 +152,7 @@ public class LibraryIndexer(
                 }
             }
 
-            await KeepDataOfOtherRowsAsync(root.Id, discoveredPaths, repeatedDirs);
+            await KeepDataOfOtherRowsAsync(root.Id, discoveredPaths, repeatedDirs, ct);
 
             await mediaRepo.DeleteByRootAsync(root.Id, discoveredPaths);
 
@@ -191,7 +191,7 @@ public class LibraryIndexer(
             var newPath = foundAnyCase[row.FullPath].FirstOrDefault(p => !known.Contains(p));
             if (newPath == null) continue;
 
-            await mediaRepo.RenamePathAsync(row.Id, newPath);
+            await mediaRepo.RenamePathAsync(row.Id, newPath, rootId);
             known.Add(newPath);
         }
     }
@@ -200,7 +200,8 @@ public class LibraryIndexer(
     /// Rows of files that this scan did not find under their path, but that are still there: the same file with other
     /// capitals or through a link. Their data goes to the row of the file; without such a row they stay.
     /// </summary>
-    private async Task KeepDataOfOtherRowsAsync(int rootId, HashSet<string> found, List<(string Dir, string ReadAs)> repeatedDirs)
+    private async Task KeepDataOfOtherRowsAsync(int rootId, HashSet<string> found, List<(string Dir, string ReadAs)> repeatedDirs,
+        CancellationToken ct)
     {
         var others = (await mediaRepo.GetByLibraryRootAsync(rootId)).Where(r => !found.Contains(r.FullPath))
             .OrderByDescending(r => r.IsScript).ToList(); // scripts first, so a video finds the script it was paired with
@@ -210,6 +211,7 @@ public class LibraryIndexer(
         Dictionary<string, int>? ids = null;
         foreach (var row in others)
         {
+            ct.ThrowIfCancellationRequested(); // every row can be a question to a network share
             var path = row.FullPath;
             for (var i = 0; i < 20 && !foundAnyCase.Contains(path); i++) // a link can lie below another one
             {

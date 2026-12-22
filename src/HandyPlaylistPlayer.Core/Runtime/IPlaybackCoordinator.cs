@@ -48,7 +48,8 @@ public interface IPlaybackCoordinator
     /// </summary>
     Task PrepareNextAsync(string? scriptPath, CancellationToken ct = default);
     Task LoadPatternAsync(FunscriptDocument pattern, CancellationToken ct = default);
-    Task PlayAsync();
+    /// <param name="onlyThis">Play only when this script is still the loaded one, and not a video that was opened since.</param>
+    Task PlayAsync(FunscriptDocument? onlyThis = null);
     Task PauseAsync();
     Task StopAsync();
     Task EmergencyStopAsync();
