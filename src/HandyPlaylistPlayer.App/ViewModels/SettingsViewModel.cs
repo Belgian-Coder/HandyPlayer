@@ -1133,7 +1133,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         if (_handyClient.ConnectionState != Core.Models.DeviceConnectionState.Connected)
         {
-            CalibrationStatusText = "Device not connected.";
+            CalibrationStatusText = "Connect the device first, with the Connect button on Now Playing.";
             return;
         }
         if (_handyClient.Protocol == HandyProtocol.HSSP)

@@ -30,7 +30,7 @@
                             </ComboBox>
                             <TextBlock Grid.Column="1"
                                        Text="Changes background, sidebar, cards, and row colors instantly."
-                                       FontSize="{StaticResource FontSizeSmall}" Opacity="0.5"
+                                       FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                        VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                         </Grid>
 
@@ -39,7 +39,7 @@
                         <!-- ── Accent Color ── -->
                         <TextBlock Text="Accent Color" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                         <TextBlock Text="Applies to buttons, highlights, and selection. Theme defaults appear at the top."
-                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                         <TextBox Text="{Binding AccentSearch}" AutomationProperties.Name="Search accent color" PlaceholderText="Search by name or hex…" />
                         <ListBox ItemsSource="{Binding FilteredAccentColors}"
                                  SelectedItem="{Binding SelectedAccentColor}"
@@ -53,7 +53,7 @@
                                                 VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="4,0,0,0" />
                                         <TextBlock Grid.Column="2" Text="{Binding Hex}" FontFamily="Consolas"
-                                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.6"
+                                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                                    VerticalAlignment="Center" Margin="8,0,4,0" />
                                     </Grid>
                                 </DataTemplate>
@@ -66,7 +66,7 @@
                         <!-- ── Custom Colors ── -->
                         <TextBlock Text="Custom Colors" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                         <TextBlock Text="Fine-tune individual colors on top of the selected theme. Theme defaults appear at the top of each list. Selecting a color applies it immediately."
-                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
 
                         <!-- Background -->
                         <TextBlock Text="Background" FontSize="{StaticResource FontSizeBody}" Margin="0,4,0,0" />
@@ -83,7 +83,7 @@
                                                 VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="4,0,0,0" />
                                         <TextBlock Grid.Column="2" Text="{Binding Hex}" FontFamily="Consolas"
-                                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.6"
+                                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                                    VerticalAlignment="Center" Margin="8,0,4,0" />
                                     </Grid>
                                 </DataTemplate>
@@ -105,7 +105,7 @@
                                                 VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="4,0,0,0" />
                                         <TextBlock Grid.Column="2" Text="{Binding Hex}" FontFamily="Consolas"
-                                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.6"
+                                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                                    VerticalAlignment="Center" Margin="8,0,4,0" />
                                     </Grid>
                                 </DataTemplate>
@@ -127,7 +127,7 @@
                                                 VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="4,0,0,0" />
                                         <TextBlock Grid.Column="2" Text="{Binding Hex}" FontFamily="Consolas"
-                                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.6"
+                                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                                    VerticalAlignment="Center" Margin="8,0,4,0" />
                                     </Grid>
                                 </DataTemplate>
@@ -149,7 +149,7 @@
                                                 VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" Margin="4,0,0,0" />
                                         <TextBlock Grid.Column="2" Text="{Binding Hex}" FontFamily="Consolas"
-                                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.6"
+                                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                                    VerticalAlignment="Center" Margin="8,0,4,0" />
                                     </Grid>
                                 </DataTemplate>
@@ -224,7 +224,7 @@
                                                    Minimum="-500" Maximum="500" Increment="10" Width="120" />
                                     <TextBlock Grid.Column="1"
                                                Text="Higher = the device moves earlier. 0 = set automatically."
-                                               FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                               FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                                 </Grid>
                             </StackPanel>
                         </Border>
@@ -320,23 +320,23 @@
             <TabItem Header="Video Engine">
                 <ScrollViewer>
                     <StackPanel Spacing="16" MaxWidth="600" Margin="0,12,0,0">
-                        <TextBlock Text="Most settings apply immediately. VO Backend requires a full app restart."
-                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                        <TextBlock Text="Most settings work at once. The ones that need a restart of the app say so."
+                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
 
                         <!-- ── Renderer (restart required) ── -->
                         <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" Margin="0,4" />
-                        <TextBlock Text="Renderer  ·  Restart Required" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
+                        <TextBlock Text="Renderer  ·  Needs a Restart" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
 
                         <StackPanel Spacing="4">
-                            <TextBlock Text="VO Backend" FontSize="{StaticResource FontSizeBody}" />
+                            <TextBlock Text="Video Renderer" FontSize="{StaticResource FontSizeBody}" />
                             <Grid ColumnDefinitions="Auto,*">
                                 <ComboBox Grid.Column="0" SelectedIndex="{Binding MpvVoBackendIndex}" Width="220">
-                                    <ComboBoxItem Content="GPU (stable, default)" />
-                                    <ComboBoxItem Content="GPU-Next (modern renderer)" />
+                                    <ComboBoxItem Content="Standard (default)" />
+                                    <ComboBoxItem Content="GPU-Next (newer)" />
                                 </ComboBox>
                                 <TextBlock Grid.Column="1"
-                                           Text="GPU-Next is the modern mpv renderer with better GLSL shader support and improved HDR. Recommended for AI upscaling."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                                           Text="Standard is right for most videos. GPU-Next is better for HDR and for AI upscaling."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                             </Grid>
                         </StackPanel>
 
@@ -351,7 +351,7 @@
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
                                            Text="Arrow key seek duration (Left/Right)."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
 
@@ -359,7 +359,7 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Remember Playback Position" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 <TextBlock Text="Saves the position when you stop or skip, and resumes from there next time you open the same file. Position is cleared on completion."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveLastPosition}"
                                           OnContent="On" OffContent="Off" />
@@ -369,7 +369,7 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Restore Queue on Startup" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 <TextBlock Text="Re-opens the queue from the last session on the item you were watching. It plays by itself only when it was playing when you closed the app. Works together with Remember Playback Position to also seek to where you left off."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding RestoreQueueOnStartup}"
                                           OnContent="On" OffContent="Off" />
@@ -387,19 +387,19 @@
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
                                            Text="Percentage of video that must be played to mark as watched."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
 
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Gapless Prepare (seconds)" FontSize="{StaticResource FontSizeBody}" />
+                            <TextBlock Text="Prepare the Next Video (seconds)" FontSize="{StaticResource FontSizeBody}" />
                             <Grid ColumnDefinitions="Auto,*">
                                 <NumericUpDown Grid.Column="0" Value="{Binding GaplessPrepareSeconds}"
                                                Minimum="5" Maximum="120" Increment="5" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
-                                           Text="Seconds before the end of a video to pre-parse the next script."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                           Text="How long before the end of a video the next script is loaded, so there is no gap."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
 
@@ -411,12 +411,12 @@
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
                                            Text="Seconds of inactivity before hiding controls in fullscreen."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
 
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Thumbnail Size (restart required)" FontSize="{StaticResource FontSizeBody}" />
+                            <TextBlock Text="Thumbnail Size (needs a restart)" FontSize="{StaticResource FontSizeBody}" />
                             <Grid ColumnDefinitions="Auto,Auto,Auto,*">
                                 <NumericUpDown Grid.Column="0" Value="{Binding ThumbnailWidth}" AutomationProperties.Name="Thumbnail width"
                                                Minimum="80" Maximum="1920" Increment="40" Width="120"
@@ -427,7 +427,7 @@
                                                FormatString="0" />
                                 <TextBlock Grid.Column="3"
                                            Text="Width × Height in pixels for queue thumbnails."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
 
@@ -435,7 +435,7 @@
                         <TextBlock Text="Player Control Visibility" FontSize="{StaticResource FontSizeBody}"
                                    FontWeight="SemiBold" Margin="0,8,0,4" />
                         <TextBlock Text="Choose which controls appear in the transport bar. Play/Pause and seek bar are always visible."
-                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" Margin="0,0,0,4" />
                         <WrapPanel Orientation="Horizontal">
                             <CheckBox IsChecked="{Binding ShowNavButtons}"    Content="Prev / Next"       Margin="0,2,12,2" />
                             <CheckBox IsChecked="{Binding ShowFullscreenBtn}" Content="Fullscreen"         Margin="0,2,12,2" />
@@ -451,8 +451,8 @@
                         <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Hardware Decoding (GPU)" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Uses GPU acceleration for video decode (D3D11VA / VideoToolbox). Applies immediately."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="The graphics card does the work, so the computer stays quiet. Turn it off if a video flickers or has wrong colors."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <TextBlock Grid.Column="1" Text="{Binding DetectedHwDecoder}"
                                        FontSize="{StaticResource FontSizeCaption}" Opacity="0.6"
@@ -471,16 +471,16 @@
                                     <ComboBoxItem Content="OpenGL" />
                                 </ComboBox>
                                 <TextBlock Grid.Column="1"
-                                           Text="GPU rendering back-end. Auto lets mpv pick the best for your platform. Requires restart."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                                           Text="Auto is right for almost every computer. Needs a restart."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                             </Grid>
                         </StackPanel>
 
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Deband (Reduce Banding)" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Removes colour-banding artefacts on gradients. Slightly heavier on GPU. Applies immediately."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="Deband (Smooth Color Steps)" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <TextBlock Text="Removes visible steps of color in skies and dark scenes. A little more work for the graphics card."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MpvDeband}"
                                           OnContent="On" OffContent="Off" />
@@ -493,8 +493,8 @@
                                                Minimum="32" Maximum="2048" Increment="32" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
-                                           Text="Demuxer read-ahead buffer. Larger values smooth out network/disk stalls. Default 150 MB. Applies immediately."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                                           Text="How much of the video is loaded ahead. More helps on a slow network or disk. The default is 150 MB."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                             </Grid>
                         </StackPanel>
 
@@ -531,7 +531,7 @@
                             </ComboBox>
                             <!-- Per-option description -->
                             <TextBlock Text="{Binding UpscalingDescription}"
-                                       FontSize="{StaticResource FontSizeSmall}" Opacity="0.5"
+                                       FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                        TextWrapping="Wrap"
                                        IsVisible="{Binding UpscalingDescription, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                         </StackPanel>
@@ -547,8 +547,8 @@
                                     <ComboBoxItem Content="Clip — fastest, hard cut" />
                                 </ComboBox>
                                 <TextBlock Grid.Column="1"
-                                           Text="HDR→SDR tone-mapping curve for HDR10/HLG content on SDR displays. Applies immediately."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                                           Text="How an HDR video looks on a screen without HDR."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                             </Grid>
                         </StackPanel>
 
@@ -558,8 +558,8 @@
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Loudness Normalization (EBU R128)" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Evens out volume differences between videos. Slight CPU overhead. Applies immediately."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="Makes quiet and loud videos about equally loud."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MpvLoudnorm}"
                                           OnContent="On" OffContent="Off" />
@@ -572,19 +572,19 @@
                                                Minimum="100" Maximum="200" Increment="10" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
-                                           Text="Sets the maximum volume the slider can reach. 100 = normal; 150 = 50% louder than normal. Applies immediately."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
+                                           Text="Sets the maximum volume the slider can reach. 100 = normal; 150 = 50% louder than normal."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                             </Grid>
                         </StackPanel>
 
                         <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" Margin="0,8" />
-                        <TextBlock Text="Advanced Video  ·  Restart Required" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
+                        <TextBlock Text="Advanced Video  ·  Needs a Restart" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
 
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Sync to Display Refresh Rate" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Smooths motion by resampling frames to your monitor's refresh rate (video-sync=display-resample). Small CPU cost. Requires restart."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="Smoother motion: the video follows the refresh rate of the screen."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MpvVideoSync}"
                                           OnContent="On" OffContent="Off" />
@@ -593,8 +593,8 @@
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Dithering — Reduce Banding on High-Bit Displays" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Applies fruit dithering at display depth to eliminate 8-bit banding artefacts on 10-bit panels. Near-zero cost. Requires restart."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="Removes visible steps of color on 10-bit screens."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MpvDither}"
                                           OnContent="On" OffContent="Off" />
@@ -603,8 +603,8 @@
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Auto-Load Matching Subtitle Files" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Loads .srt/.ass/.sub files in the same folder that share the video's filename (sub-auto=fuzzy). Requires restart."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="Loads .srt, .ass and .sub files from the same folder with the name of the video."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MpvSubAuto}"
                                           OnContent="On" OffContent="Off" />
@@ -613,8 +613,8 @@
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Pitch Correction at Non-1× Speed" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Keeps audio pitch constant when playing at 0.5×–2.0× using scaletempo2. Applies live — no restart needed."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="Voices keep their normal pitch when a video plays slower or faster. Works at once."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MpvPitchCorrection}"
                                           OnContent="On" OffContent="Off" />
@@ -626,8 +626,8 @@
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="ICC Color Profile (Monitor Calibration)" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Use the monitor's ICC profile for accurate colors on calibrated displays. Windows / macOS only. Requires restart."
-                                           FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                <TextBlock Text="Uses the color profile (ICC) of a calibrated screen. Windows and macOS only. Needs a restart."
+                                           FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding MpvIccProfile}"
                                           OnContent="On" OffContent="Off" />
@@ -671,7 +671,7 @@
                             <Button Content="Clear Database Cache"
                                     Command="{Binding ClearDatabaseCacheCommand}" />
                             <TextBlock Text="Removes indexed media files, pairings, script hosting cache, static playlist entries, and playback history. Settings, library folders, playlist definitions, and presets are preserved. Re-scan library after clearing."
-                                       FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" TextWrapping="Wrap" />
+                                       FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
@@ -682,7 +682,7 @@
                 <ScrollViewer>
                     <StackPanel Spacing="12" MaxWidth="600" Margin="0,12,0,0">
                         <TextBlock Text="Click a key binding to change it. Press Escape to cancel."
-                                   FontSize="{StaticResource FontSizeSmall}" Opacity="0.5" />
+                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75" />
                         <TextBlock Text="{Binding KeyCaptureMessage}" TextWrapping="Wrap"
                                    FontSize="{StaticResource FontSizeBody}"
                                    IsVisible="{Binding KeyCaptureMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
