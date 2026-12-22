@@ -228,7 +228,7 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             mpv.Received(1).Volume = player.Volume;
 
             player.ApplyDefaultSettingsOnConnect().GetAwaiter().GetResult();
-            Assert.Equal(150, player.OverrideControls.OffsetMs);
+            Assert.Equal(-150, player.OverrideControls.OffsetMs);
         });
     }
 

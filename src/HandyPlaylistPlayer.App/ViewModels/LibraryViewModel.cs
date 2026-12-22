@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using HandyPlaylistPlayer.Core.Dispatching;
 using IDispatcher = HandyPlaylistPlayer.Core.Dispatching.IDispatcher;
+using HandyPlaylistPlayer.Core.Features.Library.SaveVideoDuration;
 using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
 using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
@@ -1137,8 +1138,11 @@ public partial class LibraryViewModel : ObservableObject
                 {
                     try
                     {
-                        await _thumbnailService.GetOrGenerateThumbnailAsync(
-                            item.MediaItem.Id, item.MediaItem.FullPath, token);
+                        var video = item.MediaItem;
+                        if (await _thumbnailService.PrepareAsync(video.Id, video.FullPath, video.DurationMs is not > 0, token) is not { } length)
+                            return;
+                        await _dispatcher.SendAsync(new SaveVideoDurationCommand(video.Id, length));
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() => item.SetDuration(length));
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex)
@@ -1224,6 +1228,12 @@ public partial class LibraryItemViewModel : ObservableObject
             if (elapsed.TotalDays < 7) return $"{(int)elapsed.TotalDays}d ago";
             return local.ToString("MMM d");
         }
+    }
+
+    internal void SetDuration(long durationMs)
+    {
+        MediaItem.DurationMs = durationMs;
+        OnPropertyChanged(nameof(DurationDisplay));
     }
 
     public string DurationDisplay

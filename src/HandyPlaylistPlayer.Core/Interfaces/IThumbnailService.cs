@@ -4,6 +4,12 @@ public interface IThumbnailService : IDisposable
 {
     Task<string?> GetOrGenerateThumbnailAsync(int mediaFileId, string videoPath, CancellationToken ct = default);
 
+    /// <summary>
+    /// Makes the thumbnail when there is none. Returns the length of the video in ms when it had to be opened, and
+    /// always opens it when <paramref name="lengthNeeded"/>. Null when the length is not known.
+    /// </summary>
+    Task<long?> PrepareAsync(int mediaFileId, string videoPath, bool lengthNeeded, CancellationToken ct = default);
+
     /// <summary>Deletes the cached thumbnail for a single media file, if it exists.</summary>
     void DeleteThumbnail(int mediaFileId);
 

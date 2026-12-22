@@ -94,9 +94,22 @@ public class MpvThumbnailGenerator : IThumbnailService
     public async Task<string?> GetOrGenerateThumbnailAsync(int mediaFileId, string videoPath,
         CancellationToken ct = default)
     {
-        var outputPath = Path.Combine(_thumbnailDir, $"{mediaFileId}.jpg");
-        if (File.Exists(outputPath)) return outputPath;
+        var outputPath = ThumbnailPath(mediaFileId);
+        if (!File.Exists(outputPath)) await OpenVideoAsync(videoPath, outputPath, lengthNeeded: false, ct);
+        return File.Exists(outputPath) ? outputPath : null;
+    }
 
+    public async Task<long?> PrepareAsync(int mediaFileId, string videoPath, bool lengthNeeded, CancellationToken ct = default)
+    {
+        var outputPath = ThumbnailPath(mediaFileId);
+        return lengthNeeded || !File.Exists(outputPath) ? await OpenVideoAsync(videoPath, outputPath, lengthNeeded, ct) : null;
+    }
+
+    private string ThumbnailPath(int mediaFileId) => Path.Combine(_thumbnailDir, $"{mediaFileId}.jpg");
+
+    /// <summary>Opens the video in a free handle, makes the thumbnail when it is missing, and returns the length.</summary>
+    private async Task<long?> OpenVideoAsync(string videoPath, string outputPath, bool lengthNeeded, CancellationToken ct)
+    {
         // Borrow a place in the pool; waits until one is free
         IntPtr handle;
         try { handle = await _pool.Reader.ReadAsync(ct); }
@@ -104,15 +117,15 @@ public class MpvThumbnailGenerator : IThumbnailService
         catch (System.Threading.Channels.ChannelClosedException) { return null; }
         try
         {
-            if (File.Exists(outputPath)) return outputPath;
+            if (!lengthNeeded && File.Exists(outputPath)) return null; // made while this one waited
 
             return await Task.Run(async () =>
             {
                 if (handle == IntPtr.Zero) handle = CreateHandle();
                 if (handle != IntPtr.Zero) return await GenerateAsync(handle, videoPath, outputPath, ct);
                 _logger.LogWarning("Failed to create an mpv thumbnail handle");
-                return false;
-            }, ct) ? outputPath : null;
+                return null;
+            }, ct);
         }
         finally
         {
@@ -139,20 +152,23 @@ public class MpvThumbnailGenerator : IThumbnailService
 
     // ── Thumbnail generation ──────────────────────────────────────────────────
 
-    private async Task<bool> GenerateAsync(IntPtr mpv, string videoPath, string outputPath,
+    private async Task<long?> GenerateAsync(IntPtr mpv, string videoPath, string outputPath,
         CancellationToken ct)
     {
+        long? lengthMs = null;
         try
         {
             // Ensure paused for this load (property survives stop/loadfile cycles)
             MpvInterop.SetPropertyString(mpv, "pause", "yes");
             MpvInterop.Command(mpv, "loadfile", videoPath, "replace");
 
-            if (!await WaitForEventAsync(mpv, MpvEventId.FileLoaded, 8000, ct)) return false;
+            if (!await WaitForEventAsync(mpv, MpvEventId.FileLoaded, 8000, ct)) return null;
 
             // Fast keyframe seek to ~10%
             var duration = MpvInterop.GetPropertyDouble(mpv, "duration");
-            if (duration <= 0) return false;
+            if (duration <= 0) return null;
+            lengthMs = (long)(duration * 1000);
+            if (File.Exists(outputPath)) return lengthMs;
 
             var seekSecs = (duration * 0.10).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
             MpvInterop.Command(mpv, "seek", seekSecs, "absolute");
@@ -167,11 +183,11 @@ public class MpvThumbnailGenerator : IThumbnailService
 
                 for (int i = 0; i < 30 && !File.Exists(tempPath); i++)
                 {
-                    if (ct.IsCancellationRequested) return false;
+                    if (ct.IsCancellationRequested) return lengthMs;
                     await Task.Delay(50, CancellationToken.None);
                 }
 
-                if (!File.Exists(tempPath)) return false;
+                if (!File.Exists(tempPath)) return lengthMs;
 
                 // Retry move — antivirus or mpv may briefly hold a lock
                 for (int retry = 0; retry < 3; retry++)
@@ -179,7 +195,7 @@ public class MpvThumbnailGenerator : IThumbnailService
                     try
                     {
                         File.Move(tempPath, outputPath, overwrite: true);
-                        return true;
+                        return lengthMs;
                     }
                     catch (UnauthorizedAccessException) when (retry < 2)
                     {
@@ -190,7 +206,7 @@ public class MpvThumbnailGenerator : IThumbnailService
                         await Task.Delay(100, CancellationToken.None);
                     }
                 }
-                return false;
+                return lengthMs;
             }
             finally
             {
@@ -200,7 +216,7 @@ public class MpvThumbnailGenerator : IThumbnailService
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Failed to generate thumbnail for {Path}", videoPath);
-            return false;
+            return lengthMs;
         }
     }
 

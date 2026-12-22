@@ -132,6 +132,7 @@ public partial class OptimizationEquivalenceTests
         public Task DeleteByIdAsync(int id) => throw new NotSupportedException();
         public Task MarkWatchedAsync(int id, DateTime? watchedAt) => throw new NotSupportedException();
         public Task SaveLastPositionAsync(int id, long? positionMs) => throw new NotSupportedException();
+        public Task SaveDurationAsync(int id, long durationMs) => throw new NotSupportedException();
         public Task UpdateFileHashAsync(int id, string hash) => throw new NotSupportedException();
         public Task RelocateAsync(int id, string newFullPath) => throw new NotSupportedException();
     }

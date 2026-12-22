@@ -108,6 +108,8 @@ public sealed class NullThumbnailService : IThumbnailService
 {
     public Task<string?> GetOrGenerateThumbnailAsync(int mediaFileId, string videoPath, CancellationToken ct = default)
         => Task.FromResult<string?>(null);
+    public Task<long?> PrepareAsync(int mediaFileId, string videoPath, bool lengthNeeded, CancellationToken ct = default)
+        => Task.FromResult<long?>(null);
     public void DeleteThumbnail(int mediaFileId) { }
     public void DeleteOrphanedThumbnails(IReadOnlyCollection<int> activeIds) { }
     public void Dispose() { }

@@ -20,6 +20,7 @@ using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.ToggleWatched;
 using HandyPlaylistPlayer.Core.Features.Library.FindDuplicates;
+using HandyPlaylistPlayer.Core.Features.Library.SaveVideoDuration;
 using HandyPlaylistPlayer.Core.Features.Library.UpdatePairingOffset;
 using HandyPlaylistPlayer.Core.Features.Library.GetMissingFiles;
 using HandyPlaylistPlayer.Core.Features.Library.RelocateMediaFile;
@@ -290,6 +291,7 @@ public partial class App : Application
         services.AddCommandHandler<DeleteMediaFilesCommand, Unit, DeleteMediaFilesHandler>();
         services.AddCommandHandler<RemoveMediaFromLibraryCommand, Unit, RemoveMediaFromLibraryHandler>();
         services.AddCommandHandler<ToggleWatchedCommand, Unit, ToggleWatchedHandler>();
+        services.AddCommandHandler<SaveVideoDurationCommand, Unit, SaveVideoDurationHandler>();
         services.AddCommandHandler<UpdatePairingOffsetCommand, Unit, UpdatePairingOffsetHandler>();
         services.AddCommandHandler<RelocateMediaFileCommand, Unit, RelocateMediaFileHandler>();
 

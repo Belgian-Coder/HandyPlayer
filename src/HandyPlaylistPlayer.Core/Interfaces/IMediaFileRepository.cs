@@ -18,6 +18,8 @@ public interface IMediaFileRepository
     Task DeleteByIdAsync(int id);
     Task MarkWatchedAsync(int id, DateTime? watchedAt);
     Task SaveLastPositionAsync(int id, long? positionMs);
+    /// <summary>Saves the length of a video. The library is not read again.</summary>
+    Task SaveDurationAsync(int id, long durationMs);
     Task UpdateFileHashAsync(int id, string hash);
     Task RelocateAsync(int id, string newFullPath);
 }

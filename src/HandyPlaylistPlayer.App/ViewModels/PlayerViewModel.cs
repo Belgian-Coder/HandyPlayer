@@ -1147,6 +1147,11 @@ public partial class PlayerViewModel : ObservableObject
             if (load != _loadVersion) return;
             SeekPosition = resumePos.Value;
         }
+        if (item.Video.Id > 0 && _coordinator.DurationMs is > 0 and var length && item.Video.DurationMs != length)
+        {
+            item.Video.DurationMs = length;
+            _ = SaveDurationAsync(item.Video.Id, length);
+        }
         // Only now: closing the app before the resume position is reached must not save 0 over it.
         _currentMediaFileId = item.Video.Id;
 
@@ -1260,6 +1265,12 @@ public partial class PlayerViewModel : ObservableObject
         if (text != null) ErrorText = text;
         else if (_deviceProblem != null && ErrorText == _deviceProblem) ErrorText = string.Empty;
         _deviceProblem = text;
+    }
+
+    private async Task SaveDurationAsync(int videoId, long durationMs)
+    {
+        try { await _mediaFileRepo.SaveDurationAsync(videoId, durationMs); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Failed to save the length of video {Id}", videoId); }
     }
 
     private void ShowError(Exception ex, string context)

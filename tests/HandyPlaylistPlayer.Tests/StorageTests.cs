@@ -193,6 +193,22 @@ public sealed class StorageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task VideoLength_IsKeptByAScan_UntilTheFileChanges()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var video = Video(rootId, "/lib/a.mp4");
+        video.FileSize = 100;
+        var id = await media.UpsertAsync(video);
+        await media.SaveDurationAsync(id, 61_000);
+        await media.UpsertAsync(video);
+        Assert.Equal(61_000, (await media.GetByIdAsync(id))!.DurationMs);
+
+        video.FileSize = 200;
+        await media.UpsertAsync(video);
+        Assert.Null((await media.GetByIdAsync(id))!.DurationMs);
+    }
+
+    [Fact]
     public async Task Preset_KeepsItsEdging()
     {
         var presets = new PresetRepository(_config);

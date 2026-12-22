@@ -263,6 +263,17 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await cmd.ExecuteNonQueryAsync();
     }
 
+    public async Task SaveDurationAsync(int id, long durationMs)
+    {
+        await using var conn = new SqliteConnection(config.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE media_files SET duration_ms = @duration WHERE id = @id AND duration_ms IS NOT @duration";
+        cmd.Parameters.AddWithValue("@id", id);
+        cmd.Parameters.AddWithValue("@duration", durationMs);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
     public async Task UpdateFileHashAsync(int id, string hash)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);

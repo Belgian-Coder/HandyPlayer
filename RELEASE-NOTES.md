@@ -41,6 +41,12 @@ dependencies.
 - The player says why the device does not move: could not connect, connection lost, or the
   script did not reach the device. The message disappears when it is solved.
 
+## Library
+
+- The length of every video is now saved. Sorting by duration, the total time of the queue,
+  the length filters of smart playlists and Statistics never knew it. For an existing
+  library this is filled in the background, the first time you open it.
+
 ## Limits
 
 - The Windows files are not code-signed. The macOS build is ad-hoc signed and not
