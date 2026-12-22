@@ -219,6 +219,8 @@ public partial class MainViewModel : ObservableObject
             _logger.LogWarning(ex, "Failed to restore queue — not critical");
         }
         finally { QueueRestoreDone = !failed; }
+        // Until now it says that the video played: after a crash it would play by itself.
+        if (_queue.Items.Count > 0) await SaveQueueSoonAsync();
     }
 
     internal static TimeSpan QueueSaveDelay { get; set; } = TimeSpan.FromSeconds(2);

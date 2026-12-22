@@ -54,6 +54,9 @@ public interface IPlaybackCoordinator
     /// <param name="onlyThis">Play only when this script is still the loaded one, and not a video that was opened since.</param>
     Task PlayAsync(FunscriptDocument? onlyThis = null);
     Task PauseAsync();
+    /// <summary>Pauses what plays or is about to, and waits until the device has its last move.</summary>
+    /// <param name="isBusy">The app opens a video, or something else moves the device.</param>
+    Task PauseForSleepAsync(bool isBusy);
     Task StopAsync();
     Task EmergencyStopAsync();
     Task SeekAsync(long positionMs);

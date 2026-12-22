@@ -62,6 +62,18 @@ public class AutoPairingEngineTests
         Assert.Equal(hasSecond ? [(1, 3), (2, 4)] : [(1, 3)], pairs.Order());
     }
 
+    /// <summary>A script of its own folder goes before one with exactly the same name in another folder.</summary>
+    [Fact]
+    public async Task TheScriptBesideTheVideo_GoesFirst()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/a", "Scene"), MakeVideo(2, "/b", "Scene")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/a", "Scene.720p"), MakeScript(4, "/b", "Scene")]);
+        List<(int, int)> pairs = [];
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
+        await _engine.RunPairingAsync();
+        Assert.Equal([(1, 3), (2, 4)], pairs.Order());
+    }
+
     /// <summary>A browser calls the second download "Clip (1)": its script can still be "Clip".</summary>
     [Fact]
     public async Task ANumberOfTheBrowser_StillFindsTheScript()

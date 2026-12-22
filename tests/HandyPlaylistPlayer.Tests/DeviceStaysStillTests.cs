@@ -124,6 +124,34 @@ public class DeviceStaysStillTests
         Assert.Equal(0, Moves);
     }
 
+    /// <summary>The lid of a laptop was closed: the video stopped, and the device played its script on, or began after the sleep.</summary>
+    [Theory]
+    [InlineData("nothing", 0)]
+    [InlineData("plays", 1)]
+    [InlineData("opens", 1)]        // the app is still opening a video
+    [InlineData("about to play", 1)] // Play waits for a slow drive
+    public async Task Sleep_PausesWhatPlays_OrIsAboutTo(string what, int stops)
+    {
+        await _coordinator.LoadAsync("1.mp4", "1.funscript", Ct);
+        var slow = new TaskCompletionSource();
+        if (what == "about to play") _player.PlayAsync().Returns(slow.Task);
+        var play = what is "plays" or "about to play" ? _coordinator.PlayAsync() : Task.CompletedTask;
+        if (what == "plays") await play;
+        _device.ClearReceivedCalls();
+        var move = new TaskCompletionSource();
+        _device.SendPositionAsync(default, default).ReturnsForAnyArgs(move.Task);
+
+        var sleep = _coordinator.PauseForSleepAsync(isBusy: what == "opens");
+        await Task.Delay(50, Ct);
+        Assert.Equal(stops == 0, sleep.IsCompleted); // it waits for the move down
+        move.SetResult();
+        await sleep;
+        await _device.Received(stops).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        slow.SetResult();
+        await play;
+        await _device.DidNotReceiveWithAnyArgs().StartPlaybackAsync(default, default);
+    }
+
     /// <summary>The check came before the stop: the video and script before it went on, while the user saw the new one.</summary>
     [Fact]
     public void AMissingVideo_IsForThePlayer_WhichStopsTheOneBefore() =>

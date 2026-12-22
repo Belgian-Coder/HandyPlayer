@@ -919,7 +919,9 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task MoveToBottomAndPause() => _coordinator.PauseAsync(); // every pause sends the device down
+    private Task MoveToBottomAndPause() => IsPlaying || IsLoading || IsDeviceMoving
+        ? _coordinator.PauseAsync() // every pause sends the device down
+        : _coordinator.MoveToBottomAsync(); // also after an emergency stop, when a pause does not move it
 
     [RelayCommand]
     private void NextTrack()

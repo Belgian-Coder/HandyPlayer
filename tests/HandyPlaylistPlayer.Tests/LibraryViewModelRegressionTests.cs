@@ -560,25 +560,28 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
                 new LibraryWatcher(Substitute.For<ILibraryRootRepository>(), dispatcher, NullLogger<LibraryWatcher>.Instance),
                 Substitute.For<IPlaybackCoordinator>(), NullLogger<MainViewModel>.Instance);
 
-            WaitFor(main.RestoreQueueOnStartupAsync(0));
-
-            Assert.Equal(3, queue.CurrentItem?.Video.Id);
-            // After a crash it must be there again: it was emptied here, and only written again when the app closed.
-            dispatcher.DidNotReceive().SendAsync(new SaveSettingCommand(SettingKeys.QueueState, ""), Arg.Any<CancellationToken>());
             var delay = MainViewModel.QueueSaveDelay;
             MainViewModel.QueueSaveDelay = TimeSpan.FromMilliseconds(20);
             try
             {
+                WaitFor(main.RestoreQueueOnStartupAsync(0));
+                Assert.Equal(3, queue.CurrentItem?.Video.Id);
+                // After a crash it must be there again, and paused: it was emptied here, and only written again when the app closed.
+                dispatcher.DidNotReceive().SendAsync(new SaveSettingCommand(SettingKeys.QueueState, ""), Arg.Any<CancellationToken>());
+                WaitForSave("12]");
+                dispatcher.ClearReceivedCalls();
                 queue.Clear();
                 queue.Enqueue([Queued(12)]);
-                WaitFor(Task.Run(async () =>
-                {
-                    while (!dispatcher.ReceivedCalls().Any(call => call.GetArguments()[0] is SaveSettingCommand { Key: SettingKeys.QueueState } save
-                               && save.Value.Contains("[12]", StringComparison.Ordinal) && save.Value.Contains("\"WasPlaying\":false", StringComparison.Ordinal)))
-                        await Task.Delay(10);
-                }));
+                WaitForSave("[12]");
             }
             finally { MainViewModel.QueueSaveDelay = delay; }
+
+            void WaitForSave(string ids) => WaitFor(Task.Run(async () =>
+            {
+                while (!dispatcher.ReceivedCalls().Any(call => call.GetArguments()[0] is SaveSettingCommand { Key: SettingKeys.QueueState } save
+                           && save.Value.Contains(ids, StringComparison.Ordinal) && save.Value.Contains("\"WasPlaying\":false", StringComparison.Ordinal)))
+                    await Task.Delay(10);
+            }));
         });
     }
 

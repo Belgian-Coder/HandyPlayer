@@ -846,6 +846,7 @@ public class HandyApiClient : IDeviceBackend
             var frequency = System.Diagnostics.Stopwatch.Frequency;
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
             Interlocked.Exchange(ref _hsspLastUpdateTicks, now - frequency * 5);
+            Interlocked.Exchange(ref _hsspLastKnownTimeMs, mediaTimeMs); // from the old position the drift can seem small by chance
             // Retry the first failure at once, then back off (1s, 2s, 4s) to stay clear of the rate limit.
             var failures = ++_hsspResyncFailures;
             if (failures > 1)

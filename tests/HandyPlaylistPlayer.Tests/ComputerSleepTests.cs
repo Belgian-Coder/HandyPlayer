@@ -9,19 +9,15 @@ namespace HandyPlaylistPlayer.Tests;
 
 public class ComputerSleepTests
 {
-    /// <summary>The lid of a laptop was closed: the video stopped, and the device played its script on.</summary>
     [Theory]
-    [InlineData(PlaybackState.Playing, false, 1)]
-    [InlineData(PlaybackState.Buffering, false, 1)]
-    [InlineData(PlaybackState.Stopped, true, 1)]
-    [InlineData(PlaybackState.Paused, false, 0)]
-    public async Task Sleep_PausesWhatMoves(PlaybackState state, bool isMoving, int pauses)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sleep_PausesTheVideoAndTheDevice(bool isBusy)
     {
         var coordinator = Substitute.For<IPlaybackCoordinator>();
-        coordinator.State.Returns(state);
-        using var sleep = new ComputerSleep(coordinator, () => isMoving);
+        using var sleep = new ComputerSleep(coordinator, () => isBusy);
         await sleep.PauseAsync();
-        await coordinator.Received(pauses).PauseAsync();
+        await coordinator.Received(1).PauseForSleepAsync(isBusy);
     }
 
     [Fact]

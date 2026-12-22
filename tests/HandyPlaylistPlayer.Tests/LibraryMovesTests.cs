@@ -95,6 +95,7 @@ public sealed class LibraryMovesTests : IAsyncLifetime
     [InlineData("two/a.mp4", "one/x/b.mp4")]
     [InlineData("one/a.mp4", "two/a.mp4", "one folder")]   // the user scans only the old folder
     [InlineData("one/a.mp4", "two/a.mp4", "slow")]         // to another drive: for a while the file is in both places
+    [InlineData("one/a.mp4", "one/b.mp4", "broken off")]   // the app closed during the scan that saw the new name
     [InlineData("one/a.mp4", "one/sub/a.mp4", "time")]     // by a program that gives it a new time
     public async Task AMovedVideo_KeepsItsData(string from, string to, string how = "")
     {
@@ -116,6 +117,10 @@ public sealed class LibraryMovesTests : IAsyncLifetime
             File.Delete(At(from));
         }
         else File.Move(At(from), At(to));
+        if (how == "broken off") await _media.UpsertAsync(new MediaItem
+        {
+            LibraryRootId = rootId, FullPath = At(to), Filename = "b", Extension = ".mp4", FileSize = new FileInfo(At(to)).Length, ModifiedAt = File.GetLastWriteTimeUtc(At(to)),
+        });
         if (how == "time") File.SetLastWriteTimeUtc(At(to), _made.AddDays(3));
         await (how == "one folder" ? Indexer.ScanRootAsync(rootId) : Indexer.ScanAllAsync());
         await Pair();
@@ -341,7 +346,14 @@ public sealed class LibraryMovesTests : IAsyncLifetime
     {
         var rootId = await Root("one");
         Write("one/a.mp4");
-        Directory.CreateSymbolicLink(At("nas"), At("one"));
+        if (OperatingSystem.IsWindows())
+        {
+            // A junction needs no special rights, unlike a symbolic link.
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                "cmd.exe", $"/c mklink /J \"{At("nas")}\" \"{At("one")}\"") { CreateNoWindow = true })!;
+            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        }
+        else Directory.CreateSymbolicLink(At("nas"), At("one"));
         await Indexer.ScanAllAsync();
         await _media.UpsertAsync(new MediaItem { LibraryRootId = rootId, FullPath = At("nas/a.mp4"), Filename = "a", Extension = ".mp4", FileSize = 7 });
         async Task<int> Duplicates() => (await new FindDuplicatesHandler(_media, NullLogger<FindDuplicatesHandler>.Instance)

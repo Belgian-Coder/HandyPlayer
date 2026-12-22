@@ -30,7 +30,7 @@ public class LibraryIndexer(
             return;
         }
 
-        var known = await KnownPathsAsync();
+        var known = await KnownPathsAsync(roots);
         if (await ReadRootAsync(root, roots, progress, ct) is not { } scanned) return;
         // A file that is gone here can have been moved to another library folder: that one must have it first.
         var others = roots.Where(r => r.IsEnabled && r.Id != root.Id).ToList();
@@ -42,7 +42,7 @@ public class LibraryIndexer(
     public async Task ScanAllAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
     {
         var roots = await rootRepo.GetAllAsync();
-        var known = await KnownPathsAsync();
+        var known = await KnownPathsAsync(roots);
         var scanned = new ConcurrentBag<ScannedRoot>();
 
         // Up to 4 library folders beside each other. SQLite puts the writes in a row.
@@ -58,9 +58,19 @@ public class LibraryIndexer(
     private sealed record ScannedRoot(LibraryRoot Root, DateTime Started, HashSet<string> Found, List<string> UnreadableDirs,
         List<(string Dir, string ReadAs)> RepeatedDirs, HashSet<string> InUse);
 
-    /// <summary>The library before the scan: a path that is not in it is a new file, or an old one with a new name.</summary>
-    private async Task<HashSet<string>> KnownPathsAsync() =>
-        (await mediaRepo.GetAllAsync() ?? []).Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal);
+    /// <summary>
+    /// The library at the last scan that ended: a path that is not in it is a new file, or an old one with a new name.
+    /// A scan that broke off, for example because the app closed, has added its new files already, but moved no data to them.
+    /// </summary>
+    private async Task<HashSet<string>> KnownPathsAsync(List<LibraryRoot> roots)
+    {
+        var ends = roots.ToDictionary(r => r.Id, r => r.LastScan is { } scan ? Utc(scan).AddSeconds(-1) : DateTime.MinValue); // rows have whole seconds
+        return (await mediaRepo.GetAllAsync() ?? [])
+            .Where(m => !ends.TryGetValue(m.LibraryRootId, out var end) || Utc(m.CreatedAt) < end)
+            .Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal);
+
+        static DateTime Utc(DateTime time) => time.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time.ToUniversalTime();
+    }
 
     /// <summary>Null when the folder could not be read; then nothing of it may be removed.</summary>
     private async Task<ScannedRoot?> ReadRootAsync(

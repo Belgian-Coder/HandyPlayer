@@ -202,8 +202,10 @@ public class HandyApiClientTests
         Assert.Empty(http.Requests);
     }
 
-    [Fact]
-    public async Task HardResync_FailureRestoresPlayingAndRetriesOnNextTick()
+    [Theory]
+    [InlineData(10_000)]
+    [InlineData(5_000)] // the device seemed to be there already, and stood still for the rest of the video
+    public async Task HardResync_FailureRestoresPlayingAndRetriesOnNextTick(long to)
     {
         int playCount = 0;
         var failNextPlay = true;
@@ -229,8 +231,8 @@ public class HandyApiClientTests
         client.SetProtocol(HandyProtocol.HSSP);
 
         await client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
-        await client.ResyncAsync(10_000, TestContext.Current.CancellationToken); // fails on play #2
-        await client.ResyncAsync(10_100, TestContext.Current.CancellationToken); // must retry play #3
+        await client.ResyncAsync(to, TestContext.Current.CancellationToken); // fails on play #2
+        await client.ResyncAsync(to + 100, TestContext.Current.CancellationToken); // must retry play #3
 
         Assert.Equal(3, playCount);
     }

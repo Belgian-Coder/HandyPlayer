@@ -201,15 +201,15 @@ public partial class AutoPairingEngine(
         if (exactMatch != null)
             return (exactMatch, 1.0);
 
-        // The same name in another folder, for example a folder with all scripts
-        if (scripts.FindSameNameAnywhere(video) is { } sameName)
-            return (sameName, 0.7);
-
         // Rule 2: Same folder, normalized basename
         var normalizedVideo = normalizer.Normalize(video.Filename + video.Extension);
         var sameFolderNorm = scripts.FindNormalizedSameFolder(videoDir, normalizedVideo, video.Filename);
         if (sameFolderNorm != null)
             return (sameFolderNorm, 0.9);
+
+        // The same name in another folder, for example a folder with all scripts
+        if (scripts.FindSameNameAnywhere(video) is { } sameName)
+            return (sameName, 0.7);
 
         // Rule 3: Cross-folder, normalized
         var crossFolder = scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);

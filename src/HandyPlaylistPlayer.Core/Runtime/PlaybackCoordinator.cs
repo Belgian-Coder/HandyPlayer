@@ -412,7 +412,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             await _mediaPlayer.PlayAsync();
             // A pause or stop that ran just before this call must win.
-            if (!_playRequested) await _mediaPlayer.PauseAsync();
+            if (!_playRequested || _pattern != null) await _mediaPlayer.PauseAsync();
         }
         if (!IsLatest(intent) || !DeviceShouldPlay) return; // stopped, or already at the end
 
@@ -464,9 +464,20 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             SetState(PlaybackState.Paused);
             // Not awaited: with HSSP it takes a moment, and the pause is done.
-            if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected) _ = LogAsync(MoveToBottomAsync(intent));
+            if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected) _moveDown = LogAsync(MoveToBottomAsync(intent));
         }
         mediaError?.Throw();
+    }
+
+    private Task _moveDown = Task.CompletedTask;
+
+    public async Task PauseForSleepAsync(bool isBusy)
+    {
+        // A play that still waits for its video counts too: else it starts when the computer is awake again.
+        if (!isBusy && !_playRequested && State is not (PlaybackState.Playing or PlaybackState.Buffering)) return;
+        _logger.LogInformation("The computer goes to sleep: pause");
+        await PauseAsync();
+        await _moveDown; // half sent, the rest would come after the sleep
     }
 
     /// <summary>

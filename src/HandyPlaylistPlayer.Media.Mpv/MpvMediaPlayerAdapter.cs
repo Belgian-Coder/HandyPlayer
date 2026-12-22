@@ -464,7 +464,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
             {
                 _waitsForData = Marshal.PtrToStructure<int>(prop.Data) != 0;
                 _logger.LogDebug("mpv: paused-for-cache={Waits}", _waitsForData);
-                if (_state is PlaybackState.Playing or PlaybackState.Buffering)
+                if (!_endsEarly && _state is (PlaybackState.Playing or PlaybackState.Buffering))
                     SetState(_waitsForData ? PlaybackState.Buffering : PlaybackState.Playing);
                 break;
             }
@@ -475,9 +475,17 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
                 if (isEof)
                 {
                     _logger.LogDebug("mpv: eof-reached → MediaEnded");
-                    SetState(PlaybackState.Stopped);
-                    if (DurationMs - _lastPositionMs > EndMarginMs) _ = EndEarlyAsync(_currentFilePath, _lastPositionMs);
-                    else MediaEnded?.Invoke(this, EventArgs.Empty);
+                    if (DurationMs - _lastPositionMs > EndMarginMs)
+                    {
+                        _endsEarly = true;
+                        SetState(PlaybackState.Buffering); // the device must not go on while this looks for the file
+                        _ = EndEarlyAsync(_currentFilePath, _lastPositionMs);
+                    }
+                    else
+                    {
+                        SetState(PlaybackState.Stopped);
+                        MediaEnded?.Invoke(this, EventArgs.Empty);
+                    }
                 }
                 else if (_state == PlaybackState.Stopped && !IsIdle)
                 {
@@ -488,6 +496,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         }
     }
 
+    private volatile bool _endsEarly;
     private const int EndMarginMs = 10_000; // some files say a wrong length
 
     /// <summary>
@@ -497,7 +506,9 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     {
         var (stops, loads) = (Volatile.Read(ref _stops), Volatile.Read(ref _loads));
         var isGone = await IsGoneAsync(path, TimeSpan.FromSeconds(2));
+        _endsEarly = false;
         if (stops != Volatile.Read(ref _stops) || loads != Volatile.Read(ref _loads)) return;
+        SetState(PlaybackState.Stopped);
         if (!isGone)
         {
             MediaEnded?.Invoke(this, EventArgs.Empty);

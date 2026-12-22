@@ -16,7 +16,7 @@ public sealed class ComputerSleep : IDisposable
     private static readonly TimeSpan PauseTime = OperatingSystem.IsWindows() ? TimeSpan.FromSeconds(1.8) : TimeSpan.FromSeconds(10);
 
     private readonly IPlaybackCoordinator _coordinator;
-    private readonly Func<bool> _isDeviceMoving;
+    private readonly Func<bool> _isBusy;
     private readonly Lock _lock = new();
     private WindowsCallback? _windowsCallback; // Windows keeps only a pointer to them
     private MacCallback? _macCallback;
@@ -27,10 +27,10 @@ public sealed class ComputerSleep : IDisposable
     /// <summary>False when the system refused: then the app works as before.</summary>
     public bool IsListening { get; private set; }
 
-    public ComputerSleep(IPlaybackCoordinator coordinator, Func<bool> isDeviceMoving)
+    public ComputerSleep(IPlaybackCoordinator coordinator, Func<bool> isBusy)
     {
         _coordinator = coordinator;
-        _isDeviceMoving = isDeviceMoving;
+        _isBusy = isBusy;
         try
         {
             if (OperatingSystem.IsWindows()) ListenOnWindows();
@@ -40,12 +40,7 @@ public sealed class ComputerSleep : IDisposable
         if (OperatingSystem.IsMacOS()) _coordinator.PlaybackStateChanged += OnPlaybackStateChanged;
     }
 
-    internal Task PauseAsync()
-    {
-        if (_coordinator.State is not (PlaybackState.Playing or PlaybackState.Buffering) && !_isDeviceMoving()) return Task.CompletedTask;
-        Log.Information("The computer goes to sleep: pause");
-        return Task.Run(_coordinator.PauseAsync);
-    }
+    internal Task PauseAsync() => Task.Run(() => _coordinator.PauseForSleepAsync(_isBusy()));
 
     // ── Windows ──────────────────────────────────────────────────────────
 
