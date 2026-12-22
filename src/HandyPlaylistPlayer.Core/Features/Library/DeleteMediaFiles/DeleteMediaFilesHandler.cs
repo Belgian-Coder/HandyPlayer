@@ -15,10 +15,17 @@ public class DeleteMediaFilesHandler(
     {
         // A video opened with "Open Video" has no id, but it and its script can be in the library, with other pairs.
         var items = new List<Models.MediaItem>();
+        var opened = new HashSet<Models.MediaItem>(); // these have another id for the caller
         foreach (var item in command.Items)
-            items.Add(item.Id > 0 ? item : await mediaRepo.GetByPathAsync(item.FullPath) ?? item);
-        var videos = items.Where(i => !i.IsScript).DistinctBy(i => i.Id).ToList();
-        var scripts = items.Where(i => i.IsScript).DistinctBy(i => i.Id).ToList();
+        {
+            var row = item.Id > 0 ? item : await mediaRepo.GetByPathAsync(item.FullPath);
+            // Exactly this file: a folder can hold "Clip.mp4" beside "clip.mp4", and only the chosen one may go.
+            if (row == null || Path.GetFileName(row.FullPath) != Path.GetFileName(item.FullPath)) row = item;
+            if (row != item) opened.Add(row);
+            items.Add(row);
+        }
+        var videos = items.Where(i => !i.IsScript).DistinctBy(i => (i.Id, i.Id > 0 ? "" : i.FullPath)).ToList();
+        var scripts = items.Where(i => i.IsScript).DistinctBy(i => (i.Id, i.Id > 0 ? "" : i.FullPath)).ToList();
 
         // On a drive that is not connected a file only seems to be gone: it and its data stay.
         var offline = await Task.Run(async () => (await rootRepo.GetAllAsync() ?? [])
@@ -77,7 +84,9 @@ public class DeleteMediaFilesHandler(
                 deletedScriptIds.Add(script.Id);
         }
 
-        return deletedVideoIds.Concat(deletedScriptIds).ToHashSet();
+        var deleted = deletedVideoIds.Concat(deletedScriptIds).ToHashSet();
+        if (videos.Any(v => opened.Contains(v) && deletedVideoIds.Contains(v.Id))) deleted.Add(0); // the id that the caller knows
+        return deleted;
     }
 
     private async Task<bool> TryDeleteItemAsync(Models.MediaItem item, HashSet<int> offline, bool deleteVideoPairings)

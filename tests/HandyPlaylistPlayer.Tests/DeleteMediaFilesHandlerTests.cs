@@ -283,9 +283,20 @@ public class DeleteMediaFilesHandlerTests
         _mediaRepo.GetByPathAsync(script.FullPath).Returns(new MediaItem { Id = 2, FullPath = script.FullPath, IsScript = true });
         _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([1, 9]);
 
-        await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
+        var gone = await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
 
         await _mediaRepo.Received(1).DeleteByIdAsync(1);
         await _mediaRepo.DidNotReceive().DeleteByIdAsync(2);
+        Assert.Contains(video.Id, gone); // else the page says that it could not delete it
+    }
+
+    [Fact]
+    public async Task AVideoThatWasOpenedDirectly_IsNotTheOneWithOtherCapitals()
+    {
+        _mediaRepo.GetByPathAsync("/nonexistent/Clip.mp4").Returns(new MediaItem { Id = 1, FullPath = "/nonexistent/clip.mp4" });
+
+        await _handler.HandleAsync(new DeleteMediaFilesCommand([new MediaItem { FullPath = "/nonexistent/Clip.mp4" }]));
+
+        await _mediaRepo.DidNotReceive().DeleteByIdAsync(1);
     }
 }
