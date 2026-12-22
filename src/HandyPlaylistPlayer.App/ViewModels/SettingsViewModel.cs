@@ -1462,166 +1462,7 @@ public partial class SettingsViewModel : ObservableObject
 
             await using var stream = await files[0].OpenReadAsync();
             using var reader = new StreamReader(stream);
-            var json = await reader.ReadToEndAsync();
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-
-            int imported = 0;
-
-            // Helper to save a setting if the JSON property exists and is non-empty
-            async Task ImportSetting(JsonElement section, string jsonProp, string settingKey)
-            {
-                if (section.TryGetProperty(jsonProp, out var val) && val.ValueKind == JsonValueKind.String)
-                {
-                    var s = val.GetString();
-                    if (!string.IsNullOrEmpty(s))
-                        await _dispatcher.SendAsync(new SaveSettingCommand(settingKey, s));
-                }
-            }
-
-            // ── Appearance settings ──────────────────────────────────────────
-            if (root.TryGetProperty("AppearanceSettings", out var appearance))
-            {
-                var themeName  = appearance.TryGetProperty("Theme",               out var th)  ? th.GetString()  : null;
-                var accentVal  = appearance.TryGetProperty("AccentColor",         out var ac)  ? ac.GetString()  : null;
-                var bgColor    = appearance.TryGetProperty("CustomBgColor",       out var bg)  ? bg.GetString()  : null;
-                var textColor  = appearance.TryGetProperty("CustomTextColor",     out var tx)  ? tx.GetString()  : null;
-                var hlText     = appearance.TryGetProperty("CustomHighlightText", out var hl)  ? hl.GetString()  : null;
-                var btnColor   = appearance.TryGetProperty("CustomButtonColor",   out var btn) ? btn.GetString() : null;
-
-                async Task SaveAppearance(string key, string? value)
-                {
-                    // A theme replaces the custom colors, so a color missing from the file goes back to the theme's own.
-                    if (!string.IsNullOrEmpty(value) || !string.IsNullOrEmpty(themeName))
-                        await _dispatcher.SendAsync(new SaveSettingCommand(key, value ?? ""));
-                }
-
-                // Only saved here, in this order; LoadSettingsAsync below applies everything.
-                if (!string.IsNullOrEmpty(themeName))
-                    await SaveAppearance(SettingKeys.AppTheme, AppThemes.GetByName(themeName).ToString());
-                if (!string.IsNullOrEmpty(accentVal))
-                    await SaveAppearance(SettingKeys.AccentColor, accentVal);
-                await SaveAppearance(SettingKeys.CustomBgColor, bgColor);
-                await SaveAppearance(SettingKeys.CustomTextColor, textColor);
-                await SaveAppearance(SettingKeys.CustomHighlightTextColor, hlText);
-                await SaveAppearance(SettingKeys.CustomButtonColor, btnColor);
-            }
-
-            // ── MPV Settings (V3) ────────────────────────────────────────────
-            if (root.TryGetProperty("MpvSettings", out var mpv))
-            {
-                await ImportSetting(mpv, "HwDecode",         SettingKeys.MpvHwDecode);
-                await ImportSetting(mpv, "GpuApi",           SettingKeys.MpvGpuApi);
-                await ImportSetting(mpv, "Deband",           SettingKeys.MpvDeband);
-                await ImportSetting(mpv, "DemuxerCacheMb",   SettingKeys.MpvDemuxerCacheMb);
-                await ImportSetting(mpv, "Scale",            SettingKeys.MpvScale);
-                await ImportSetting(mpv, "Loudnorm",         SettingKeys.MpvLoudnorm);
-                await ImportSetting(mpv, "IccProfile",       SettingKeys.MpvIccProfile);
-                await ImportSetting(mpv, "ToneMapping",      SettingKeys.MpvToneMapping);
-                await ImportSetting(mpv, "VolumeMax",        SettingKeys.MpvVolumeMax);
-                await ImportSetting(mpv, "VoBackend",        SettingKeys.MpvVoBackend);
-                await ImportSetting(mpv, "GlslShaderPreset", SettingKeys.MpvGlslShaderPreset);
-                await ImportSetting(mpv, "VideoSync",        SettingKeys.MpvVideoSync);
-                await ImportSetting(mpv, "Dither",           SettingKeys.MpvDither);
-                await ImportSetting(mpv, "SubAuto",          SettingKeys.MpvSubAuto);
-                await ImportSetting(mpv, "PitchCorrection",  SettingKeys.MpvPitchCorrection);
-            }
-
-            // ── Playback Settings (V3) ──────────────────────────────────────
-            if (root.TryGetProperty("PlaybackSettings", out var playback))
-            {
-                await ImportSetting(playback, "DefaultOffsetMs",          SettingKeys.DefaultOffsetMs);
-                await ImportSetting(playback, "SeekStepSeconds",          SettingKeys.SeekStepSeconds);
-                await ImportSetting(playback, "SaveLastPosition",         SettingKeys.SaveLastPosition);
-                await ImportSetting(playback, "RestoreQueueOnStartup",    SettingKeys.RestoreQueueOnStartup);
-                await ImportSetting(playback, "WatchedThresholdPercent",  SettingKeys.WatchedThresholdPercent);
-                await ImportSetting(playback, "GaplessPrepareSeconds",    SettingKeys.GaplessPrepareSeconds);
-                await ImportSetting(playback, "FullscreenAutoHideSeconds", SettingKeys.FullscreenAutoHideSeconds);
-                await ImportSetting(playback, "ThumbnailWidth",           SettingKeys.ThumbnailWidth);
-                await ImportSetting(playback, "ThumbnailHeight",          SettingKeys.ThumbnailHeight);
-            }
-
-            // ── Player Controls (V3) ────────────────────────────────────────
-            if (root.TryGetProperty("PlayerControls", out var controls))
-            {
-                await ImportSetting(controls, "ShowNavButtons",    SettingKeys.ShowNavButtons);
-                await ImportSetting(controls, "ShowFullscreenBtn", SettingKeys.ShowFullscreenBtn);
-                await ImportSetting(controls, "ShowAbLoopButtons", SettingKeys.ShowAbLoopButtons);
-                await ImportSetting(controls, "ShowSpeedControls", SettingKeys.ShowSpeedControls);
-                await ImportSetting(controls, "ShowQueueButton",   SettingKeys.ShowQueueButton);
-                await ImportSetting(controls, "ShowOverridesBtn",  SettingKeys.ShowOverridesBtn);
-                await ImportSetting(controls, "ShowEqButton",      SettingKeys.ShowEqButton);
-                await ImportSetting(controls, "ShowTracksButton",  SettingKeys.ShowTracksButton);
-                await ImportSetting(controls, "ShowVolumeControl", SettingKeys.ShowVolumeControl);
-            }
-
-            // ── Device Settings (V3) ────────────────────────────────────────
-            if (root.TryGetProperty("DeviceSettings", out var device))
-            {
-                await ImportSetting(device, "Backend",  SettingKeys.Backend);
-                await ImportSetting(device, "Protocol", SettingKeys.HandyProtocol);
-            }
-
-            // ── Keybindings (V3) ────────────────────────────────────────────
-            if (root.TryGetProperty("Keybindings", out var kb) && kb.ValueKind == JsonValueKind.String)
-            {
-                var kbJson = kb.GetString();
-                if (!string.IsNullOrEmpty(kbJson))
-                    await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.Keybindings, kbJson));
-            }
-
-            // ── Library Roots (V3) ──────────────────────────────────────────
-            if (root.TryGetProperty("LibraryRoots", out var roots) && roots.ValueKind == JsonValueKind.Array)
-            {
-                var existingRoots = await _dispatcher.QueryAsync(new GetLibraryRootsQuery());
-                var existingPaths = new HashSet<string>(existingRoots.Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
-                foreach (var r in roots.EnumerateArray())
-                {
-                    var path = r.GetString();
-                    if (!string.IsNullOrEmpty(path) && !existingPaths.Contains(path))
-                        await _dispatcher.SendAsync(new AddLibraryRootCommand(path));
-                }
-            }
-
-            // ── Playlists ────────────────────────────────────────────────────
-            if (root.TryGetProperty("Playlists", out var playlists))
-            {
-                foreach (var p in playlists.EnumerateArray())
-                {
-                    var name = p.GetProperty("Name").GetString() ?? "Imported";
-                    var type = p.TryGetProperty("Type", out var t) ? t.GetString() ?? PlaylistTypes.Static : PlaylistTypes.Static;
-                    var folder = p.TryGetProperty("FolderPath", out var f) && f.ValueKind != JsonValueKind.Null ? f.GetString() : null;
-                    var createdId = await _playlistRepo.CreateAsync(name, type, folder);
-
-                    if (p.TryGetProperty("FilterJson", out var fj) && fj.ValueKind != JsonValueKind.Null)
-                        await _playlistRepo.UpdateFilterAsync(createdId, fj.GetString());
-                    imported++;
-                }
-            }
-
-            // ── Presets ──────────────────────────────────────────────────────
-            if (root.TryGetProperty("Presets", out var presets))
-            {
-                foreach (var p in presets.EnumerateArray())
-                {
-                    var preset = new Preset
-                    {
-                        Name = p.GetProperty("Name").GetString() ?? "Imported",
-                        RangeMin = p.TryGetProperty("RangeMin", out var rmin) ? rmin.GetInt32() : 0,
-                        RangeMax = p.TryGetProperty("RangeMax", out var rmax) ? rmax.GetInt32() : 100,
-                        OffsetMs = p.TryGetProperty("OffsetMs", out var off) ? off.GetInt32() : 0,
-                        SpeedLimit = p.TryGetProperty("SpeedLimit", out var spd) && spd.ValueKind != JsonValueKind.Null ? spd.GetDouble() : null,
-                        Intensity = p.TryGetProperty("Intensity", out var inten) && inten.ValueKind != JsonValueKind.Null ? inten.GetDouble() : null,
-                        Invert = p.TryGetProperty("Invert", out var inv) && inv.GetBoolean(),
-                        IsExpert = p.TryGetProperty("IsExpert", out var exp) && exp.GetBoolean(),
-                        SmoothingFactor = p.TryGetProperty("SmoothingFactor", out var sf) ? sf.GetDouble() : 0.3,
-                        CurveGamma = p.TryGetProperty("CurveGamma", out var cg) ? cg.GetDouble() : 1.0,
-                        TickRateMs = p.TryGetProperty("TickRateMs", out var tr) ? tr.GetInt32() : 50
-                    };
-                    await _presetRepo.CreateAsync(preset);
-                    imported++;
-                }
-            }
+            await ImportJsonAsync(await reader.ReadToEndAsync());
 
             // Show and apply the imported settings now instead of after a restart.
             await LoadSettingsAsync();
@@ -1634,11 +1475,185 @@ public partial class SettingsViewModel : ObservableObject
 
             StatusText = "Imported successfully.";
         }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            _logger.LogError(ex, "Import failed");
+            StatusText = "Import failed: this file is damaged or not an export of HandyPlayer. Nothing was changed.";
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Import failed");
             StatusText = $"Import failed: {ex.Message}";
         }
+    }
+
+    /// <summary>Reads the whole file before anything is saved, so a damaged file changes nothing.</summary>
+    internal async Task ImportJsonAsync(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var steps = new List<Func<Task>>();
+
+        // Helper to save a setting if the JSON property exists and is non-empty
+        void ImportSetting(JsonElement section, string jsonProp, string settingKey)
+        {
+            if (section.TryGetProperty(jsonProp, out var val) && val.ValueKind == JsonValueKind.String)
+            {
+                var s = val.GetString();
+                if (!string.IsNullOrEmpty(s))
+                    steps.Add(() => _dispatcher.SendAsync(new SaveSettingCommand(settingKey, s)));
+            }
+        }
+
+        // ── Appearance settings ──────────────────────────────────────────
+        if (root.TryGetProperty("AppearanceSettings", out var appearance))
+        {
+            var themeName  = appearance.TryGetProperty("Theme",               out var th)  ? th.GetString()  : null;
+            var accentVal  = appearance.TryGetProperty("AccentColor",         out var ac)  ? ac.GetString()  : null;
+            var bgColor    = appearance.TryGetProperty("CustomBgColor",       out var bg)  ? bg.GetString()  : null;
+            var textColor  = appearance.TryGetProperty("CustomTextColor",     out var tx)  ? tx.GetString()  : null;
+            var hlText     = appearance.TryGetProperty("CustomHighlightText", out var hl)  ? hl.GetString()  : null;
+            var btnColor   = appearance.TryGetProperty("CustomButtonColor",   out var btn) ? btn.GetString() : null;
+
+            void SaveAppearance(string key, string? value)
+            {
+                // A theme replaces the custom colors, so a color missing from the file goes back to the theme's own.
+                if (!string.IsNullOrEmpty(value) || !string.IsNullOrEmpty(themeName))
+                    steps.Add(() => _dispatcher.SendAsync(new SaveSettingCommand(key, value ?? "")));
+            }
+
+            // Only saved here, in this order; LoadSettingsAsync below applies everything.
+            if (!string.IsNullOrEmpty(themeName))
+                SaveAppearance(SettingKeys.AppTheme, AppThemes.GetByName(themeName).ToString());
+            if (!string.IsNullOrEmpty(accentVal))
+                SaveAppearance(SettingKeys.AccentColor, accentVal);
+            SaveAppearance(SettingKeys.CustomBgColor, bgColor);
+            SaveAppearance(SettingKeys.CustomTextColor, textColor);
+            SaveAppearance(SettingKeys.CustomHighlightTextColor, hlText);
+            SaveAppearance(SettingKeys.CustomButtonColor, btnColor);
+        }
+
+        // ── MPV Settings (V3) ────────────────────────────────────────────
+        if (root.TryGetProperty("MpvSettings", out var mpv))
+        {
+            ImportSetting(mpv, "HwDecode",         SettingKeys.MpvHwDecode);
+            ImportSetting(mpv, "GpuApi",           SettingKeys.MpvGpuApi);
+            ImportSetting(mpv, "Deband",           SettingKeys.MpvDeband);
+            ImportSetting(mpv, "DemuxerCacheMb",   SettingKeys.MpvDemuxerCacheMb);
+            ImportSetting(mpv, "Scale",            SettingKeys.MpvScale);
+            ImportSetting(mpv, "Loudnorm",         SettingKeys.MpvLoudnorm);
+            ImportSetting(mpv, "IccProfile",       SettingKeys.MpvIccProfile);
+            ImportSetting(mpv, "ToneMapping",      SettingKeys.MpvToneMapping);
+            ImportSetting(mpv, "VolumeMax",        SettingKeys.MpvVolumeMax);
+            ImportSetting(mpv, "VoBackend",        SettingKeys.MpvVoBackend);
+            ImportSetting(mpv, "GlslShaderPreset", SettingKeys.MpvGlslShaderPreset);
+            ImportSetting(mpv, "VideoSync",        SettingKeys.MpvVideoSync);
+            ImportSetting(mpv, "Dither",           SettingKeys.MpvDither);
+            ImportSetting(mpv, "SubAuto",          SettingKeys.MpvSubAuto);
+            ImportSetting(mpv, "PitchCorrection",  SettingKeys.MpvPitchCorrection);
+        }
+
+        // ── Playback Settings (V3) ──────────────────────────────────────
+        if (root.TryGetProperty("PlaybackSettings", out var playback))
+        {
+            ImportSetting(playback, "DefaultOffsetMs",          SettingKeys.DefaultOffsetMs);
+            ImportSetting(playback, "SeekStepSeconds",          SettingKeys.SeekStepSeconds);
+            ImportSetting(playback, "SaveLastPosition",         SettingKeys.SaveLastPosition);
+            ImportSetting(playback, "RestoreQueueOnStartup",    SettingKeys.RestoreQueueOnStartup);
+            ImportSetting(playback, "WatchedThresholdPercent",  SettingKeys.WatchedThresholdPercent);
+            ImportSetting(playback, "GaplessPrepareSeconds",    SettingKeys.GaplessPrepareSeconds);
+            ImportSetting(playback, "FullscreenAutoHideSeconds", SettingKeys.FullscreenAutoHideSeconds);
+            ImportSetting(playback, "ThumbnailWidth",           SettingKeys.ThumbnailWidth);
+            ImportSetting(playback, "ThumbnailHeight",          SettingKeys.ThumbnailHeight);
+        }
+
+        // ── Player Controls (V3) ────────────────────────────────────────
+        if (root.TryGetProperty("PlayerControls", out var controls))
+        {
+            ImportSetting(controls, "ShowNavButtons",    SettingKeys.ShowNavButtons);
+            ImportSetting(controls, "ShowFullscreenBtn", SettingKeys.ShowFullscreenBtn);
+            ImportSetting(controls, "ShowAbLoopButtons", SettingKeys.ShowAbLoopButtons);
+            ImportSetting(controls, "ShowSpeedControls", SettingKeys.ShowSpeedControls);
+            ImportSetting(controls, "ShowQueueButton",   SettingKeys.ShowQueueButton);
+            ImportSetting(controls, "ShowOverridesBtn",  SettingKeys.ShowOverridesBtn);
+            ImportSetting(controls, "ShowEqButton",      SettingKeys.ShowEqButton);
+            ImportSetting(controls, "ShowTracksButton",  SettingKeys.ShowTracksButton);
+            ImportSetting(controls, "ShowVolumeControl", SettingKeys.ShowVolumeControl);
+        }
+
+        // ── Device Settings (V3) ────────────────────────────────────────
+        if (root.TryGetProperty("DeviceSettings", out var device))
+        {
+            ImportSetting(device, "Backend",  SettingKeys.Backend);
+            ImportSetting(device, "Protocol", SettingKeys.HandyProtocol);
+        }
+
+        // ── Keybindings (V3) ────────────────────────────────────────────
+        if (root.TryGetProperty("Keybindings", out var kb) && kb.ValueKind == JsonValueKind.String)
+        {
+            var kbJson = kb.GetString();
+            if (!string.IsNullOrEmpty(kbJson))
+                steps.Add(() => _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.Keybindings, kbJson)));
+        }
+
+        // ── Library Roots (V3) ──────────────────────────────────────────
+        if (root.TryGetProperty("LibraryRoots", out var roots) && roots.ValueKind == JsonValueKind.Array)
+        {
+            var existingRoots = await _dispatcher.QueryAsync(new GetLibraryRootsQuery());
+            var existingPaths = new HashSet<string>(existingRoots.Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
+            foreach (var r in roots.EnumerateArray())
+            {
+                var path = r.GetString();
+                if (!string.IsNullOrEmpty(path) && existingPaths.Add(path))
+                    steps.Add(() => _dispatcher.SendAsync(new AddLibraryRootCommand(path)));
+            }
+        }
+
+        // ── Playlists ────────────────────────────────────────────────────
+        if (root.TryGetProperty("Playlists", out var playlists))
+        {
+            var existing = (await _playlistRepo.GetAllAsync()).Select(x => (x.Name, x.Type)).ToHashSet();
+            foreach (var p in playlists.EnumerateArray())
+            {
+                var name = p.GetProperty("Name").GetString() ?? "Imported";
+                var type = p.TryGetProperty("Type", out var t) ? t.GetString() ?? PlaylistTypes.Static : PlaylistTypes.Static;
+                var folder = p.TryGetProperty("FolderPath", out var f) && f.ValueKind != JsonValueKind.Null ? f.GetString() : null;
+                var filter = p.TryGetProperty("FilterJson", out var fj) && fj.ValueKind != JsonValueKind.Null ? fj.GetString() : null;
+                if (!existing.Add((name, type))) continue; // importing twice must not double the playlists
+                steps.Add(async () =>
+                {
+                    var createdId = await _playlistRepo.CreateAsync(name, type, folder);
+                    if (filter != null) await _playlistRepo.UpdateFilterAsync(createdId, filter);
+                });
+            }
+        }
+
+        // ── Presets ──────────────────────────────────────────────────────
+        if (root.TryGetProperty("Presets", out var presets))
+        {
+            var existing = (await _presetRepo.GetAllAsync()).Select(x => x.Name).ToHashSet();
+            foreach (var p in presets.EnumerateArray())
+            {
+                var preset = new Preset
+                {
+                    Name = p.GetProperty("Name").GetString() ?? "Imported",
+                    RangeMin = p.TryGetProperty("RangeMin", out var rmin) ? rmin.GetInt32() : 0,
+                    RangeMax = p.TryGetProperty("RangeMax", out var rmax) ? rmax.GetInt32() : 100,
+                    OffsetMs = p.TryGetProperty("OffsetMs", out var off) ? off.GetInt32() : 0,
+                    SpeedLimit = p.TryGetProperty("SpeedLimit", out var spd) && spd.ValueKind != JsonValueKind.Null ? spd.GetDouble() : null,
+                    Intensity = p.TryGetProperty("Intensity", out var inten) && inten.ValueKind != JsonValueKind.Null ? inten.GetDouble() : null,
+                    Invert = p.TryGetProperty("Invert", out var inv) && inv.GetBoolean(),
+                    IsExpert = p.TryGetProperty("IsExpert", out var exp) && exp.GetBoolean(),
+                    SmoothingFactor = p.TryGetProperty("SmoothingFactor", out var sf) ? sf.GetDouble() : 0.3,
+                    CurveGamma = p.TryGetProperty("CurveGamma", out var cg) ? cg.GetDouble() : 1.0,
+                    TickRateMs = p.TryGetProperty("TickRateMs", out var tr) ? tr.GetInt32() : 50
+                };
+                if (existing.Add(preset.Name)) steps.Add(() => _presetRepo.CreateAsync(preset));
+            }
+        }
+
+        if (steps.Count == 0 && !root.TryGetProperty("Version", out _)) throw new JsonException("Not an export of HandyPlayer");
+        foreach (var step in steps) await step();
     }
 
     public static string AppVersionText { get; } =
