@@ -922,7 +922,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     /// <summary>Something else moves the device, such as the calibration.</summary>
     public void DeviceMovesElsewhere() => _place.Lose();
 
-    public Task MoveToBottomAsync() => MoveToBottomAsync(Volatile.Read(ref _intent));
+    public Task MoveToBottomAsync(int? onlyAtStop = null)
+    {
+        var intent = Volatile.Read(ref _intent); // before the check: what comes later makes this one old
+        return onlyAtStop is { } stop && (stop != StopCount || _playRequested) ? Task.CompletedTask : MoveToBottomAsync(intent);
+    }
 
     /// <param name="intent">Of the stop that asks for it: after an emergency stop or a play it is not sent any more.</param>
     private async Task MoveToBottomAsync(int intent)
@@ -932,7 +936,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         if (!IsLatest(intent)) return;
         var ms = IsStreamingMode ? TransformSettings.MoveToBottomMs : 500; // HSSP has no speed limit
         _place.MovesTo(0, ms);
-        try { await device.SendPositionAsync(0, ms); }
+        try
+        {
+            await device.SendPositionAsync(0, ms);
+            device.LastMoveIsRest();
+        }
         catch { _place.Lose(); throw; }
         // An emergency stop or a play came in between, or the script plays: then nobody knows which move was the last one.
         if (!IsLatest(intent) || DeviceShouldPlay) _place.Lose();

@@ -1164,6 +1164,31 @@ public class PlaybackCoordinatorTests
         Assert.True(_coordinator.IsPatternMode);
     }
 
+    /// <summary>A pause asks for it a moment later, and by then an emergency stop or a play can have come.</summary>
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("emergency", false)]
+    [InlineData("play", false)]
+    public async Task TheMoveToTheBottomOfAPause_NeverComesAfterSomethingNewer(string next, bool moves)
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.PlayAsync();
+        await _coordinator.PauseAsync();
+        var stop = _coordinator.StopCount;
+        if (next == "emergency") await _coordinator.EmergencyStopAsync();
+        if (next == "play") await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+        await _coordinator.MoveToBottomAsync(stop);
+        await _backend.Received(moves ? 1 : 0).SendPositionAsync(0, Arg.Any<int>(), Arg.Any<CancellationToken>());
+
+        // The button asks for it now, also after an emergency stop
+        if (next == "play") return;
+        _backend.ClearReceivedCalls();
+        await _coordinator.MoveToBottomAsync();
+        await _backend.Received(1).SendPositionAsync(0, Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>The queue would start the next video, and with it the device.</summary>
     [Theory]
     [InlineData("emergency")]

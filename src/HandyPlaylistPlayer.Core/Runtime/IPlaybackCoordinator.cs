@@ -33,7 +33,8 @@ public interface IPlaybackCoordinator
     int StopCount { get; }
 
     /// <summary>Sends the device to 0, within the speed limit. The next play waits until it is there.</summary>
-    Task MoveToBottomAsync();
+    /// <param name="onlyAtStop">The <see cref="StopCount"/> it belongs to: not after a newer stop, an emergency stop or a play.</param>
+    Task MoveToBottomAsync(int? onlyAtStop = null);
     void DeviceMovesElsewhere();
 
     event EventHandler<PlaybackState> PlaybackStateChanged;
