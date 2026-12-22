@@ -69,12 +69,10 @@ public class LibraryIndexer(
             }
 
             List<(string Path, string Extension)> mediaFiles;
+            List<string> unreadableDirs;
             try
             {
-                mediaFiles = fileSystem.Directory.EnumerateFiles(root.Path, "*.*", SearchOption.AllDirectories)
-                    .Select(f => (Path: f, Extension: fileSystem.Path.GetExtension(f).ToLowerInvariant()))
-                    .Where(f => IsVideoFile(f.Extension) || IsScriptFile(f.Extension))
-                    .ToList();
+                (mediaFiles, unreadableDirs) = EnumerateMediaFiles(root.Path, ct);
             }
             catch (Exception ex)
             {
@@ -135,11 +133,22 @@ public class LibraryIndexer(
                 progress?.Report(new ScanProgress(totalFiles, processedCount + errorCount, errorCount, null, errorFiles));
             }
 
+            // Preserve existing entries inside folders that could not be read.
+            if (unreadableDirs.Count > 0)
+            {
+                var existingItems = await mediaRepo.GetByLibraryRootAsync(root.Id);
+                foreach (var existing in existingItems)
+                {
+                    if (IsUnderAnyDirectory(existing.FullPath, unreadableDirs))
+                        discoveredPaths.Add(existing.FullPath);
+                }
+            }
+
             await mediaRepo.DeleteByRootAsync(root.Id, discoveredPaths);
 
             await rootRepo.UpdateStatusAsync(root.Id, "online", DateTime.UtcNow);
-            logger.LogInformation("Scan complete for {Path}: {Count} files, {Errors} errors",
-                root.Path, processedCount, errorCount);
+            logger.LogInformation("Scan complete for {Path}: {Count} files, {Errors} errors, {SkippedDirs} unreadable folders",
+                root.Path, processedCount, errorCount, unreadableDirs.Count);
         }
         catch (OperationCanceledException)
         {
@@ -151,6 +160,64 @@ public class LibraryIndexer(
             logger.LogError(ex, "Scan failed for {Path}", root.Path);
             await rootRepo.UpdateStatusAsync(root.Id, "error");
         }
+    }
+
+    private (List<(string Path, string Extension)> Files, List<string> UnreadableDirs) EnumerateMediaFiles(
+        string rootPath, CancellationToken ct)
+    {
+        var options = new EnumerationOptions
+        {
+            IgnoreInaccessible = false,
+            RecurseSubdirectories = false,
+            AttributesToSkip = 0
+        };
+        var files = new List<(string Path, string Extension)>();
+        var unreadableDirs = new List<string>();
+        var stack = new Stack<string>();
+        stack.Push(rootPath);
+
+        while (stack.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            var dir = stack.Pop();
+            try
+            {
+                foreach (var f in fileSystem.Directory.EnumerateFiles(dir, "*", options))
+                {
+                    var ext = fileSystem.Path.GetExtension(f).ToLowerInvariant();
+                    if (IsVideoFile(ext) || IsScriptFile(ext))
+                        files.Add((f, ext));
+                }
+
+                foreach (var sub in fileSystem.Directory.EnumerateDirectories(dir, "*", options))
+                    stack.Push(sub);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                if (dir == rootPath)
+                    throw;
+                logger.LogWarning(ex, "Skipping unreadable folder: {Dir}", dir);
+                unreadableDirs.Add(dir);
+            }
+        }
+
+        return (files, unreadableDirs);
+    }
+
+    private bool IsUnderAnyDirectory(string filePath, List<string> dirs)
+    {
+        var sep = fileSystem.Path.DirectorySeparatorChar;
+        var altSep = fileSystem.Path.AltDirectorySeparatorChar;
+        foreach (var dir in dirs)
+        {
+            var normalizedDir = dir.TrimEnd(sep, altSep);
+            if (filePath.StartsWith(normalizedDir + sep, StringComparison.OrdinalIgnoreCase)
+                || filePath.StartsWith(normalizedDir + altSep, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static bool IsVideoFile(string extension) =>

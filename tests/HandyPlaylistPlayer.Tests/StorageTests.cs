@@ -267,4 +267,188 @@ public sealed class StorageTests : IAsyncLifetime
         var entry = Assert.Single(await history.GetRecentAsync());
         Assert.Equal(DateTimeKind.Local, entry.StartedAt.Kind);
     }
+
+    [Fact]
+    public async Task Pairing_GetVideoIdsForScriptAsync_ReturnsDistinctLinkedVideos()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var v1 = await media.UpsertAsync(Video(rootId, "/lib/v1.mp4"));
+        var v2 = await media.UpsertAsync(Video(rootId, "/lib/v2.mp4"));
+        var script = await media.UpsertAsync(Script(rootId, "/lib/shared.funscript"));
+        var pairings = new PairingRepository(_config);
+        await pairings.UpsertAsync(v1, script, isManual: false);
+        await pairings.UpsertAsync(v2, script, isManual: true);
+
+        var ids = await pairings.GetVideoIdsForScriptAsync(script);
+
+        Assert.Equal([v1, v2], ids.Order());
+    }
+
+    [Fact]
+    public async Task Pairing_ReplaceAutoPairingsAsync_ReplacesAutoAndPreservesManualAndOffsets()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var v1 = await media.UpsertAsync(Video(rootId, "/lib/v1.mp4"));
+        var v2 = await media.UpsertAsync(Video(rootId, "/lib/v2.mp4"));
+        var s1 = await media.UpsertAsync(Script(rootId, "/lib/s1.funscript"));
+        var s2 = await media.UpsertAsync(Script(rootId, "/lib/s2.funscript"));
+        var pairings = new PairingRepository(_config);
+
+        await pairings.UpsertAsync(v1, s1, isManual: false, confidence: 0.7);
+        await pairings.UpsertAsync(v2, s2, isManual: true, confidence: 1.0);
+        await pairings.UpdateOffsetAsync(v2, s2, 333);
+
+        // Replace auto pairings: v1 gets new confidence + offset, and an attempted auto entry for manual (v2,s2) must not touch it.
+        await pairings.ReplaceAutoPairingsAsync([
+            new Pairing { VideoFileId = v1, ScriptFileId = s2, IsManual = false, Confidence = 0.9, OffsetMs = -250 },
+            new Pairing { VideoFileId = v2, ScriptFileId = s2, IsManual = false, Confidence = 0.5, OffsetMs = 10 }
+        ]);
+
+        var p1 = (await pairings.GetForVideoAsync(v1))!;
+        Assert.Equal(s2, p1.ScriptFileId);
+        Assert.False(p1.IsManual);
+        Assert.Equal(0.9, p1.Confidence);
+        Assert.Equal(-250, p1.OffsetMs);
+
+        var p2 = (await pairings.GetForVideoAsync(v2))!;
+        Assert.Equal(s2, p2.ScriptFileId);
+        Assert.True(p2.IsManual);
+        Assert.Equal(1.0, p2.Confidence);
+        Assert.Equal(333, p2.OffsetMs);
+    }
+
+    [Fact]
+    public async Task Pairing_ReplaceAutoPairingsAsync_RollsBackOnError_KeepingExistingPairings()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var v1 = await media.UpsertAsync(Video(rootId, "/lib/v1.mp4"));
+        var s1 = await media.UpsertAsync(Script(rootId, "/lib/s1.funscript"));
+        var pairings = new PairingRepository(_config);
+        await pairings.UpsertAsync(v1, s1, isManual: false, confidence: 1.0);
+        await pairings.UpdateOffsetAsync(v1, s1, -180);
+
+        await Assert.ThrowsAsync<SqliteException>(() => pairings.ReplaceAutoPairingsAsync([
+            new Pairing { VideoFileId = 99999, ScriptFileId = s1, IsManual = false, Confidence = 1.0, OffsetMs = 0 }
+        ]));
+
+        var existing = (await pairings.GetForVideoAsync(v1))!;
+        Assert.Equal(s1, existing.ScriptFileId);
+        Assert.Equal(-180, existing.OffsetMs);
+    }
+
+    [Fact]
+    public async Task RelocateAsync_ClearsHashAndDuration_AndUpdatesSizeAndModifiedAtFromDisk()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var id = await media.UpsertAsync(new MediaItem
+        {
+            LibraryRootId = rootId,
+            FullPath = "/lib/missing.mp4",
+            Filename = "missing",
+            Extension = ".mp4",
+            FileSize = 10,
+            ModifiedAt = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        });
+        await media.UpdateFileHashAsync(id, "oldhash");
+        await using (var conn = new SqliteConnection(_config.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE media_files SET duration_ms = 12345 WHERE id = @id";
+            cmd.Parameters.AddWithValue("@id", id);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var tempFile = Path.Combine(Path.GetTempPath(), $"hp-reloc-{Guid.NewGuid():N}.mp4");
+        await File.WriteAllBytesAsync(tempFile, new byte[256]);
+        try
+        {
+            var expectedMtime = new FileInfo(tempFile).LastWriteTimeUtc;
+
+            await media.RelocateAsync(id, tempFile);
+
+            var updated = (await media.GetByIdAsync(id))!;
+            Assert.Null(updated.FileHash);
+            Assert.Null(updated.DurationMs);
+            Assert.Equal(256, updated.FileSize);
+            Assert.NotNull(updated.ModifiedAt);
+            Assert.Equal(expectedMtime, updated.ModifiedAt!.Value.ToUniversalTime());
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public async Task RelocateAsync_TargetAlreadyInLibrary_ThrowsConstraintException()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var id1 = await media.UpsertAsync(Video(rootId, "/lib/a.mp4"));
+        await media.UpsertAsync(Video(rootId, "/lib/b.mp4"));
+
+        var ex = await Assert.ThrowsAsync<SqliteException>(() => media.RelocateAsync(id1, "/lib/b.mp4"));
+        Assert.Equal(19, ex.SqliteErrorCode);
+    }
+
+    [Fact]
+    public async Task MediaUpsert_And_UpsertBatch_ClearsHashAndDurationOnlyWhenSizeOrMtimeChanges()
+    {
+        var (rootId, media) = await SeedRootAsync();
+        var mtime = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        var path1 = "/lib/one.mp4";
+        var path2 = "/lib/two.mp4";
+
+        var id1 = await media.UpsertAsync(new MediaItem
+        {
+            LibraryRootId = rootId, FullPath = path1, Filename = "one", Extension = ".mp4",
+            FileSize = 100, ModifiedAt = mtime
+        });
+        var id2 = await media.UpsertAsync(new MediaItem
+        {
+            LibraryRootId = rootId, FullPath = path2, Filename = "two", Extension = ".mp4",
+            FileSize = 200, ModifiedAt = mtime
+        });
+        await media.UpdateFileHashAsync(id1, "h1");
+        await media.UpdateFileHashAsync(id2, "h2");
+        await using (var conn = new SqliteConnection(_config.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE media_files SET duration_ms = 9999";
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        // Unchanged metadata preserves hash and duration.
+        await media.UpsertAsync(new MediaItem
+        {
+            LibraryRootId = rootId, FullPath = path1, Filename = "one", Extension = ".mp4",
+            FileSize = 100, ModifiedAt = mtime
+        });
+        await media.UpsertBatchAsync([new MediaItem
+        {
+            LibraryRootId = rootId, FullPath = path2, Filename = "two", Extension = ".mp4",
+            FileSize = 200, ModifiedAt = mtime
+        }]);
+        Assert.Equal("h1", (await media.GetByIdAsync(id1))!.FileHash);
+        Assert.Equal(9999, (await media.GetByIdAsync(id1))!.DurationMs);
+        Assert.Equal("h2", (await media.GetByIdAsync(id2))!.FileHash);
+        Assert.Equal(9999, (await media.GetByIdAsync(id2))!.DurationMs);
+
+        // Changed size (UpsertAsync) and changed modified_at (UpsertBatchAsync) clear hash and duration.
+        await media.UpsertAsync(new MediaItem
+        {
+            LibraryRootId = rootId, FullPath = path1, Filename = "one", Extension = ".mp4",
+            FileSize = 101, ModifiedAt = mtime
+        });
+        await media.UpsertBatchAsync([new MediaItem
+        {
+            LibraryRootId = rootId, FullPath = path2, Filename = "two", Extension = ".mp4",
+            FileSize = 200, ModifiedAt = mtime.AddSeconds(1)
+        }]);
+        Assert.Null((await media.GetByIdAsync(id1))!.FileHash);
+        Assert.Null((await media.GetByIdAsync(id1))!.DurationMs);
+        Assert.Null((await media.GetByIdAsync(id2))!.FileHash);
+        Assert.Null((await media.GetByIdAsync(id2))!.DurationMs);
+    }
 }

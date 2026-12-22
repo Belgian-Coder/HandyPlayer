@@ -101,9 +101,9 @@ public partial class QueuePanelViewModel : ObservableObject
     {
         if (item == null) return;
         var index = Items.IndexOf(item);
-        if (index < 0) return;
-        // Move the item to right after the current track
-        var targetIndex = _queue.CurrentIndex + 1;
+        if (index < 0 || index == _queue.CurrentIndex) return;
+        // Removing an item before CurrentIndex shifts the current item left by one slot.
+        var targetIndex = index < _queue.CurrentIndex ? _queue.CurrentIndex : _queue.CurrentIndex + 1;
         if (index != targetIndex && targetIndex < _queue.Items.Count)
             _queue.Reorder(index, targetIndex);
     }
@@ -431,9 +431,17 @@ public partial class QueueItemViewModel : ObservableObject
 
     public string DisplayName => Path.GetFileNameWithoutExtension(QueueItem.Video.Filename);
     public bool HasScript => QueueItem.Script != null;
-    public string Duration => QueueItem.Video.DurationMs.HasValue
-        ? TimeSpan.FromMilliseconds(QueueItem.Video.DurationMs.Value).ToString(@"mm\:ss")
-        : "";
+    public string Duration
+    {
+        get
+        {
+            if (!QueueItem.Video.DurationMs.HasValue) return "";
+            var ts = TimeSpan.FromMilliseconds(QueueItem.Video.DurationMs.Value);
+            return ts.TotalHours >= 1
+                ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+                : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+        }
+    }
 
     public QueueItemViewModel(QueueItem queueItem, bool isCurrent)
     {

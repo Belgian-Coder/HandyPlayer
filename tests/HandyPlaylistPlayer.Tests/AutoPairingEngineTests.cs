@@ -44,7 +44,8 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.Received(1).UpsertAsync(1, 2, false, 1.0);
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 1 && l[0].VideoFileId == 1 && l[0].ScriptFileId == 2 && !l[0].IsManual && l[0].Confidence == 1.0));
     }
 
     [Fact]
@@ -57,7 +58,8 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.Received(1).UpsertAsync(1, 2, false, 0.9);
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 1 && l[0].VideoFileId == 1 && l[0].ScriptFileId == 2 && !l[0].IsManual && l[0].Confidence == 0.9));
     }
 
     [Fact]
@@ -70,7 +72,8 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.Received(1).UpsertAsync(1, 2, false, 0.7);
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 1 && l[0].VideoFileId == 1 && l[0].ScriptFileId == 2 && !l[0].IsManual && l[0].Confidence == 0.7));
     }
 
     [Fact]
@@ -83,7 +86,8 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.DidNotReceive().UpsertAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<double>());
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 0));
     }
 
     [Fact]
@@ -100,7 +104,8 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.DidNotReceive().UpsertAsync(1, 2, Arg.Any<bool>(), Arg.Any<double>());
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 0));
     }
 
     [Fact]
@@ -114,7 +119,8 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.Received(1).UpsertAsync(1, 2, false, 1.0);
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 1 && l[0].VideoFileId == 1 && l[0].ScriptFileId == 2 && !l[0].IsManual && l[0].Confidence == 1.0));
     }
 
     [Fact]
@@ -147,6 +153,7 @@ public class AutoPairingEngineTests
             () => _engine.RunPairingAsync(new CancellationToken(canceled: true)));
 
         await _pairingRepo.DidNotReceive().ClearAutoPairingsAsync();
+        await _pairingRepo.DidNotReceive().ReplaceAutoPairingsAsync(Arg.Any<IReadOnlyList<Pairing>>());
     }
 
     [Fact]
@@ -163,15 +170,9 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        // The snapshot must be taken before the destructive clear, and the saved offset restored
-        // after the matching pair is re-inserted.
-        Received.InOrder(() =>
-        {
-            _pairingRepo.GetAllPairingsAsync();
-            _pairingRepo.ClearAutoPairingsAsync();
-            _pairingRepo.UpsertAsync(1, 2, false, 1.0);
-            _pairingRepo.UpdateOffsetAsync(1, 2, -120);
-        });
+        await _pairingRepo.DidNotReceive().ClearAutoPairingsAsync();
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 1 && l[0].VideoFileId == 1 && l[0].ScriptFileId == 2 && !l[0].IsManual && l[0].Confidence == 1.0 && l[0].OffsetMs == -120));
     }
 
     [Fact]
@@ -188,7 +189,8 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.Received(1).UpsertAsync(1, 2, false, 1.0);
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 1 && l[0].VideoFileId == 1 && l[0].ScriptFileId == 2 && l[0].OffsetMs == 0));
         await _pairingRepo.DidNotReceive().UpdateOffsetAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
     }
 
@@ -207,8 +209,8 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.Received(1).UpsertAsync(1, 2, false, 1.0);
-        await _pairingRepo.DidNotReceive().UpdateOffsetAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 1 && l[0].VideoFileId == 1 && l[0].ScriptFileId == 2 && l[0].OffsetMs == 0));
     }
 
     [Fact]
@@ -225,7 +227,58 @@ public class AutoPairingEngineTests
 
         await _engine.RunPairingAsync();
 
-        await _pairingRepo.DidNotReceive().UpsertAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<double>());
+        await _pairingRepo.Received(1).ReplaceAutoPairingsAsync(
+            Arg.Is<IReadOnlyList<Pairing>>(l => l.Count == 0));
         await _pairingRepo.DidNotReceive().UpdateOffsetAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>());
+    }
+
+    [Fact]
+    public async Task RunPairing_SerializesConcurrentRuns()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int concurrent = 0, maxConcurrent = 0;
+
+        _mediaRepo.GetAllVideosAsync().Returns(async _ =>
+        {
+            var c = Interlocked.Increment(ref concurrent);
+            maxConcurrent = Math.Max(maxConcurrent, c);
+            if (c == 1 && !firstEntered.Task.IsCompleted)
+            {
+                firstEntered.SetResult();
+                await releaseFirst.Task;
+            }
+            Interlocked.Decrement(ref concurrent);
+            return new List<MediaItem>();
+        });
+        _mediaRepo.GetAllScriptsAsync().Returns([]);
+
+        var run1 = _engine.RunPairingAsync();
+        await firstEntered.Task;
+        var run2 = _engine.RunPairingAsync();
+        await Task.Yield();
+        releaseFirst.SetResult();
+
+        await Task.WhenAll(run1, run2);
+        Assert.Equal(1, maxConcurrent);
+    }
+
+    [Fact]
+    public async Task RunPairing_CancelledMidRun_DoesNotReplacePairings()
+    {
+        using var cts = new CancellationTokenSource();
+        var video = MakeVideo(1, "/videos", "TestVideo");
+        var script = MakeScript(2, "/videos", "TestVideo");
+        _mediaRepo.GetAllVideosAsync().Returns([video]);
+        _mediaRepo.GetAllScriptsAsync().Returns(_ =>
+        {
+            cts.Cancel();
+            return Task.FromResult(new List<MediaItem> { script });
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _engine.RunPairingAsync(cts.Token));
+
+        await _pairingRepo.DidNotReceive().ReplaceAutoPairingsAsync(Arg.Any<IReadOnlyList<Pairing>>());
+        await _pairingRepo.DidNotReceive().ClearAutoPairingsAsync();
     }
 }

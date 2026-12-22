@@ -100,10 +100,17 @@ public partial class OptimizationEquivalenceTests
     {
         public List<Pair> Upserts { get; } = [];
         public Task<Pairing?> GetForVideoAsync(int videoFileId) => Task.FromResult<Pairing?>(null);
+        public Task<List<int>> GetVideoIdsForScriptAsync(int scriptFileId) => Task.FromResult<List<int>>([]);
         public Task<HashSet<int>> GetPairedVideoIdsAsync() => Task.FromResult(new HashSet<int>());
         public Task<Dictionary<int, Pairing>> GetAllPairingsAsync() => Task.FromResult(existing);
         public Task UpsertAsync(int videoFileId, int scriptFileId, bool isManual, double confidence = 1.0)
         { Upserts.Add(new Pair(videoFileId, scriptFileId, confidence)); return Task.CompletedTask; }
+        public Task ReplaceAutoPairingsAsync(IReadOnlyList<Pairing> pairings)
+        {
+            foreach (var p in pairings)
+                Upserts.Add(new Pair(p.VideoFileId, p.ScriptFileId, p.Confidence));
+            return Task.CompletedTask;
+        }
         public Task ClearAutoPairingsAsync() => Task.CompletedTask;
         public Task DeleteForVideoAsync(int videoFileId) => Task.CompletedTask;
         public Task UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs) => Task.CompletedTask;

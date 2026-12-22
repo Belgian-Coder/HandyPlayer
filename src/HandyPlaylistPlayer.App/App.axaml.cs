@@ -15,6 +15,7 @@ using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
 using HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot;
 using HandyPlaylistPlayer.Core.Features.Library.RunAutoPairing;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
+using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.ToggleWatched;
 using HandyPlaylistPlayer.Core.Features.Library.FindDuplicates;
@@ -222,6 +223,7 @@ public partial class App : Application
         services.AddSingleton<IQueueService, QueueService>();
         services.AddSingleton<IPlaybackCoordinator, PlaybackCoordinator>();
         services.AddSingleton<IEmergencyStopService, EmergencyStopService>();
+        services.AddSingleton<LibraryScanLock>();
         services.AddSingleton<LibraryWatcher>();
 
         // Media player
@@ -270,6 +272,7 @@ public partial class App : Application
         services.AddCommandHandler<RemoveLibraryRootCommand, Unit, RemoveLibraryRootHandler>();
         services.AddCommandHandler<RunAutoPairingCommand, Unit, RunAutoPairingHandler>();
         services.AddCommandHandler<DeleteMediaFilesCommand, Unit, DeleteMediaFilesHandler>();
+        services.AddCommandHandler<RemoveMediaFromLibraryCommand, Unit, RemoveMediaFromLibraryHandler>();
         services.AddCommandHandler<ToggleWatchedCommand, Unit, ToggleWatchedHandler>();
         services.AddCommandHandler<UpdatePairingOffsetCommand, Unit, UpdatePairingOffsetHandler>();
         services.AddCommandHandler<RelocateMediaFileCommand, Unit, RelocateMediaFileHandler>();

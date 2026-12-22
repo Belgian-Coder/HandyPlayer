@@ -26,6 +26,7 @@ public partial class PlaylistListViewModel : ObservableObject
     private readonly IQueueService _queue;
     private readonly OverrideControlsViewModel _overrideControls;
     private readonly ILogger<PlaylistListViewModel> _logger;
+    private int _loadItemsVersion;
 
     [ObservableProperty] private string _statusText = "Playlists";
     [ObservableProperty] private string _newPlaylistName = string.Empty;
@@ -123,6 +124,7 @@ public partial class PlaylistListViewModel : ObservableObject
             _ = LoadPlaylistItemsAsync(value);
         else
         {
+            Interlocked.Increment(ref _loadItemsVersion);
             SelectedPlaylistItems.Clear();
             FilteredPlaylistItems.Clear();
         }
@@ -144,13 +146,18 @@ public partial class PlaylistListViewModel : ObservableObject
 
     private async Task LoadPlaylistItemsAsync(Playlist playlist)
     {
+        var version = Interlocked.Increment(ref _loadItemsVersion);
         try
         {
             _logger.LogInformation("Loading items for playlist {Id} '{Name}' (type={Type})", playlist.Id, playlist.Name, playlist.Type);
             var items = await _dispatcher.QueryAsync(new GetPlaylistItemsQuery(playlist.Id, playlist));
+            if (version != Volatile.Read(ref _loadItemsVersion))
+                return;
             _logger.LogInformation("Playlist {Id} returned {Count} items", playlist.Id, items.Count);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (version != Volatile.Read(ref _loadItemsVersion) || SelectedPlaylist?.Id != playlist.Id)
+                    return;
                 SelectedPlaylistItems.Clear();
                 foreach (var item in items) SelectedPlaylistItems.Add(item);
                 ApplyFilter();
@@ -329,23 +336,30 @@ public partial class PlaylistListViewModel : ObservableObject
         try
         {
             var filterType = PromptAction != null
-                ? await PromptAction("Create Smart Playlist",
-                    "Filter type:\n0 = Unwatched\n1 = Has script\n2 = No script\n3 = Multiple scripts\n4 = Watched")
+                ? await PromptAction(
+                    "Filter type:\n0 = Unwatched\n1 = Has script\n2 = No script\n3 = Multiple scripts\n4 = Watched",
+                    "0")
                 : "0";
-            var filter = filterType switch
+            if (filterType == null) return;
+            var filter = filterType.Trim() switch
             {
                 "0" => """{"watched":"no"}""",
                 "1" => """{"paired":"yes"}""",
                 "2" => """{"paired":"no"}""",
                 "3" => """{"paired":"multiple"}""",
                 "4" => """{"watched":"yes"}""",
-                _   => """{"watched":"no"}"""
+                _ => null
             };
+            if (filter == null)
+            {
+                StatusText = "Invalid filter type — enter a number from 0 to 4";
+                return;
+            }
             var defaultName = string.IsNullOrWhiteSpace(NewPlaylistName) ? "Smart Playlist" : NewPlaylistName.Trim();
             var name = PromptAction != null
-                ? await PromptAction("Playlist Name", "Enter name for smart playlist:")
+                ? await PromptAction("Enter name for smart playlist:", defaultName)
                 : defaultName;
-            if (string.IsNullOrWhiteSpace(name)) return;
+            if (name == null || string.IsNullOrWhiteSpace(name)) return;
             name = name.Trim();
             var id = await _playlistRepo.CreateAsync(name, PlaylistTypes.Smart);
             await _playlistRepo.UpdateFilterAsync(id, filter);
@@ -416,11 +430,8 @@ public partial class PlaylistListViewModel : ObservableObject
                 return;
             }
             var playlistName = Path.GetFileNameWithoutExtension(path);
-            await _playlistRepo.CreateAsync(playlistName);
-            await LoadAsync();
-            var newPlaylist = Playlists.FirstOrDefault(p => p.Name == playlistName);
-            if (newPlaylist != null)
-                await _playlistRepo.AddItemsBatchAsync(newPlaylist.Id, matched.Select(m => m.Id).ToList());
+            var playlistId = await _playlistRepo.CreateAsync(playlistName);
+            await _playlistRepo.AddItemsBatchAsync(playlistId, matched.Select(m => m.Id).ToList());
             await LoadAsync();
             StatusText = $"Imported {matched.Count} items into '{playlistName}'";
         }

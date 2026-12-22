@@ -85,6 +85,18 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                 library_root_id = excluded.library_root_id,
                 filename = excluded.filename,
                 extension = excluded.extension,
+                file_hash = CASE
+                    WHEN media_files.file_size IS NOT excluded.file_size
+                      OR media_files.modified_at IS NOT excluded.modified_at
+                    THEN NULL
+                    ELSE media_files.file_hash
+                END,
+                duration_ms = CASE
+                    WHEN media_files.file_size IS NOT excluded.file_size
+                      OR media_files.modified_at IS NOT excluded.modified_at
+                    THEN NULL
+                    ELSE media_files.duration_ms
+                END,
                 file_size = excluded.file_size,
                 modified_at = excluded.modified_at
             RETURNING id
@@ -115,6 +127,18 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                     library_root_id = excluded.library_root_id,
                     filename = excluded.filename,
                     extension = excluded.extension,
+                    file_hash = CASE
+                        WHEN media_files.file_size IS NOT excluded.file_size
+                          OR media_files.modified_at IS NOT excluded.modified_at
+                        THEN NULL
+                        ELSE media_files.file_hash
+                    END,
+                    duration_ms = CASE
+                        WHEN media_files.file_size IS NOT excluded.file_size
+                          OR media_files.modified_at IS NOT excluded.modified_at
+                        THEN NULL
+                        ELSE media_files.duration_ms
+                    END,
                     file_size = excluded.file_size,
                     modified_at = excluded.modified_at
                 """;
@@ -281,19 +305,39 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             }
         }
 
+        long? fileSize = null;
+        DateTime? modifiedAt = null;
+        try
+        {
+            var info = new FileInfo(newFullPath);
+            if (info.Exists)
+            {
+                fileSize = info.Length;
+                modifiedAt = info.LastWriteTimeUtc;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             UPDATE media_files
             SET full_path = @path,
                 filename = @name,
                 extension = @ext,
-                library_root_id = COALESCE(@rootId, library_root_id)
+                library_root_id = COALESCE(@rootId, library_root_id),
+                file_hash = NULL,
+                duration_ms = NULL,
+                file_size = @fileSize,
+                modified_at = @modifiedAt
             WHERE id = @id
             """;
         cmd.Parameters.AddWithValue("@path", newFullPath);
         cmd.Parameters.AddWithValue("@name", Path.GetFileNameWithoutExtension(newFullPath));
         cmd.Parameters.AddWithValue("@ext",  Path.GetExtension(newFullPath).ToLowerInvariant());
         cmd.Parameters.AddWithValue("@rootId", newRootId.HasValue ? newRootId.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@fileSize", fileSize.HasValue ? fileSize.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("@modifiedAt", modifiedAt.HasValue ? modifiedAt.Value.ToString("o") : DBNull.Value);
         cmd.Parameters.AddWithValue("@id",   id);
         await cmd.ExecuteNonQueryAsync();
     }

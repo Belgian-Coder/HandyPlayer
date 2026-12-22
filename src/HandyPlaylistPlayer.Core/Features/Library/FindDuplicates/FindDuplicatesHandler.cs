@@ -81,16 +81,26 @@ public class FindDuplicatesHandler(
     {
         if (!File.Exists(path)) return null;
 
+        await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
+        return await ComputePartialHashAsync(fs, ct);
+    }
+
+    public static async Task<string?> ComputePartialHashAsync(Stream stream, CancellationToken ct = default)
+    {
         using var sha = SHA256.Create();
         var buffer = new byte[HashBytesCount];
-        int bytesRead;
+        int totalRead = 0;
 
-        await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
-        bytesRead = await fs.ReadAsync(buffer.AsMemory(0, HashBytesCount), ct);
+        while (totalRead < HashBytesCount)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(totalRead, HashBytesCount - totalRead), ct);
+            if (read == 0) break;
+            totalRead += read;
+        }
 
-        if (bytesRead == 0) return null;
+        if (totalRead == 0) return null;
 
-        var hash = sha.ComputeHash(buffer, 0, bytesRead);
+        var hash = sha.ComputeHash(buffer, 0, totalRead);
         return Convert.ToHexStringLower(hash);
     }
 }

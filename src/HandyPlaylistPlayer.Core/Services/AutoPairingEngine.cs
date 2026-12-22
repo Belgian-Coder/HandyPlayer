@@ -10,50 +10,64 @@ public class AutoPairingEngine(
     IPairingRepository pairingRepo,
     ILogger<AutoPairingEngine> logger) : IAutoPairingEngine
 {
+    private readonly SemaphoreSlim _runLock = new(1, 1);
+
     public async Task RunPairingAsync(CancellationToken ct = default)
     {
-        logger.LogInformation("Running auto-pairing...");
-        // Check before the destructive clear: an already-cancelled run must not wipe existing auto-pairings.
         ct.ThrowIfCancellationRequested();
-
-        // Batch fetch all existing pairings once (was N+1: one query per video).
-        // Must happen BEFORE the clear: snapshot user-saved offsets on auto pairings so a rescan
-        // restores them when the same (video, script) pair is matched again.
-        var existingPairings = await pairingRepo.GetAllPairingsAsync();
-        var savedOffsets = new Dictionary<(int VideoFileId, int ScriptFileId), int>();
-        foreach (var pairing in existingPairings.Values)
+        await _runLock.WaitAsync(ct);
+        try
         {
-            if (!pairing.IsManual && pairing.OffsetMs != 0)
-                savedOffsets[(pairing.VideoFileId, pairing.ScriptFileId)] = pairing.OffsetMs;
-        }
-
-        await pairingRepo.ClearAutoPairingsAsync();
-
-        var videos = await mediaRepo.GetAllVideosAsync();
-        var scripts = await mediaRepo.GetAllScriptsAsync();
-
-        int paired = 0;
-        var scriptIndex = new ScriptIndex(normalizer, scripts);
-
-        foreach (var video in videos)
-        {
+            logger.LogInformation("Running auto-pairing...");
             ct.ThrowIfCancellationRequested();
 
-            if (existingPairings.TryGetValue(video.Id, out var existing) && existing.IsManual)
-                continue;
-
-            var match = FindBestScriptMatch(video, scriptIndex);
-            if (match.HasValue)
+            // Batch fetch all existing pairings once (was N+1: one query per video).
+            // Snapshot user-saved offsets on auto pairings so the same (video, script) pair keeps its offset.
+            var existingPairings = await pairingRepo.GetAllPairingsAsync();
+            var savedOffsets = new Dictionary<(int VideoFileId, int ScriptFileId), int>();
+            foreach (var pairing in existingPairings.Values)
             {
-                await pairingRepo.UpsertAsync(video.Id, match.Value.Script.Id, false, match.Value.Confidence);
-                // Restore the user-saved offset when the rescan matched the same (video, script) pair.
-                if (savedOffsets.TryGetValue((video.Id, match.Value.Script.Id), out var savedOffset))
-                    await pairingRepo.UpdateOffsetAsync(video.Id, match.Value.Script.Id, savedOffset);
-                paired++;
+                if (!pairing.IsManual && pairing.OffsetMs != 0)
+                    savedOffsets[(pairing.VideoFileId, pairing.ScriptFileId)] = pairing.OffsetMs;
             }
-        }
 
-        logger.LogInformation("Auto-pairing complete: {Paired}/{Total} videos paired", paired, videos.Count);
+            var videos = await mediaRepo.GetAllVideosAsync();
+            var scripts = await mediaRepo.GetAllScriptsAsync();
+
+            var newPairings = new List<Pairing>();
+            var scriptIndex = new ScriptIndex(normalizer, scripts);
+
+            foreach (var video in videos)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                if (existingPairings.TryGetValue(video.Id, out var existing) && existing.IsManual)
+                    continue;
+
+                var match = FindBestScriptMatch(video, scriptIndex);
+                if (match.HasValue)
+                {
+                    savedOffsets.TryGetValue((video.Id, match.Value.Script.Id), out var savedOffset);
+                    newPairings.Add(new Pairing
+                    {
+                        VideoFileId = video.Id,
+                        ScriptFileId = match.Value.Script.Id,
+                        IsManual = false,
+                        Confidence = match.Value.Confidence,
+                        OffsetMs = savedOffset
+                    });
+                }
+            }
+
+            ct.ThrowIfCancellationRequested();
+            await pairingRepo.ReplaceAutoPairingsAsync(newPairings);
+
+            logger.LogInformation("Auto-pairing complete: {Paired}/{Total} videos paired", newPairings.Count, videos.Count);
+        }
+        finally
+        {
+            _runLock.Release();
+        }
     }
 
     public async Task<MediaItem?> FindScriptForVideoAsync(int videoFileId, CancellationToken ct = default)

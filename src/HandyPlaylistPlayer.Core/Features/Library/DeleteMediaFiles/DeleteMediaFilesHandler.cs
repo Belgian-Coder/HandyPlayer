@@ -11,44 +11,94 @@ public class DeleteMediaFilesHandler(
 {
     public async Task<Unit> HandleAsync(DeleteMediaFilesCommand command, CancellationToken ct = default)
     {
-        foreach (var item in command.Items)
+        var videos = command.Items.Where(i => !i.IsScript).DistinctBy(i => i.Id).ToList();
+        var scripts = command.Items.Where(i => i.IsScript).DistinctBy(i => i.Id).ToList();
+
+        // Snapshot pairings for scripts before deleting videos (DB cascade would hide still-linked rows).
+        // When scripts are requested without any video, delete them directly as before.
+        var scriptVideoIds = new Dictionary<int, List<int>>();
+        var failedScriptLookups = new HashSet<int>();
+        if (videos.Count > 0)
         {
-            try
+            foreach (var script in scripts)
             {
-                // Delete the physical file first — if this fails (locked, permissions),
-                // skip the DB cleanup so the entry stays consistent
-                if (File.Exists(item.FullPath))
+                try
                 {
-                    try
-                    {
-                        File.Delete(item.FullPath);
-                    }
-                    catch (IOException ex)
-                    {
-                        logger.LogWarning(ex, "Cannot delete file (may be in use): {Path}", item.FullPath);
-                        continue;
-                    }
-                    catch (UnauthorizedAccessException ex)
-                    {
-                        logger.LogWarning(ex, "No permission to delete file: {Path}", item.FullPath);
-                        continue;
-                    }
+                    scriptVideoIds[script.Id] = await pairingRepo.GetVideoIdsForScriptAsync(script.Id) ?? [];
                 }
-
-                // File is gone — safe to clean up DB records
-                if (!item.IsScript)
-                    await pairingRepo.DeleteForVideoAsync(item.Id);
-
-                await mediaRepo.DeleteByIdAsync(item.Id);
-
-                logger.LogInformation("Deleted media file: {Path}", item.FullPath);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Failed to delete media file: {Path}", item.FullPath);
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Failed to check pairings for script; keeping file: {Path}", script.FullPath);
+                    failedScriptLookups.Add(script.Id);
+                }
             }
         }
 
+        var deletedVideoIds = new HashSet<int>();
+        foreach (var video in videos)
+        {
+            if (await TryDeleteItemAsync(video, deleteVideoPairings: true))
+                deletedVideoIds.Add(video.Id);
+        }
+
+        foreach (var script in scripts)
+        {
+            if (videos.Count > 0)
+            {
+                if (failedScriptLookups.Contains(script.Id))
+                    continue;
+
+                if (scriptVideoIds.TryGetValue(script.Id, out var linkedIds)
+                    && linkedIds.Any(vid => !deletedVideoIds.Contains(vid)))
+                {
+                    logger.LogInformation("Keeping script still linked to another or undeleted video: {Path}", script.FullPath);
+                    continue;
+                }
+            }
+
+            await TryDeleteItemAsync(script, deleteVideoPairings: false);
+        }
+
         return Unit.Value;
+    }
+
+    private async Task<bool> TryDeleteItemAsync(Models.MediaItem item, bool deleteVideoPairings)
+    {
+        try
+        {
+            // Delete the physical file first — if this fails (locked, permissions),
+            // skip the DB cleanup so the entry stays consistent
+            if (File.Exists(item.FullPath))
+            {
+                try
+                {
+                    File.Delete(item.FullPath);
+                }
+                catch (IOException ex)
+                {
+                    logger.LogWarning(ex, "Cannot delete file (may be in use): {Path}", item.FullPath);
+                    return false;
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    logger.LogWarning(ex, "No permission to delete file: {Path}", item.FullPath);
+                    return false;
+                }
+            }
+
+            // File is gone — safe to clean up DB records
+            if (deleteVideoPairings)
+                await pairingRepo.DeleteForVideoAsync(item.Id);
+
+            await mediaRepo.DeleteByIdAsync(item.Id);
+
+            logger.LogInformation("Deleted media file: {Path}", item.FullPath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to delete media file: {Path}", item.FullPath);
+            return false;
+        }
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -8,6 +9,7 @@ using HandyPlaylistPlayer.Core.Dispatching;
 using IDispatcher = HandyPlaylistPlayer.Core.Dispatching.IDispatcher;
 using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
+using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptForVideo;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryItems;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
@@ -84,6 +86,7 @@ public partial class LibraryViewModel : ObservableObject
     public Func<Task>? OnScanCompleted { get; set; }
 
     internal IDispatcher Dispatcher => _dispatcher;
+    internal ILogger<LibraryViewModel> Logger => _logger;
 
     public ObservableCollection<LibraryItemViewModel> Items { get; } = [];
     public ObservableCollection<LibraryRoot> Roots { get; } = [];
@@ -145,22 +148,50 @@ public partial class LibraryViewModel : ObservableObject
 
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
+                var previousItems = new HashSet<LibraryItemViewModel>(_allItems);
+                foreach (var existing in Items)
+                    previousItems.Add(existing);
+
+                var existingThumbnails = new Dictionary<int, Avalonia.Media.Imaging.Bitmap>();
+                foreach (var old in previousItems)
+                {
+                    if (old.Thumbnail == null) continue;
+                    var bmp = old.Thumbnail;
+                    old.Thumbnail = null;
+                    if (!existingThumbnails.TryAdd(old.MediaItem.Id, bmp))
+                        bmp.Dispose();
+                }
+
+                var reusedIds = new HashSet<int>();
                 Items.Clear();
                 foreach (var video in videos)
                 {
                     pairings.TryGetValue(video.Id, out var pairing);
+                    Avalonia.Media.Imaging.Bitmap? reusedThumb = null;
+                    if (existingThumbnails.TryGetValue(video.Id, out var bmp))
+                    {
+                        reusedThumb = bmp;
+                        reusedIds.Add(video.Id);
+                    }
                     var vm = new LibraryItemViewModel(video)
                     {
                         IsPaired = pairing != null,
                         PairingConfidence = pairing?.Confidence ?? 0,
                         IsManualPairing = pairing?.IsManual ?? false,
-                        IsWatched = video.WatchedAt != null
+                        IsWatched = video.WatchedAt != null,
+                        Thumbnail = reusedThumb
                     };
                     Items.Add(vm);
                 }
 
                 // Snapshot the full list so search filtering works after reload
                 _allItems = [.. Items];
+
+                foreach (var (id, bmp) in existingThumbnails)
+                {
+                    if (!reusedIds.Contains(id))
+                        bmp.Dispose();
+                }
 
                 // New items are always unselected — keep the checkbox in sync
                 SelectAllChecked = false;
@@ -414,9 +445,12 @@ public partial class LibraryViewModel : ObservableObject
             // Only remove from UI if the file was actually deleted
             if (!File.Exists(item.MediaItem.FullPath))
             {
+                var thumb = item.Thumbnail;
+                item.Thumbnail = null;
                 Items.Remove(item);
                 if (_allItems.Count > 0)
                     _allItems.Remove(item);
+                thumb?.Dispose();
                 StatusText = $"Library - {Items.Count} items";
                 UpdateEmpty();
                 _thumbnailService.DeleteThumbnail(item.MediaItem.Id);
@@ -439,6 +473,7 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new ToggleWatchedCommand(item.MediaItem.Id, true));
+            item.MediaItem.WatchedAt = DateTime.UtcNow;
             item.IsWatched = true;
             _queuePanel.MarkWatched(item.MediaItem.Id);
         }
@@ -546,6 +581,7 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new ToggleWatchedCommand(item.MediaItem.Id, false));
+            item.MediaItem.WatchedAt = null;
             item.IsWatched = false;
             _queuePanel.MarkUnwatched(item.MediaItem.Id);
         }
@@ -654,15 +690,23 @@ public partial class LibraryViewModel : ObservableObject
     private async Task SetScriptOffset(LibraryItemViewModel? item)
     {
         if (item == null || !item.IsPaired) return;
-        var pairing = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id));
+        var pairing = await _pairingRepo.GetForVideoAsync(item.MediaItem.Id);
         if (pairing == null) return;
-        var current = "0";
-        var input = PromptAction != null ? await PromptAction.Invoke(
-            "Set Script Offset", $"Offset in ms for this video's script (current: {current}):") : null;
+        var current = pairing.OffsetMs.ToString(CultureInfo.InvariantCulture);
+        var input = PromptAction != null
+            ? await PromptAction.Invoke(
+                $"Offset in ms for this video's script (current: {current}):",
+                current)
+            : null;
         if (input == null) return;
-        if (!int.TryParse(input, out var offsetMs)) return;
+        if (!int.TryParse(input.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var offsetMs))
+        {
+            StatusText = "Offset must be a whole number of milliseconds";
+            return;
+        }
         await _dispatcher.SendAsync(
-            new UpdatePairingOffsetCommand(item.MediaItem.Id, pairing.Id, offsetMs));
+            new UpdatePairingOffsetCommand(item.MediaItem.Id, pairing.ScriptFileId, offsetMs));
+        StatusText = $"Saved script offset: {offsetMs} ms";
     }
 
     partial void OnSelectAllCheckedChanged(bool value)
@@ -724,6 +768,7 @@ public partial class LibraryViewModel : ObservableObject
             try
             {
                 await _dispatcher.SendAsync(new ToggleWatchedCommand(item.MediaItem.Id, true));
+                item.MediaItem.WatchedAt = DateTime.UtcNow;
                 item.IsWatched = true;
                 _queuePanel.MarkWatched(item.MediaItem.Id);
             }
@@ -746,6 +791,7 @@ public partial class LibraryViewModel : ObservableObject
             try
             {
                 await _dispatcher.SendAsync(new ToggleWatchedCommand(item.MediaItem.Id, false));
+                item.MediaItem.WatchedAt = null;
                 item.IsWatched = false;
                 _queuePanel.MarkUnwatched(item.MediaItem.Id);
             }
@@ -763,12 +809,11 @@ public partial class LibraryViewModel : ObservableObject
         var selected = Items.Where(i => i.IsSelected).ToList();
         if (selected.Count == 0) return;
 
-        if (ConfirmAction != null && !await ConfirmAction($"Delete {selected.Count} items from disk?\n\nThis cannot be undone."))
-            return;
-
         try
         {
             var itemsToDelete = new List<MediaItem>();
+            var seenScriptIds = new HashSet<int>();
+            int scriptCount = 0;
             foreach (var item in selected)
             {
                 itemsToDelete.Add(item.MediaItem);
@@ -777,23 +822,39 @@ public partial class LibraryViewModel : ObservableObject
                     try
                     {
                         var script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id));
-                        if (script != null) itemsToDelete.Add(script);
+                        if (script != null && seenScriptIds.Add(script.Id))
+                        {
+                            itemsToDelete.Add(script);
+                            scriptCount++;
+                        }
                     }
                     catch (Exception ex) { _logger.LogDebug(ex, "Script lookup failed"); }
                 }
             }
 
+            var message = scriptCount > 0
+                ? $"Delete {selected.Count} items and {scriptCount} paired {(scriptCount == 1 ? "script" : "scripts")} from disk?\n\nThis cannot be undone."
+                : $"Delete {selected.Count} items from disk?\n\nThis cannot be undone.";
+            if (ConfirmAction != null && !await ConfirmAction(message))
+                return;
+
             await _dispatcher.SendAsync(new DeleteMediaFilesCommand(itemsToDelete));
 
             var deleted = selected.Where(i => !File.Exists(i.MediaItem.FullPath)).ToList();
+            var failedCount = selected.Count - deleted.Count;
             foreach (var item in deleted)
             {
+                var thumb = item.Thumbnail;
+                item.Thumbnail = null;
                 Items.Remove(item);
                 _allItems.Remove(item);
+                thumb?.Dispose();
                 _thumbnailService.DeleteThumbnail(item.MediaItem.Id);
             }
 
-            StatusText = $"Deleted {deleted.Count} items";
+            StatusText = failedCount > 0
+                ? $"Deleted {deleted.Count} items, {failedCount} could not be deleted (in use?)"
+                : $"Deleted {deleted.Count} items";
             UpdateEmpty();
             UpdateSelectionState();
         }
@@ -981,9 +1042,27 @@ public partial class LibraryViewModel : ObservableObject
     /// them as Bitmaps. Runs in the background regardless of grid view state so
     /// thumbnails are ready on disk before the user opens grid view.
     /// </summary>
+    internal void RemoveMediaItemFromList(int mediaItemId)
+    {
+        var matches = _allItems.Where(i => i.MediaItem.Id == mediaItemId)
+            .Union(Items.Where(i => i.MediaItem.Id == mediaItemId))
+            .ToList();
+        foreach (var vm in matches)
+        {
+            var thumb = vm.Thumbnail;
+            vm.Thumbnail = null;
+            Items.Remove(vm);
+            _allItems.Remove(vm);
+            thumb?.Dispose();
+        }
+        UpdateEmpty();
+        UpdateSelectionState();
+    }
+
     private async Task EnsureThumbnailFilesAsync(CancellationToken ct)
     {
-        var items = Items.ToList().Where(i => !i.MediaItem.IsScript).ToList();
+        var items = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+            () => Items.Where(i => !i.MediaItem.IsScript).ToList());
         try
         {
             await Parallel.ForEachAsync(items,
@@ -1008,9 +1087,8 @@ public partial class LibraryViewModel : ObservableObject
 
     private async Task GenerateThumbnailsAsync(CancellationToken ct)
     {
-        var items = Items.ToList()
-            .Where(i => i.Thumbnail == null && !i.MediaItem.IsScript)
-            .ToList();
+        var items = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+            () => Items.Where(i => i.Thumbnail == null && !i.MediaItem.IsScript).ToList());
         try
         {
             await Parallel.ForEachAsync(items,
@@ -1025,6 +1103,7 @@ public partial class LibraryViewModel : ObservableObject
                         if (path != null && !token.IsCancellationRequested)
                             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
                             {
+                                if (token.IsCancellationRequested || item.Thumbnail != null) return;
                                 try { item.Thumbnail = new Avalonia.Media.Imaging.Bitmap(path); }
                                 catch { /* file may have been deleted */ }
                             });
@@ -1137,6 +1216,7 @@ public partial class LibraryItemViewModel : ObservableObject
                 ? MediaItem.WatchedAt.Value.ToLocalTime()
                 : MediaItem.WatchedAt.Value;
             var elapsed = DateTime.Now - local;
+            if (elapsed.TotalMinutes < 1) return "Just now";
             if (elapsed.TotalMinutes < 60) return $"{(int)elapsed.TotalMinutes}m ago";
             if (elapsed.TotalHours < 24) return $"{(int)elapsed.TotalHours}h ago";
             if (elapsed.TotalDays < 7) return $"{(int)elapsed.TotalDays}d ago";
@@ -1198,16 +1278,43 @@ public partial class MissingFileViewModel : ObservableObject
     {
         var file = _parent.PickVideoFileAction != null ? await _parent.PickVideoFileAction.Invoke() : null;
         if (file == null) return;
-        await _parent.Dispatcher.SendAsync(new RelocateMediaFileCommand(MediaItem.Id, file));
+        try
+        {
+            await _parent.Dispatcher.SendAsync(new RelocateMediaFileCommand(MediaItem.Id, file));
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19)
+        {
+            _parent.StatusText = "That file is already in the library.";
+            return;
+        }
+        catch (Exception ex)
+        {
+            _parent.Logger.LogError(ex, "Failed to relocate media file {Id} to {Path}", MediaItem.Id, file);
+            _parent.StatusText = $"Failed to relocate file: {ex.Message}";
+            return;
+        }
+
         _parent.MissingFiles.Remove(this);
         _parent.MissingCount = _parent.MissingFiles.Count;
+        await _parent.RefreshAsync();
+        _parent.StatusText = $"Relocated '{DisplayName}'";
     }
 
     [RelayCommand]
     private async Task Remove()
     {
-        await _parent.Dispatcher.SendAsync(new DeleteMediaFilesCommand([MediaItem]));
-        _parent.MissingFiles.Remove(this);
-        _parent.MissingCount = _parent.MissingFiles.Count;
+        try
+        {
+            await _parent.Dispatcher.SendAsync(new RemoveMediaFromLibraryCommand(MediaItem));
+            _parent.MissingFiles.Remove(this);
+            _parent.MissingCount = _parent.MissingFiles.Count;
+            _parent.RemoveMediaItemFromList(MediaItem.Id);
+            _parent.StatusText = $"Removed '{DisplayName}' from library";
+        }
+        catch (Exception ex)
+        {
+            _parent.Logger.LogError(ex, "Failed to remove media item {Id} from library", MediaItem.Id);
+            _parent.StatusText = $"Failed to remove '{DisplayName}': {ex.Message}";
+        }
     }
 }

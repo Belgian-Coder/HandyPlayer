@@ -71,4 +71,142 @@ public class DeleteMediaFilesHandlerTests
         await _pairingRepo.Received(1).DeleteForVideoAsync(2);
         await _mediaRepo.Received(1).DeleteByIdAsync(2);
     }
+
+    [Fact]
+    public async Task LockedVideo_KeepsPairedScriptOnDiskAndInDb()
+    {
+        var dir = Directory.CreateTempSubdirectory("hp-del-locked-").FullName;
+        var videoPath = Path.Combine(dir, "locked.mp4");
+        var scriptPath = Path.Combine(dir, "locked.funscript");
+        await File.WriteAllTextAsync(videoPath, "video");
+        await File.WriteAllTextAsync(scriptPath, "{}");
+
+        try
+        {
+            var video = new MediaItem { Id = 1, FullPath = videoPath, IsScript = false };
+            var script = new MediaItem { Id = 2, FullPath = scriptPath, IsScript = true };
+            _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([1]);
+
+            using (var lockStream = new FileStream(videoPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
+            }
+
+            Assert.True(File.Exists(videoPath));
+            Assert.True(File.Exists(scriptPath));
+            await _pairingRepo.DidNotReceive().DeleteForVideoAsync(1);
+            await _mediaRepo.DidNotReceive().DeleteByIdAsync(1);
+            await _mediaRepo.DidNotReceive().DeleteByIdAsync(2);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ScriptUsedByAnotherVideoOutsideRequest_IsKept()
+    {
+        var dir = Directory.CreateTempSubdirectory("hp-del-shared-").FullName;
+        var videoPath = Path.Combine(dir, "v1.mp4");
+        var scriptPath = Path.Combine(dir, "shared.funscript");
+        await File.WriteAllTextAsync(videoPath, "video");
+        await File.WriteAllTextAsync(scriptPath, "{}");
+
+        try
+        {
+            var video = new MediaItem { Id = 1, FullPath = videoPath, IsScript = false };
+            var script = new MediaItem { Id = 2, FullPath = scriptPath, IsScript = true };
+            _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([1, 99]);
+
+            await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
+
+            Assert.False(File.Exists(videoPath));
+            Assert.True(File.Exists(scriptPath));
+            await _pairingRepo.Received(1).DeleteForVideoAsync(1);
+            await _mediaRepo.Received(1).DeleteByIdAsync(1);
+            await _mediaRepo.DidNotReceive().DeleteByIdAsync(2);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TwoVideosSharingScript_OneLocked_KeepsScript()
+    {
+        var dir = Directory.CreateTempSubdirectory("hp-del-two-").FullName;
+        var video1Path = Path.Combine(dir, "v1.mp4");
+        var video2Path = Path.Combine(dir, "v2.mp4");
+        var scriptPath = Path.Combine(dir, "shared.funscript");
+        await File.WriteAllTextAsync(video1Path, "v1");
+        await File.WriteAllTextAsync(video2Path, "v2");
+        await File.WriteAllTextAsync(scriptPath, "{}");
+
+        try
+        {
+            var video1 = new MediaItem { Id = 1, FullPath = video1Path, IsScript = false };
+            var video2 = new MediaItem { Id = 2, FullPath = video2Path, IsScript = false };
+            var script = new MediaItem { Id = 3, FullPath = scriptPath, IsScript = true };
+            _pairingRepo.GetVideoIdsForScriptAsync(3).Returns([1, 2]);
+
+            using (var lockStream = new FileStream(video2Path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await _handler.HandleAsync(new DeleteMediaFilesCommand([video1, video2, script]));
+            }
+
+            Assert.False(File.Exists(video1Path));
+            Assert.True(File.Exists(video2Path));
+            Assert.True(File.Exists(scriptPath));
+            await _mediaRepo.Received(1).DeleteByIdAsync(1);
+            await _mediaRepo.DidNotReceive().DeleteByIdAsync(2);
+            await _mediaRepo.DidNotReceive().DeleteByIdAsync(3);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task VideoAndUnsharedScript_DeletesBoth()
+    {
+        var dir = Directory.CreateTempSubdirectory("hp-del-both-").FullName;
+        var videoPath = Path.Combine(dir, "v1.mp4");
+        var scriptPath = Path.Combine(dir, "v1.funscript");
+        await File.WriteAllTextAsync(videoPath, "v1");
+        await File.WriteAllTextAsync(scriptPath, "{}");
+
+        try
+        {
+            var video = new MediaItem { Id = 1, FullPath = videoPath, IsScript = false };
+            var script = new MediaItem { Id = 2, FullPath = scriptPath, IsScript = true };
+            _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([1]);
+
+            await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
+
+            Assert.False(File.Exists(videoPath));
+            Assert.False(File.Exists(scriptPath));
+            await _pairingRepo.Received(1).DeleteForVideoAsync(1);
+            await _mediaRepo.Received(1).DeleteByIdAsync(1);
+            await _mediaRepo.Received(1).DeleteByIdAsync(2);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ScriptWithoutVideoInRequest_StillDeletesEvenIfPaired()
+    {
+        var script = new MediaItem { Id = 2, FullPath = "/nonexistent/script.funscript", IsScript = true };
+        _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([99]);
+
+        await _handler.HandleAsync(new DeleteMediaFilesCommand([script]));
+
+        await _pairingRepo.DidNotReceive().GetVideoIdsForScriptAsync(Arg.Any<int>());
+        await _mediaRepo.Received(1).DeleteByIdAsync(2);
+    }
 }

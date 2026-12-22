@@ -30,6 +30,20 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         };
     }
 
+    public async Task<List<int>> GetVideoIdsForScriptAsync(int scriptFileId)
+    {
+        await using var conn = new SqliteConnection(config.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT DISTINCT video_file_id FROM pairings WHERE script_file_id = @sid";
+        cmd.Parameters.AddWithValue("@sid", scriptFileId);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        var ids = new List<int>();
+        while (await reader.ReadAsync())
+            ids.Add(reader.GetInt32(0));
+        return ids;
+    }
+
     public async Task<HashSet<int>> GetPairedVideoIdsAsync()
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
@@ -106,6 +120,57 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         cmd.Parameters.AddWithValue("@vid", videoFileId);
         cmd.Parameters.AddWithValue("@sid", scriptFileId);
         await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task ReplaceAutoPairingsAsync(IReadOnlyList<Pairing> pairings)
+    {
+        await using var conn = new SqliteConnection(config.ConnectionString);
+        await conn.OpenAsync();
+        await using var transaction = (SqliteTransaction)await conn.BeginTransactionAsync();
+        try
+        {
+            await using (var deleteCmd = conn.CreateCommand())
+            {
+                deleteCmd.Transaction = transaction;
+                deleteCmd.CommandText = "DELETE FROM pairings WHERE is_manual = 0";
+                await deleteCmd.ExecuteNonQueryAsync();
+            }
+
+            if (pairings.Count > 0)
+            {
+                await using var insertCmd = conn.CreateCommand();
+                insertCmd.Transaction = transaction;
+                insertCmd.CommandText = """
+                    INSERT INTO pairings (video_file_id, script_file_id, is_manual, confidence, offset_ms)
+                    VALUES (@vid, @sid, 0, @conf, @offset)
+                    ON CONFLICT(video_file_id, script_file_id) DO UPDATE SET
+                        confidence = excluded.confidence,
+                        offset_ms = excluded.offset_ms
+                    WHERE is_manual = 0
+                    """;
+                var pVid = insertCmd.Parameters.Add("@vid", SqliteType.Integer);
+                var pSid = insertCmd.Parameters.Add("@sid", SqliteType.Integer);
+                var pConf = insertCmd.Parameters.Add("@conf", SqliteType.Real);
+                var pOffset = insertCmd.Parameters.Add("@offset", SqliteType.Integer);
+                await insertCmd.PrepareAsync();
+
+                foreach (var pairing in pairings)
+                {
+                    pVid.Value = pairing.VideoFileId;
+                    pSid.Value = pairing.ScriptFileId;
+                    pConf.Value = pairing.Confidence;
+                    pOffset.Value = pairing.OffsetMs;
+                    await insertCmd.ExecuteNonQueryAsync();
+                }
+            }
+
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
     }
 
     public async Task ClearAutoPairingsAsync()
