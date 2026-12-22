@@ -43,8 +43,11 @@ public partial class StatsViewModel : ObservableObject
         _logger = logger;
     }
 
+    // SQLite works on the calling thread, and this reads the whole library: not on the thread of the window.
     [RelayCommand]
-    public async Task Refresh()
+    public Task Refresh() => Task.Run(LoadAsync);
+
+    private async Task LoadAsync()
     {
         try
         {
