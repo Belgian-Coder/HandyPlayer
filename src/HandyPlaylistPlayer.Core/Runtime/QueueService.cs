@@ -25,13 +25,28 @@ public class QueueService : IQueueService
 
     public event EventHandler<QueueItem?>? CurrentItemChanged;
 
+    /// <summary>Adds at the end; with shuffle on each one gets a random place among the videos still to come.</summary>
     public void Enqueue(IEnumerable<QueueItem> items)
     {
-        foreach (var item in items)
+        var first = CurrentIndex + 1;
+        if (ShuffleMode == ShuffleMode.Off || first > Items.Count)
         {
-            item.QueueIndex = Items.Count;
-            Items.Add(item);
+            foreach (var item in items)
+            {
+                item.QueueIndex = Items.Count;
+                Items.Add(item);
+            }
+            return;
         }
+
+        var list = Items.ToList();
+        foreach (var item in items)
+            list.Insert(Random.Shared.Next(first, list.Count + 1), item);
+        Items.Clear();
+        foreach (var item in list)
+            Items.Add(item);
+        ReindexFrom(0);
+        _history.RemoveAll(index => index >= first); // the others stand where they stood
     }
 
     public void EnqueueNext(QueueItem item)

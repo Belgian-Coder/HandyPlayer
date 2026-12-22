@@ -298,6 +298,24 @@ public class QueueServiceTests
         Assert.Null(svc.Next());
     }
 
+    /// <summary>Shuffle was switched on while the queue was empty, and the videos added later played in order.</summary>
+    [Fact]
+    public void Enqueue_WithShuffleOn_MixesTheNewVideosIn_AfterTheCurrentOne()
+    {
+        var svc = new QueueService { ShuffleMode = ShuffleMode.ShuffleOnce };
+        svc.Shuffle();
+        svc.Enqueue([MakeItem(0, "First")]);
+        svc.Next();
+        svc.Enqueue(Enumerable.Range(1, 50).Select(i => MakeItem(i, $"Item{i}")).ToList());
+
+        Assert.Equal(0, svc.CurrentItem!.Video.Id);
+        Assert.Equal(0, svc.CurrentIndex);
+        var ids = svc.Items.Skip(1).Select(i => i.Video.Id).ToList();
+        Assert.NotEqual(ids.Order(), ids);
+        Assert.Equal(Enumerable.Range(1, 50), ids.Order());
+        Assert.Equal(Enumerable.Range(0, 51), svc.Items.Select(i => i.QueueIndex));
+    }
+
     [Fact]
     public void ContinuousShuffle_DoesNotPlayTheLastVideoTwice()
     {
