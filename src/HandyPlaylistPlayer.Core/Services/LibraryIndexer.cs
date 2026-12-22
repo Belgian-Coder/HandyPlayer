@@ -274,9 +274,8 @@ public class LibraryIndexer(
         try
         {
             return (fileSystem ?? new FileSystem()).DirectoryInfo.New(folder).EnumerateFileSystemInfos()
-                .Any(entry => entry.Attributes.HasFlag(FileAttributes.Directory)
-                    || (entry.Name[0] != '.' && (entry.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0
-                        && !SystemFiles.Contains(entry.Name)));
+                .Any(entry => entry.Name[0] != '.' && (entry.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0
+                    && !SystemFiles.Contains(entry.Name));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }

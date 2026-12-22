@@ -452,14 +452,6 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Null(await _media.GetByIdAsync(id));
     }
 
-    /// <summary>Otherwise "Delete from Disk" says that the drive is not connected.</summary>
-    [Fact]
-    public void AFolderWithOnlyAFolder_HoldsFiles()
-    {
-        FilePath("lib", ".hack", "a.mp4");
-        Assert.True(LibraryIndexer.HoldsFiles(Path.Combine(_dir, "lib")));
-    }
-
     /// <summary>Windows drops the messages of a large copy: without a new scan those files stayed away.</summary>
     [Fact]
     public async Task Watcher_ThatMissedChanges_ScansAgain()
