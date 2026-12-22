@@ -48,6 +48,37 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
     }
 
     [Fact]
+    public void APresetWithoutOffset_AndAReset_KeepTheAutomaticOffset()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var player = CreatePlayer(CreateDispatcher(Settings()), CreateHandy());
+            player.HandleRttProbe(200);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(100, player.OverrideControls.OffsetMs);
+
+            player.OverrideControls.SelectedPreset = new Preset { Name = "Late", OffsetMs = -80 };
+            Assert.Equal(-80, player.OverrideControls.OffsetMs);
+
+            foreach (var choose in new Action[]
+                     {
+                         () => player.OverrideControls.SelectedPreset = new Preset { Name = "Soft", RangeMax = 60 },
+                         () => player.OverrideControls.ResetToDefaultsCommand.Execute(null)
+                     })
+            {
+                choose();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(player.OverrideControls.IsOffsetAutomatic);
+                player.HandleRttProbe(300);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(150, player.OverrideControls.OffsetMs);
+                player.HandleRttProbe(200);
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+    }
+
+    [Fact]
     public void ChoosingDefaultOffsetZero_ReturnsToTheAutomaticOffset()
     {
         _avalonia.RunOnUiThread(() =>

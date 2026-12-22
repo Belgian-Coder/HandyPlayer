@@ -79,7 +79,7 @@ public partial class OverrideControlsViewModel : ObservableObject
         _suppressApply = true;
         RangeMin = value.RangeMin;
         RangeMax = value.RangeMax;
-        OffsetMs = value.OffsetMs;
+        if (value.OffsetMs != 0) OffsetMs = value.OffsetMs; // 0 = the usual offset
         SpeedLimit = value.SpeedLimit ?? 0;
         Intensity = (value.Intensity ?? 1.0) * 100;
         Invert = value.Invert;
@@ -87,7 +87,11 @@ public partial class OverrideControlsViewModel : ObservableObject
         EdgeReduction = (value.EdgeReduction ?? 0.5) * 100;
         _suppressApply = false;
         ApplyToCoordinator();
+        if (value.OffsetMs == 0) UsualOffsetWanted?.Invoke();
     }
+
+    /// <summary>The offset must be the one of the video, the default one or the automatic one again.</summary>
+    internal event Action? UsualOffsetWanted;
 
     partial void OnRangeMinChanged(int value) => ApplyToCoordinator();
     partial void OnRangeMaxChanged(int value) => ApplyToCoordinator();
@@ -140,6 +144,7 @@ public partial class OverrideControlsViewModel : ObservableObject
         SelectedPreset = null;
         _suppressApply = false;
         ApplyToCoordinator();
+        UsualOffsetWanted?.Invoke();
     }
 
     // Playlists can be added, renamed or removed while the panel is closed.

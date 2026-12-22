@@ -23,6 +23,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private Task _syncTask = Task.CompletedTask;
     private volatile int _endingIntent = -1; // the play whose video is ending: a reconnect must not start the device for it
     private volatile bool _disconnecting;
+    private volatile bool _positionUnknown = true; // of the device: after an emergency stop or a lost connection
     private IMediaPlayer? _mediaPlayer;
     private IDeviceBackend? _deviceBackend;
     private FunscriptDocument? _currentScript;
@@ -410,7 +411,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 await _deviceBackend!.StopPlaybackAsync();
                 // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
                 if (IsLatest(intent))
+                {
                     await _deviceBackend!.SendPositionAsync(0, 500);
+                    if (IsLatest(intent)) _positionUnknown = false;
+                }
             }
             catch (Exception ex)
             {
@@ -442,6 +446,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             _logger.LogError(ex, "Failed to stop streaming engine during emergency stop");
         }
+        _positionUnknown = true;
 
         // Use device-level emergency stop (more aggressive than normal stop). Attempted in every connection
         // state: the device may be moving either way. The backend skips it after a clean disconnect.
@@ -734,7 +739,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             if (clockSource == null || _deviceBackend == null || _currentScript == null) return;
 
             _tickEngine = new StreamingTickEngine(
-                clockSource, _deviceBackend, _currentScript, _pipeline, _logger, tickRateMs: 10);
+                clockSource, _deviceBackend, _currentScript, _pipeline, _logger, tickRateMs: 10)
+            {
+                BottomReached = _positionUnknown ? () => _positionUnknown = false : null
+            };
             _tickEngine.UpdateOffset(TransformSettings.OffsetMs);
             _tickEngine.UpdatePlaybackRate(_isPatternMode ? 1.0 : PlaybackRate);
             _ = _tickEngine.StartAsync();
@@ -829,7 +837,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private void OnDeviceStateChanged(object? sender, DeviceConnectionState state)
     {
         if (_deviceBackend is { } device && device.ConnectionState != state) return; // overtaken by a newer state
-        if (state != DeviceConnectionState.Connected) _deviceScript = null; // it can be restarted by now
+        if (state != DeviceConnectionState.Connected)
+        {
+            _deviceScript = null; // it can be restarted by now
+            _positionUnknown = true;
+        }
         DeviceStateChanged?.Invoke(this, state);
         // The backend reconnected by itself. ConnectDeviceAsync does this step on its own.
         if (state == DeviceConnectionState.Connected && Volatile.Read(ref _connecting) == 0)

@@ -265,7 +265,7 @@ public partial class PlayerViewModel : ObservableObject
         _handyClient = handyClient;
         _mpvAdapter = mpvAdapter;
         OverrideControls = overrideControls;
-        // A user-driven offset change (slider, nudge, preset, reset, settings default) pins the offset:
+        // A user-driven offset change (slider, nudge, preset with an offset) pins the offset:
         // the adaptive RTT loop must not overwrite an explicit user choice. Programmatic applications
         // go through ApplyOffset, which sets the pin state explicitly and suppresses this handler.
         OverrideControls.PropertyChanged += (_, e) =>
@@ -274,6 +274,7 @@ public partial class PlayerViewModel : ObservableObject
             _offsetPinned = true;
             OverrideControls.IsOffsetAutomatic = false;
         };
+        OverrideControls.UsualOffsetWanted += () => SafeFireAndForget(ApplyUsualOffsetAsync());
         QueuePanel = queuePanel;
         QueuePanel.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(QueuePanelViewModel.IsVisible)) OnPropertyChanged(nameof(IsQueueVisible)); };
         _mediaFileRepo = mediaFileRepo;
@@ -1200,14 +1201,22 @@ public partial class PlayerViewModel : ObservableObject
             }
 
             // No saved offset for this pairing — fall back to default, then auto (RTT/2).
-            var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
-            ApplyDefaultOffset(int.TryParse(savedOffset, out var offset) ? offset : 0);
+            await ApplySavedDefaultOffsetAsync();
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to apply pairing offset for video {VideoId}", item.Video.Id);
         }
     }
+
+    private async Task ApplySavedDefaultOffsetAsync()
+    {
+        var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
+        ApplyDefaultOffset(int.TryParse(savedOffset, out var offset) ? offset : 0);
+    }
+
+    private Task ApplyUsualOffsetAsync() =>
+        _queue.CurrentItem is { } item ? ApplyPairingOffsetAsync(item) : ApplySavedDefaultOffsetAsync();
 
     /// <summary>Returns the time played since the last call, without pauses.</summary>
     private long TakePlayedMs()

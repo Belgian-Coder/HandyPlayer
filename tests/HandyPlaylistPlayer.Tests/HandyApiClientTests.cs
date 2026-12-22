@@ -150,6 +150,33 @@ public class HandyApiClientTests
     }
 
     [Fact]
+    public async Task AnOffset_ChosenWhilePlayIsOnItsWay_ReachesTheDeviceSoon()
+    {
+        var reply = new TaskCompletionSource();
+        var syncs = 0;
+        var http = new ScriptedHandler(async (request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/hssp/play", StringComparison.Ordinal)) await reply.Task;
+            if (path.EndsWith("/hssp/synctime", StringComparison.Ordinal)) syncs++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") };
+        });
+        var client = new HandyApiClient(Substitute.For<IScriptHostingService>(), new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+
+        var start = client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+        client.ResyncSoon();
+        reply.SetResult();
+        await start;
+        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await client.ResyncAsync(600, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, syncs);
+    }
+
+    [Fact]
     public async Task Resync_SmallDriftWithinInterval_SendsNothing()
     {
         var (client, http) = CreateHssp();
@@ -326,6 +353,11 @@ public class HandyApiClientTests
         await client.SetupScriptAsync(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, TestContext.Current.CancellationToken);
 
         Assert.Contains("new", setups[^1]);
+        await hosting.Received(1).UploadScriptAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
+
+        // Refused again: no third upload of the same script
+        await Assert.ThrowsAnyAsync<Exception>(() => client.SetupScriptAsync(
+            new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, TestContext.Current.CancellationToken));
         await hosting.Received(1).UploadScriptAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
     }
 

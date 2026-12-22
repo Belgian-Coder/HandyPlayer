@@ -48,8 +48,10 @@ public partial class MainWindow : Window
         var player = mainVm.Player;
         var action = _keybindings.GetAction(e.Key.ToString());
         if (action == null) return;
-        // Ctrl, Alt and Meta combinations are not shortcuts. Emergency Stop always works.
+        // Ctrl, Alt and Meta combinations are not shortcuts. Emergency Stop always works, and so does a modifier key
+        // that an earlier version saved as a shortcut of its own.
         if (action != nameof(KeybindingMap.Escape)
+            && e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
             && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0)
             return;
 
@@ -167,7 +169,8 @@ public partial class MainWindow : Window
 
         if (fullscreen)
         {
-            _stateBeforeFullscreen = WindowState;
+            // On macOS the green button can already have made the window full screen
+            _stateBeforeFullscreen = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState;
             WindowState = WindowState.FullScreen;
             vm.ToggleFullscreenCommand.Execute(null);
         }

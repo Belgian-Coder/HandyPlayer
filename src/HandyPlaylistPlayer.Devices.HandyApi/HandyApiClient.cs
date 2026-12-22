@@ -16,6 +16,7 @@ public enum HandyProtocol { HSSP, HDSP }
 
 public class HandyApiClient : IDeviceBackend
 {
+    private string? _uploadedAgainSha256;
     private readonly IScriptHostingService _hostingService;
     private readonly ServerTimeSyncService _timeSync;
     private readonly ILogger<HandyApiClient> _logger;
@@ -339,9 +340,11 @@ public class HandyApiClient : IDeviceBackend
                         await _httpClient.PutAsJsonAsync("hssp/setup",
                             new HandyHsspSetupRequest { Url = url, Sha256 = sha256 }, HandyApiJson.Options, ct), ct);
                 }
-                catch (HandyApiException ex) when (ex.IsRefused && !fresh)
+                catch (HandyApiException ex) when (ex.IsRefused && !fresh && sha256 != _uploadedAgainSha256)
                 {
-                    // The saved address can be gone from the server. Upload the script again, once.
+                    // The saved address can be gone from the server. Upload the script again, once: when that does not
+                    // help, the next attempts would only send the same file again and again.
+                    _uploadedAgainSha256 = sha256;
                     _logger.LogWarning(ex, "HSSP: the device refused the script; uploading it again");
                     continue;
                 }

@@ -76,7 +76,7 @@ public sealed class TickPlanner
         // Forward: the next keyframe is already further behind the media clock than the catch-up window
         // (seek forward, resume mid-script, long stall) — jump to the current segment.
         if (mediaIndex < (_sent?.Index ?? _lastSentIndex) - 1
-            || (sendIdx < mediaIndex && actions[sendIdx].At < mediaTimeMs - CatchUpWindowMs))
+            || (sendIdx < Math.Min(mediaIndex + 1, actions.Length - 1) && actions[sendIdx].At < mediaTimeMs - CatchUpWindowMs))
         {
             sendIdx = mediaIndex + 1;
             resynced = true;
@@ -105,8 +105,9 @@ public sealed class TickPlanner
         var longest = (long)(MaxDurationMs * playbackRate);
         _planned = null;
         // The media can already be halfway, after a small seek or a start in the middle.
-        if (mediaMs > longest) mediaMs = target.At - mediaTimeMs;
-        if (mediaMs > longest)
+        var isAhead = target.At > mediaTimeMs;
+        if (mediaMs > longest && isAhead) mediaMs = target.At - mediaTimeMs;
+        if (mediaMs > longest && isAhead)
         {
             mediaMs = longest;
             _planned = new Part(sendIdx, mediaTimeMs, mediaTimeMs + longest, playbackRate);

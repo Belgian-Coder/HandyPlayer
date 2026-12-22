@@ -235,6 +235,33 @@ public class TickPlannerTests
         Assert.InRange(faster.Position, 86, 89); // where the script is at 10.5 s
     }
 
+    [Theory]
+    [InlineData(500)] // the long move had not begun
+    [InlineData(2000)] // halfway
+    public void SeekPastTheEndOfAVeryLongMove_FollowsTheScript(long before)
+    {
+        FunscriptAction[] script = [new(0, 0), new(1000, 100), new(21_000, 0), new(23_000, 100)];
+        var planner = new TickPlanner();
+        foreach (var time in new[] { 0, 500, before }) if (planner.Plan(time, script) is { Outcome: TickOutcome.Send } move) planner.MarkSent(move.Index);
+
+        var sought = planner.Plan(21_500, script);
+
+        Assert.Equal((TickOutcome.Send, 3, 100, 1500), (sought.Outcome, sought.Index, sought.Position, sought.DurationMs));
+    }
+
+    [Fact]
+    public void SeekPastTheLastMove_IsSlow_WhenThatMoveIsLong()
+    {
+        FunscriptAction[] script = [new(0, 0), new(1000, 100), new(21_000, 0)];
+        var planner = new TickPlanner();
+        planner.MarkSent(planner.Plan(0, script).Index);
+        planner.MarkSent(planner.Plan(500, script).Index);
+
+        var sought = planner.Plan(25_000, script);
+
+        Assert.Equal((TickOutcome.Send, 0, TickPlanner.MaxDurationMs), (sought.Outcome, sought.Position, sought.DurationMs));
+    }
+
     [Fact]
     public void RealScript_EveryKeyframeSentOnceWithScriptedTargets()
     {

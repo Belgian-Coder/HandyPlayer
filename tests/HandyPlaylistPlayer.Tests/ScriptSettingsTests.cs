@@ -62,4 +62,42 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
 
         await device.Received(1).SendPositionAsync(100, 500, Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task AfterAnEmergencyStop_TheDeviceGoesDownSlowly_BeforeItFollowsTheScript()
+    {
+        var player = Substitute.For<IMediaPlayer>();
+        player.State.Returns(PlaybackState.Playing);
+        var device = Substitute.For<IDeviceBackend>();
+        device.IsStreamingMode.Returns(true);
+        device.ConnectionState.Returns(DeviceConnectionState.Connected);
+        var parser = Substitute.For<IFunscriptParser>();
+        parser.ParseFileAsync(default!, default).ReturnsForAnyArgs(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] });
+        var coordinator = new PlaybackCoordinator(parser, NullLogger<PlaybackCoordinator>.Instance)
+        {
+            TransformSettings = new TransformSettings { SpeedLimit = 500 }
+        };
+        coordinator.SetMediaPlayer(player);
+        coordinator.SetDeviceBackend(device);
+        await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken);
+        await coordinator.EmergencyStopAsync();
+        device.ClearReceivedCalls();
+
+        await coordinator.PlayAsync();
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        var moves = device.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IDeviceBackend.SendPositionAsync))
+            .Select(call => (call.GetArguments()[0], call.GetArguments()[1])).ToList();
+        await coordinator.StopAsync();
+
+        Assert.Equal((0, 200), moves[0]);
+        Assert.Single(moves, move => move.Equals((0, 200)));
+        Assert.True(moves.Count > 1);
+
+        // A normal stop leaves it at 0: no detour
+        device.ClearReceivedCalls();
+        await coordinator.PlayAsync();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await coordinator.StopAsync();
+        await device.DidNotReceive().SendPositionAsync(0, 200, Arg.Any<CancellationToken>());
+    }
 }

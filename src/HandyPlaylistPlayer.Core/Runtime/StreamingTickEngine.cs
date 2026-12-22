@@ -26,6 +26,12 @@ public class StreamingTickEngine : IDisposable
 
     public bool IsRunning => _isRunning;
 
+    /// <summary>
+    /// Set when nobody knows where the device is. With a speed limit it then goes to 0 first, slowly enough from
+    /// any position, because the limit of every later move counts from there. Called once it is there.
+    /// </summary>
+    public Action? BottomReached { get; init; }
+
     public StreamingTickEngine(
         IMediaPlayer mediaPlayer,
         IDeviceBackend device,
@@ -111,6 +117,21 @@ public class StreamingTickEngine : IDisposable
         const long SummaryIntervalMs = 5000;
         try
         {
+            if (BottomReached != null && _pipeline.Settings.SpeedLimit is > 0 and var limit)
+            {
+                try
+                {
+                    var ms = (int)Math.Min(100_000 / limit, int.MaxValue);
+                    await _device.SendPositionAsync(0, ms, ct);
+                    await Task.Delay(ms, ct);
+                    BottomReached();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Failed to send the device to its lowest position");
+                }
+            }
+
             while (!ct.IsCancellationRequested && await timer.WaitForNextTickAsync(ct))
             {
                 var wallMs = sw.ElapsedMilliseconds;
