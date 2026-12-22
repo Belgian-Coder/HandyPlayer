@@ -878,6 +878,9 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
+    /// <summary>Set by the main window: opens the place where the connection key is entered.</summary>
+    public Action? OnConnectionKeyMissing { get; set; }
+
     [RelayCommand]
     private async Task ConnectDevice()
     {
@@ -887,7 +890,8 @@ public partial class PlayerViewModel : ObservableObject
             var savedKey = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.ConnectionKey));
             if (string.IsNullOrWhiteSpace(savedKey))
             {
-                DeviceStatus = "Set connection key in Settings";
+                DeviceStatus = "Enter your connection key first";
+                OnConnectionKeyMissing?.Invoke();
                 return;
             }
 

@@ -39,7 +39,7 @@
                             CommandParameter="{Binding $parent[Window]}"
                             Content="Open Script" ToolTip.Tip="Open a funscript file" />
                     <TextBlock Text="|" VerticalAlignment="Center" Opacity="0.3" Margin="4,0" />
-                    <Button Command="{Binding ConnectDeviceCommand}" Content="Connect"
+                    <Button Command="{Binding ConnectDeviceCommand}" Content="Connect" AutomationProperties.AutomationId="Player.Connect"
                             Classes="btn-primary"
                             IsVisible="{Binding !IsDeviceConnected}"
                             ToolTip.Tip="Connect to device" />
@@ -61,7 +61,7 @@
                                IsVisible="{Binding ConnectionHealthText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
                 <Button AutomationProperties.AutomationId="Player.EmergencyStop" Grid.Column="1" Command="{Binding EmergencyStopActionCommand}"
-                        Classes="btn-danger" Content="EMERGENCY STOP" MinWidth="130"
+                        Classes="btn-danger" Content="EMERGENCY STOP" MinWidth="130" MinHeight="44" VerticalContentAlignment="Center"
                         ToolTip.Tip="Emergency Stop (Escape)" />
             </Grid>
         </Border>

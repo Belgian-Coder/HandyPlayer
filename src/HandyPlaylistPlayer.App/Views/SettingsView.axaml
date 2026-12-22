@@ -8,7 +8,7 @@
     <DockPanel Margin="16">
         <TextBlock DockPanel.Dock="Top" Text="Settings" FontSize="{StaticResource FontSizeDisplay}" FontWeight="Bold" Margin="0,0,0,12" />
 
-        <TabControl x:Name="SettingsTabs" SelectionChanged="OnTabSelectionChanged">
+        <TabControl x:Name="SettingsTabs" SelectedIndex="{Binding SelectedTabIndex}" SelectionChanged="OnTabSelectionChanged">
             <!-- ═══ Appearance Tab ═══ -->
             <TabItem Header="Appearance">
                 <ScrollViewer>
@@ -183,12 +183,18 @@
                         <Border Classes="card" IsVisible="{Binding IsHandyBackend}">
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Handy Connection Key" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
-                                <Grid ColumnDefinitions="*,Auto">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
                                     <TextBox Grid.Column="0" Text="{Binding ConnectionKey}"
+                                             AutomationProperties.AutomationId="Settings.ConnectionKey"
                                              PlaceholderText="Enter your connection key" />
                                     <Button Grid.Column="1" Content="Save" Margin="8,0,0,0"
                                             Command="{Binding SaveConnectionKeyCommand}" />
+                                    <Button Grid.Column="2" Content="Connect" Margin="8,0,0,0" Classes="btn-primary"
+                                            AutomationProperties.AutomationId="Settings.Connect"
+                                            Command="{Binding SaveKeyAndConnectCommand}" />
                                 </Grid>
+                                <TextBlock Text="{Binding ConnectionKeyHint}" FontSize="{StaticResource FontSizeBody}" TextWrapping="Wrap"
+                                           IsVisible="{Binding ConnectionKeyHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             </StackPanel>
                         </Border>
 
@@ -682,7 +688,7 @@
                                     <Grid ColumnDefinitions="*,120,Auto" Margin="0,2">
                                         <TextBlock Grid.Column="0" Text="{Binding DisplayName}"
                                                    VerticalAlignment="Center" FontSize="{StaticResource FontSizeSubtitle}" />
-                                        <Button Grid.Column="1" Content="{Binding Key}"
+                                        <Button Grid.Column="1" Content="{Binding KeyLabel}"
                                                 FontFamily="Consolas" FontSize="{StaticResource FontSizeBody}" Padding="8,4"
                                                 HorizontalContentAlignment="Center"
                                                 Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).StartKeyCaptureCommand}"
@@ -703,8 +709,8 @@
             <!-- ═══ About Tab ═══ -->
             <TabItem Header="About">
                 <StackPanel Spacing="8" MaxWidth="600" Margin="0,12,0,0">
-                    <TextBlock Text="HandyPlaylistPlayer v0.1.0" FontSize="{StaticResource FontSizeTitle}" />
-                    <TextBlock Text=".NET 10 + Avalonia UI + mpv/libmpv" Opacity="0.5" FontSize="{StaticResource FontSizeBody}" />
+                    <TextBlock Text="{x:Static vm:SettingsViewModel.AppVersionText}" FontSize="{StaticResource FontSizeTitle}" />
+                    <TextBlock Text=".NET 11 + Avalonia UI + mpv/libmpv" Opacity="0.5" FontSize="{StaticResource FontSizeBody}" />
 
                     <Separator Margin="0,8" />
                     <TextBlock Text="Import / Export" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />

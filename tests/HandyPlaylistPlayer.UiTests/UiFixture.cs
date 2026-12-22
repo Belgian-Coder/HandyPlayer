@@ -148,14 +148,33 @@ public sealed class UiDriver(UiFixture fixture, MainWindow window, string scenar
                ?? throw new InvalidOperationException($"No visible {typeof(T).Name} named '{name}'");
     }
 
-    /// <summary>Left-click in the middle of the control via the headless input pipeline (hit testing included).</summary>
-    public void Click(string automationId) => ClickControl(Find(automationId));
-
-    /// <summary>Left-click in the middle of an already-located control (e.g. one without an AutomationId).</summary>
-    public void ClickControl(Control control)
+    /// <summary>
+    /// Left-click in the middle of the control via the headless input pipeline. Waits until the control is there and
+    /// receives the click itself: a page that is still fading in is missing or covered for a moment.
+    /// </summary>
+    public async Task ClickAsync(string automationId)
     {
-        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)
-                     ?? throw new InvalidOperationException("control is not in the window's visual tree");
+        await WaitUntilAsync(() => TryFind(automationId) is { } c && ReceivesClick(c), $"'{automationId}' clickable");
+        ClickControl(Find(automationId));
+    }
+
+    /// <summary>Same for an already-located control (e.g. one without an AutomationId).</summary>
+    public async Task ClickAsync(Control control)
+    {
+        await WaitUntilAsync(() => ReceivesClick(control), $"{control.GetType().Name} clickable");
+        ClickControl(control);
+    }
+
+    private Point? Center(Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window);
+
+    private bool ReceivesClick(Control control) =>
+        Center(control) is { } center && window.InputHitTest(center) is Visual hit
+        && (ReferenceEquals(hit, control) || control.IsVisualAncestorOf(hit));
+
+    private void ClickControl(Control control)
+    {
+        var center = Center(control) ?? throw new InvalidOperationException("control is not in the window's visual tree");
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
         Pump();

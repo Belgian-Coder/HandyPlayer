@@ -91,6 +91,11 @@ public partial class MainViewModel : ObservableObject
         _logger = logger;
 
         _playlistListViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
+        _playerViewModel.OnConnectionKeyMissing = () =>
+        {
+            _settingsViewModel.ShowConnectionTab();
+            SelectedNavIndex = 4;
+        };
         _libraryViewModel.OnScanCompleted = () => _playlistListViewModel.ReloadAsync();
 
         // Auto-refresh library when file watcher detects changes

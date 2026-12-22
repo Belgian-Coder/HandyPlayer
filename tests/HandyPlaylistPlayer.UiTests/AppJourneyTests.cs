@@ -36,13 +36,13 @@ public sealed class AppJourneyTests(UiFixture ui)
     [InlineData("Nav.Statistics", 5, typeof(StatsViewModel))]
     public Task Navigation_EveryPageOpensFromTheSidebar(string navItem, int index, Type page) => ui.RunAsync(async d =>
     {
-        d.Click(navItem);
+        await d.ClickAsync(navItem);
 
         await d.WaitUntilAsync(() => d.Main.SelectedNavIndex == index && d.Main.IsOverlayVisible, $"{navItem} selected");
         Assert.IsType(page, d.Main.OverlayPage);
         d.Screenshot(navItem);
 
-        d.Click("Nav.NowPlaying");
+        await d.ClickAsync("Nav.NowPlaying");
         await d.WaitUntilAsync(() => !d.Main.IsOverlayVisible, "back on the player");
     }, $"Navigation_{navItem}");
 
@@ -53,8 +53,8 @@ public sealed class AppJourneyTests(UiFixture ui)
         var library = d.Service<LibraryViewModel>();
         library.PickFolderAsync = _ => Task.FromResult<string?>(folder);
 
-        d.Click("Nav.Library");
-        d.Click("Library.AddFolder");
+        await d.ClickAsync("Nav.Library");
+        await d.ClickAsync("Library.AddFolder");
 
         await d.WaitUntilAsync(
             () => library.Items.Any(i => i.MediaItem.Filename == "addfolder" && i.IsPaired),
@@ -64,7 +64,7 @@ public sealed class AppJourneyTests(UiFixture ui)
         Assert.DoesNotContain(library.Items, i => i.MediaItem.Extension == ".funscript");
         d.Screenshot("library");
 
-        d.Click("Nav.NowPlaying");
+        await d.ClickAsync("Nav.NowPlaying");
     });
 
     [Fact]
@@ -75,8 +75,8 @@ public sealed class AppJourneyTests(UiFixture ui)
         var folder = UiDriver.SeedFolder("playback", StrokeScript);
         var library = d.Service<LibraryViewModel>();
         library.PickFolderAsync = _ => Task.FromResult<string?>(folder);
-        d.Click("Nav.Library");
-        d.Click("Library.AddFolder");
+        await d.ClickAsync("Nav.Library");
+        await d.ClickAsync("Library.AddFolder");
         await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == "playback" && i.IsPaired),
             "playback.mp4 paired");
         var item = library.Items.First(i => i.MediaItem.Filename == "playback");
@@ -96,9 +96,9 @@ public sealed class AppJourneyTests(UiFixture ui)
         ui.Player.AdvanceTo(1100);
         await d.WaitUntilAsync(() => ui.Device.Positions.Contains((0, 1000)), "device sent the 2000 ms keyframe");
 
-        d.Click("Nav.NowPlaying");
+        await d.ClickAsync("Nav.NowPlaying");
         d.Screenshot("playing");
-        d.Click("Player.EmergencyStop");
+        await d.ClickAsync("Player.EmergencyStop");
 
         await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "device emergency stop");
         await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Stopped, "player stopped");
@@ -111,12 +111,12 @@ public sealed class AppJourneyTests(UiFixture ui)
         var folder = UiDriver.SeedFolder("spacekey", StrokeScript);
         var library = d.Service<LibraryViewModel>();
         library.PickFolderAsync = _ => Task.FromResult<string?>(folder);
-        d.Click("Nav.Library");
-        d.Click("Library.AddFolder");
+        await d.ClickAsync("Nav.Library");
+        await d.ClickAsync("Library.AddFolder");
         await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == "spacekey"), "spacekey.mp4 listed");
         await library.PlayItemCommand.ExecuteAsync(library.Items.First(i => i.MediaItem.Filename == "spacekey"));
         await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Playing, "playing");
-        d.Click("Nav.NowPlaying");
+        await d.ClickAsync("Nav.NowPlaying");
         // Clicking the sidebar leaves focus on its ListBoxItem, where the app deliberately ignores Space (it selects
         // items there). Put focus on the transport bar, as a user would after clicking a player control. The window's
         // tunnelling key handler runs first and marks Space handled, so the button itself does not also fire.
@@ -139,12 +139,12 @@ public sealed class AppJourneyTests(UiFixture ui)
         var folder = UiDriver.SeedFolder($"escape{focus}", StrokeScript);
         var library = d.Service<LibraryViewModel>();
         library.PickFolderAsync = _ => Task.FromResult<string?>(folder);
-        d.Click("Nav.Library");
-        d.Click("Library.AddFolder");
+        await d.ClickAsync("Nav.Library");
+        await d.ClickAsync("Library.AddFolder");
         await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == $"escape{focus}"), "video listed");
         await library.PlayItemCommand.ExecuteAsync(library.Items.First(i => i.MediaItem.Filename == $"escape{focus}"));
         await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Playing, "playing");
-        d.Click("Nav.Library");
+        await d.ClickAsync("Nav.Library");
         UiDriver.Pump();
         ui.Device.Calls.Clear();
         Control target = focus == "list"
@@ -156,13 +156,45 @@ public sealed class AppJourneyTests(UiFixture ui)
 
         await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "device emergency stop");
         await d.WaitUntilAsync(() => ui.Player.State == PlaybackState.Stopped, "player stopped");
-        d.Click("Nav.NowPlaying");
+        await d.ClickAsync("Nav.NowPlaying");
     }, $"EscapeKey_{focus}");
+
+    [Fact]
+    public Task Connect_WithoutAKey_OpensTheKeyField() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        await d.ClickAsync("Player.Connect");
+
+        await d.WaitUntilAsync(() => d.Main.OverlayPage is SettingsViewModel, "settings open");
+        await d.WaitUntilAsync(() => d.TryFind("Settings.ConnectionKey") != null, "connection key field visible");
+        await d.ClickAsync("Settings.Connect"); // still empty: says what is missing, does not connect
+        Assert.Equal("Enter your connection key first.", ((SettingsViewModel)d.Main.OverlayPage!).ConnectionKeyHint);
+        d.Screenshot("key-field");
+
+        await d.ClickAsync("Nav.NowPlaying");
+        ((SettingsViewModel)d.Service<SettingsViewModel>()).SelectedTabIndex = 0;
+    });
+
+    [Fact]
+    public Task EmergencyStop_IsReachableFromEveryPage() => ui.RunAsync(async d =>
+    {
+        foreach (var page in new[] { "Nav.Library", "Nav.Playlists", "Nav.Patterns", "Nav.Settings", "Nav.Statistics" })
+        {
+            await d.ClickAsync(page);
+            await d.WaitUntilAsync(() => d.TryFind("Sidebar.EmergencyStop") != null, $"stop button on {page}");
+            ui.Device.Calls.Clear();
+            await d.ClickAsync("Sidebar.EmergencyStop");
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), $"device emergency stop from {page}");
+        }
+        await d.ClickAsync("Nav.NowPlaying");
+        Assert.Null(d.TryFind("Sidebar.EmergencyStop"));
+        Assert.NotNull(d.TryFind("Player.EmergencyStop"));
+    });
 
     /// <summary>Opens Settings → Keys and returns the capture button for the PlayPause binding.</summary>
     private static async Task<(SettingsViewModel Settings, KeybindingEntry Entry, Button Capture)> OpenKeyCaptureAsync(UiDriver d)
     {
-        d.Click("Nav.Settings");
+        await d.ClickAsync("Nav.Settings");
         await d.WaitUntilAsync(() => d.Main.OverlayPage is SettingsViewModel, "settings overlay open");
         var settings = (SettingsViewModel)d.Main.OverlayPage!;
         var tabs = d.FindByName<TabControl>("SettingsTabs");
@@ -179,10 +211,11 @@ public sealed class AppJourneyTests(UiFixture ui)
     {
         ui.Device.Calls.Clear();
         var (settings, entry, capture) = await OpenKeyCaptureAsync(d);
+        d.Screenshot("keys");
         var originalKey = entry.Key;
 
         // Real click starts capture and leaves focus inside SettingsView, as a user's would.
-        d.ClickControl(capture);
+        await d.ClickAsync(capture);
         Assert.True(settings.IsCapturingKey);
 
         d.Press(Key.Escape, PhysicalKey.Escape);
@@ -190,6 +223,6 @@ public sealed class AppJourneyTests(UiFixture ui)
         await d.WaitUntilAsync(() => !settings.IsCapturingKey, "Escape cancelled the capture");
         Assert.Equal(originalKey, entry.Key);
         Assert.DoesNotContain("EmergencyStop", ui.Device.Calls);
-        d.Click("Nav.NowPlaying");
+        await d.ClickAsync("Nav.NowPlaying");
     });
 }

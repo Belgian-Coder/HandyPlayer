@@ -67,6 +67,31 @@ public class KeybindingMap
         return null;
     }
 
+    /// <summary>The key as it is printed on a keyboard. The saved name stays the technical one.</summary>
+    public static string KeyLabel(string keyName) => keyName switch
+    {
+        "OemPlus" => "+",
+        "OemMinus" => "-",
+        "OemQuestion" => "?",
+        "OemOpenBrackets" => "[",
+        "OemCloseBrackets" => "]",
+        "OemPipe" => "\\",
+        "OemComma" => ",",
+        "OemPeriod" => ".",
+        "OemSemicolon" => ";",
+        "OemQuotes" => "'",
+        "OemTilde" => "`",
+        "Left" => "\u2190",
+        "Right" => "\u2192",
+        "Up" => "\u2191",
+        "Down" => "\u2193",
+        "Return" => "Enter",
+        "Next" => "PageDown",
+        "Prior" => "PageUp",
+        ['D', >= '0' and <= '9'] => keyName[1..],
+        _ => keyName,
+    };
+
     /// <summary>Friendly display names for UI.</summary>
     public static readonly Dictionary<string, string> ActionDisplayNames = new()
     {
@@ -87,8 +112,8 @@ public class KeybindingMap
         [nameof(VolumeDown)] = "Volume Down",
         [nameof(ToggleMute)] = "Toggle Mute",
         [nameof(ShowHelp)] = "Show Help",
-        [nameof(SetLoopA)] = "Set Loop A",
-        [nameof(SetLoopB)] = "Set Loop B",
+        [nameof(SetLoopA)] = "Set Loop Start (A)",
+        [nameof(SetLoopB)] = "Set Loop End (B)",
         [nameof(ClearLoop)] = "Clear Loop"
     };
 }

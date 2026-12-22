@@ -34,14 +34,22 @@
                                Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
                 </StackPanel>
 
+                <!-- The player page has its own Emergency Stop; the other pages cover it -->
+                <Button DockPanel.Dock="Bottom" AutomationProperties.AutomationId="Sidebar.EmergencyStop"
+                        IsVisible="{Binding IsOverlayVisible}"
+                        Command="{Binding Player.EmergencyStopActionCommand}"
+                        Classes="btn-danger" Content="EMERGENCY STOP"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" MinHeight="44"
+                        Margin="8,0,8,8" ToolTip.Tip="Emergency Stop (Escape)" />
+
                 <StackPanel DockPanel.Dock="Bottom" Margin="16,0,16,12">
-                    <TextBlock Text="Space: Play/Pause" FontSize="{StaticResource FontSizeCaption}" Opacity="0.4" />
-                    <TextBlock Text="Esc: Exit FS / E-Stop" FontSize="{StaticResource FontSizeCaption}" Opacity="0.4" />
-                    <TextBlock Text="F11/F: Fullscreen" FontSize="{StaticResource FontSizeCaption}" Opacity="0.4" />
-                    <TextBlock Text="←/→: Seek  ↑/↓: Volume" FontSize="{StaticResource FontSizeCaption}" Opacity="0.4" />
-                    <TextBlock Text="N/P: Next/Prev  M: Mute" FontSize="{StaticResource FontSizeCaption}" Opacity="0.4" />
-                    <TextBlock Text="+/−: Nudge Offset" FontSize="{StaticResource FontSizeCaption}" Opacity="0.4" />
-                    <TextBlock Text="O: Overrides  ?: Help" FontSize="{StaticResource FontSizeCaption}" Opacity="0.4" />
+                    <TextBlock Text="Space: Play/Pause" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                    <TextBlock Text="Esc: Exit FS / E-Stop" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                    <TextBlock Text="F11/F: Fullscreen" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                    <TextBlock Text="←/→: Seek  ↑/↓: Volume" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                    <TextBlock Text="N/P: Next/Prev  M: Mute" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                    <TextBlock Text="+/−: Nudge Offset" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
+                    <TextBlock Text="O: Overrides  ?: Help" FontSize="{StaticResource FontSizeSmall}" Opacity="0.7" />
                 </StackPanel>
 
                 <ListBox SelectedIndex="{Binding SelectedNavIndex}"
@@ -164,6 +172,10 @@
                         <Grid ColumnDefinitions="120,*">
                             <TextBlock Grid.Column="0" Text="O" FontWeight="SemiBold" />
                             <TextBlock Grid.Column="1" Text="Toggle Override Controls" Opacity="0.8" />
+                        </Grid>
+                        <Grid ColumnDefinitions="120,*">
+                            <TextBlock Grid.Column="0" Text="[ / ] / \" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1" Text="Loop Start / End / Clear" Opacity="0.8" />
                         </Grid>
                         <Grid ColumnDefinitions="120,*">
                             <TextBlock Grid.Column="0" Text="?" FontWeight="SemiBold" />

@@ -42,11 +42,13 @@ public partial class SettingsViewModel : ObservableObject
     private readonly IPlaybackCoordinator _coordinator;
     private readonly ILogger<SettingsViewModel> _logger;
 
-    [ObservableProperty] private string _statusText = "Settings";
+    [ObservableProperty] private string _statusText = string.Empty;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHandyBackend))]
     private int _selectedBackendIndex; // 0 = Handy, 1 = Intiface
     [ObservableProperty] private string _connectionKey = string.Empty;
+    [ObservableProperty] private string _connectionKeyHint = string.Empty;
+    [ObservableProperty] private int _selectedTabIndex;
     [ObservableProperty] private string _intifaceUrl = "ws://localhost:12345";
 
     // Handy protocol: 0 = HDSP (default, streaming), 1 = HSSP (server-sync)
@@ -1219,6 +1221,33 @@ public partial class SettingsViewModel : ObservableObject
     private async Task SaveConnectionKey()
     {
         await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ConnectionKey, ConnectionKey));
+        ConnectionKeyHint = "Key saved.";
+    }
+
+    /// <summary>Saves the key and connects, so a first-time user does not have to go back to the player.</summary>
+    [RelayCommand]
+    private async Task SaveKeyAndConnect()
+    {
+        if (string.IsNullOrWhiteSpace(ConnectionKey))
+        {
+            ConnectionKeyHint = "Enter your connection key first.";
+            return;
+        }
+        await SaveConnectionKey();
+        ConnectionKeyHint = "Connecting...";
+        if (_playerViewModel.ConnectDeviceCommand.IsRunning) return;
+        await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
+        ConnectionKeyHint = _handyClient.ConnectionState == Core.Models.DeviceConnectionState.Connected
+            ? "Connected."
+            : "Could not connect. Check the key, and that the Handy is on and online.";
+    }
+
+    private const int ConnectionTabIndex = 1;
+
+    public void ShowConnectionTab()
+    {
+        SelectedTabIndex = ConnectionTabIndex;
+        ConnectionKeyHint = "Enter your connection key, then click Connect.";
     }
 
     [RelayCommand]
@@ -1604,6 +1633,9 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    public static string AppVersionText { get; } =
+        $"HandyPlayer {typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3)}";
+
     // ── Logs ─────────────────────────────────────────────────────
 
     private static string LogsDir => Path.Combine(App.DataDir, "logs");
@@ -1684,6 +1716,9 @@ public partial class SettingsViewModel : ObservableObject
         AddEntry(nameof(map.VolumeUp), map.VolumeUp);
         AddEntry(nameof(map.VolumeDown), map.VolumeDown);
         AddEntry(nameof(map.ToggleMute), map.ToggleMute);
+        AddEntry(nameof(map.SetLoopA), map.SetLoopA);
+        AddEntry(nameof(map.SetLoopB), map.SetLoopB);
+        AddEntry(nameof(map.ClearLoop), map.ClearLoop);
         AddEntry(nameof(map.ShowHelp), map.ShowHelp);
 
         void AddEntry(string action, string key) =>
@@ -1766,5 +1801,9 @@ public partial class KeybindingEntry : ObservableObject
 {
     public string Action { get; set; } = "";
     public string DisplayName { get; set; } = "";
-    [ObservableProperty] private string _key = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KeyLabel))]
+    private string _key = "";
+
+    public string KeyLabel => KeybindingMap.KeyLabel(Key);
 }
