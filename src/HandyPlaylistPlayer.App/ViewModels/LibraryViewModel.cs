@@ -214,7 +214,9 @@ public partial class LibraryViewModel : ObservableObject
             // Everything below looks at files on disk. The page reloads on every visit, so do that only when the
             // library changed or some time has passed.
             // Use the unfiltered query result so an active search filter never purges valid thumbnails.
-            var activeIds = videos.Where(v => !v.IsScript).Select(v => v.Id).ToHashSet();
+            // And the newest list, also when a newer load was shown: an older one misses the pictures of new videos.
+            var activeIds = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                _allItems.Where(i => !i.MediaItem.IsScript).Select(i => i.MediaItem.Id).ToHashSet());
             if (!checkFiles && activeIds.SetEquals(_checkedIds) && DateTime.UtcNow - _checkedAt < FileCheckInterval) return;
             _checkedIds = activeIds;
             _checkedAt = DateTime.UtcNow;
