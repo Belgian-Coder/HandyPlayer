@@ -100,10 +100,9 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
     public void Calibration_Connect_PausesTheVideoFirst()
     {
         var vm = Create();
-        _coordinator.State.Returns(PlaybackState.Playing);
         avalonia.RunOnUiThread(() => vm.ConnectForCalibrationCommand.Execute(null));
 
-        _coordinator.Received(1).PauseAsync();
+        _coordinator.Received(1).PauseForSleepAsync(false); // pauses what plays or is asked for
     }
 
     /// <summary>A video that is still opening would play behind the settings, with the device.</summary>
@@ -118,7 +117,7 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
             vm.ConnectForCalibrationCommand.Execute(null);
         });
 
-        _coordinator.Received(1).PauseAsync();
+        _coordinator.Received(1).PauseForSleepAsync(true);
     }
 
     /// <summary>The second connect took the connection away under the first one.</summary>

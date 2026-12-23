@@ -24,8 +24,9 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
     /// <summary>The drive got another letter: its videos are in the new library folder too, without their data.</summary>
     private async Task KeepDataOfMovedFilesAsync(int rootId)
     {
-        var others = (await repo.GetAllAsync()).Where(r => r.Id != rootId).ToList();
-        if (others.Count == 0) return;
+        var roots = await repo.GetAllAsync();
+        var others = roots.Where(r => r.Id != rootId).ToList();
+        if (others.Count == 0 || others.Count == roots.Count) return;
         var all = await media.GetAllAsync();
         var elsewhere = all.Where(m => m.LibraryRootId != rootId && m.FileSize > 0)
             .ToLookup(m => (m.IsScript, m.FileSize, (m.Filename + m.Extension).ToLowerInvariant()));
@@ -37,18 +38,38 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
             var same = elsewhere[(file.IsScript, file.FileSize, (file.Filename + file.Extension).ToLowerInvariant())]
                 .Where(m => !file.IsScript || LibraryIndexer.IsSameTime(m, file)).OrderBy(m => !LibraryIndexer.IsSameTime(m, file)).Take(2).ToList();
             if (same.Count == 1 || (same.Count > 1 && LibraryIndexer.IsSameTime(same[0], file))) moves.Add((file.Id, same[0].Id));
-            else if (same.Count == 0) renamed.Add(file);
+            else if (same.Count == 0 && !file.IsScript && file.FileSize > 0) renamed.Add(file);
         }
-        // Moved and renamed: a move keeps kind, size and time. Only when one file fits one, and the old one is gone.
-        var taken = moves.Select(m => m.TargetId).ToHashSet();
-        foreach (var file in renamed.Where(f => f.FileSize > 0 && !File.Exists(f.FullPath)))
+        if (renamed.Count > 0)
         {
-            bool Fits(MediaItem m) => m.IsScript == file.IsScript && m.FileSize == file.FileSize
-                && string.Equals(m.Extension, file.Extension, StringComparison.OrdinalIgnoreCase) && LibraryIndexer.IsSameTime(m, file);
-            if (all.Where(m => m.LibraryRootId != rootId && !taken.Contains(m.Id) && Fits(m)).Take(2).ToList() is [var one]
-                && renamed.Count(Fits) == 1)
-                moves.Add((file.Id, one.Id));
+            var taken = moves.Select(m => m.TargetId).ToHashSet();
+            var videos = all.Where(m => m.LibraryRootId != rootId && !m.IsScript && !taken.Contains(m.Id)).ToList();
+            var folder = roots.First(r => r.Id == rootId).Path;
+            // Not on the UI thread: a network drive that is away takes long to answer.
+            moves.AddRange(await Task.Run(() => Renamed(folder, renamed, videos)));
         }
         if (moves.Count > 0) await media.MoveAsync([], moves);
+    }
+
+    /// <summary>
+    /// Videos that were moved and renamed: a move keeps the size and the time. Not scripts, of which two with one size
+    /// and time can differ. Only while the old folder is there, else its drive is away and nothing says that a file
+    /// moved. And only when one file fits one.
+    /// </summary>
+    private static List<(int Id, int TargetId)> Renamed(string folder, List<MediaItem> renamed, List<MediaItem> videos)
+    {
+        var moves = new List<(int Id, int TargetId)>();
+        if (!Directory.Exists(folder)) return moves;
+        static (long?, string) Kind(MediaItem m) => (m.FileSize, m.Extension.ToLowerInvariant());
+        var targets = videos.ToLookup(Kind);
+        var olds = renamed.ToLookup(Kind);
+        foreach (var file in renamed)
+        {
+            var fits = targets[Kind(file)].Where(m => LibraryIndexer.IsSameTime(m, file)).ToList();
+            if (fits.Count > 1) fits = fits.Where(m => File.Exists(m.FullPath)).ToList(); // a stale entry is no copy
+            if (fits is [var one] && olds[Kind(file)].Count(f => LibraryIndexer.IsSameTime(one, f)) == 1 && !File.Exists(file.FullPath))
+                moves.Add((file.Id, one.Id));
+        }
+        return moves;
     }
 }

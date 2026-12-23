@@ -68,7 +68,7 @@ public partial class PatternModeViewModel : ObservableObject
         IsPlaying = IsPatternPlaying;
         StatusText = IsPlaying ? _coordinator.State == PlaybackState.Paused ? "Pattern paused" : _playingText
             : _coordinator.DeviceState == DeviceConnectionState.Connected ? "Pattern stopped"
-            : "Pattern stopped: the connection to the device was lost.";
+            : "Pattern stopped: the device is not connected.";
     }
 
     [RelayCommand]

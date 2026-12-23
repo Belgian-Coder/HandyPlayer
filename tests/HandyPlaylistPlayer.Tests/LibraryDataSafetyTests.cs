@@ -133,6 +133,99 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Equal((newPath, 90_000), (row.FullPath, row.LastPositionMs));
     }
 
+    /// <summary>A copy got the data of a video whose drive was only unplugged.</summary>
+    [Fact]
+    public async Task RemovingAFolderThatIsAway_MovesNothingToAnotherName()
+    {
+        var oldPath = FilePath("a", "clip.mp4");
+        var (a, copy) = await TwoFolders(oldPath, "copy.mp4");
+        Directory.Delete(Path.Combine(_dir, "a"), true);
+
+        await Remove(a);
+
+        var row = Assert.Single(await _media.GetAllAsync());
+        Assert.Equal(copy, row.FullPath);
+        Assert.NotEqual(90_000, row.LastPositionMs);
+    }
+
+    /// <summary>A stale entry of a second copy made it "two fit", and the data of the moved file was lost.</summary>
+    [Fact]
+    public async Task RemovingTheEmptiedFolder_WithAStaleCopyElsewhere_KeepsTheData()
+    {
+        var oldPath = FilePath("a", "clip.mp4");
+        var (a, newPath) = await TwoFolders(oldPath, "other name.mp4");
+        var stale = Path.Combine(_dir, "c", "third name.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
+        File.Copy(newPath, stale);
+        await Scan(await _roots.AddAsync(Path.Combine(_dir, "c")));
+        File.Delete(stale);
+        File.Delete(oldPath);
+
+        await Remove(a);
+
+        Assert.Equal(90_000, (await _media.GetByPathAsync(newPath))!.LastPositionMs);
+    }
+
+    /// <summary>Both got the one file that was left, so two different videos became one.</summary>
+    [Fact]
+    public async Task RemovingAFolder_WithTwoFilesThatFitOne_MovesNeither()
+    {
+        var first = FilePath("a", "first.mp4");
+        var second = FilePath("a", "second.mp4");
+        var time = new DateTime(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(first, time);
+        File.SetLastWriteTimeUtc(second, time.AddSeconds(4));
+        var a = await _roots.AddAsync(Path.Combine(_dir, "a"));
+        await Scan(a);
+        await _media.SaveLastPositionAsync((await _media.GetByPathAsync(first))!.Id, 90_000);
+        var third = FilePath("b", "third.mp4");
+        File.SetLastWriteTimeUtc(third, time.AddSeconds(2));
+        await Scan(await _roots.AddAsync(Path.Combine(_dir, "b")));
+        File.Delete(first);
+        File.Delete(second);
+
+        await Remove(a);
+
+        Assert.NotEqual(90_000, Assert.Single(await _media.GetAllAsync()).LastPositionMs);
+    }
+
+    /// <summary>Two scripts of one size and time are not one script: the video would get other moves.</summary>
+    [Fact]
+    public async Task RemovingAFolder_GivesNoPairToAScriptOfAnotherName()
+    {
+        var oldScript = FilePath("a", "moves.funscript");
+        var (a, other) = await TwoFolders(oldScript, "other.funscript");
+        var videoPath = FilePath("b", "v.mp4");
+        await Scan((await _roots.GetAllAsync()).Single(r => r.Id != a).Id);
+        var video = (await _media.GetByPathAsync(videoPath))!.Id;
+        await _pairings.UpsertAsync(video, (await _media.GetByPathAsync(oldScript))!.Id, isManual: true);
+        File.Delete(oldScript);
+
+        await Remove(a);
+
+        Assert.NotEqual((await _media.GetByPathAsync(other))!.Id, (await _pairings.GetForVideoAsync(video))?.ScriptFileId);
+    }
+
+    /// <summary>Folder "a" with the file, folder "b" with a copy of it under another name; both scanned.</summary>
+    private async Task<(int A, string Copy)> TwoFolders(string oldPath, string name)
+    {
+        var a = await _roots.AddAsync(Path.Combine(_dir, "a"));
+        await Scan(a);
+        if (oldPath.EndsWith(".mp4", StringComparison.Ordinal))
+            await _media.SaveLastPositionAsync((await _media.GetByPathAsync(oldPath))!.Id, 90_000);
+        var copy = Path.Combine(_dir, "b", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        File.Copy(oldPath, copy); // a copy keeps the size and the time
+        await Scan(await _roots.AddAsync(Path.Combine(_dir, "b")));
+        return (a, copy);
+    }
+
+    private async Task Remove(int rootId)
+    {
+        using var watcher = Watcher(Substitute.For<IDispatcher>());
+        await new RemoveLibraryRootHandler(_roots, watcher, _media, new LibraryScanLock()).HandleAsync(new RemoveLibraryRootCommand(rootId));
+    }
+
     [Theory]
     [InlineData("Show.01.funscript", "Show.02.mp4")]
     [InlineData("[Other].funscript", "[Studio].mp4")]

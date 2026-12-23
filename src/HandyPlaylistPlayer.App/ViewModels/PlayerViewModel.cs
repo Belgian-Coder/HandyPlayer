@@ -1058,8 +1058,8 @@ public partial class PlayerViewModel : ObservableObject
     /// </summary>
     public async Task ConnectBehindPageAsync(IPlaybackCoordinator coordinator)
     {
-        if (coordinator.State is PlaybackState.Playing or PlaybackState.Buffering || IsOpeningVideoOrScript)
-            await coordinator.PauseAsync();
+        // As for sleep: also a play that is only asked for yet, and what would start by itself later.
+        await coordinator.PauseForSleepAsync(IsOpeningVideoOrScript);
         if (!ConnectDeviceCommand.IsRunning) await ConnectDeviceCommand.ExecuteAsync(null);
     }
 

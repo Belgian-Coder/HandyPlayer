@@ -486,7 +486,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             Interlocked.Increment(ref _stopCount); // whatever still opens stays paused; the device does not move for it
             return;
         }
-        _logger.LogInformation("The computer goes to sleep: pause");
+        _logger.LogInformation("Pause: the computer goes to sleep, or a page hides the video");
         await PauseAsync();
         await _moveDown; // half sent, the rest would come after the sleep
     }

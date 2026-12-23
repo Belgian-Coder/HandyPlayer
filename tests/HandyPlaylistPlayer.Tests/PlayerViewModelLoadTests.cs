@@ -348,7 +348,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         avalonia.RunOnUiThread(() => patterns.ConnectCommand.Execute(null));
         await Pump();
 
-        await _coordinator.Received(1).PauseAsync();
+        await _coordinator.Received(1).PauseForSleepAsync(Arg.Any<bool>());
     }
 
     /// <summary>A lost connection ends the pattern, and the page only said "Pattern stopped" beside "Connected".</summary>
@@ -370,7 +370,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
         await Pump();
 
-        Assert.Equal("Pattern stopped: the connection to the device was lost.", patterns.StatusText);
+        Assert.Equal("Pattern stopped: the device is not connected.", patterns.StatusText);
     }
 
     /// <summary>The library was emptied or lost a folder: its videos stayed in the queue, with numbers that no longer exist.</summary>
