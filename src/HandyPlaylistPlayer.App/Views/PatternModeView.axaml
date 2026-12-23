@@ -91,8 +91,8 @@
                         IsVisible="{Binding IsPlaying}" MinWidth="120" />
                 <TextBlock Text="Connect the device first" VerticalAlignment="Center" AutomationProperties.AutomationId="Pattern.ConnectFirst"
                            IsVisible="{Binding !Player.IsDeviceConnected}" />
-                <TextBlock Text="{Binding StatusText}" AutomationProperties.AutomationId="Pattern.Status" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" Opacity="0.7" />
             </StackPanel>
+            <TextBlock Text="{Binding StatusText}" AutomationProperties.AutomationId="Pattern.Status" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Opacity="0.7" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

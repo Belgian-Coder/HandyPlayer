@@ -11,6 +11,9 @@ Stopping the device is more certain. No new dependencies.
 - A video that you move and rename into a folder that you then add keeps its pair, history and places in
   playlists.
 - A question window has its own Emergency Stop button while something moves.
+- Settings, Calibration: has a Connect button, and no longer says "Connect the device first" when you are
+  connected.
+- Resetting the shortcuts while one waits for a key no longer changes that shortcut with your next key.
 
 # HandyPlayer 1.1.16
 

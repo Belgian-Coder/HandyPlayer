@@ -72,7 +72,16 @@ public partial class SettingsViewModel : ObservableObject
     // Sync calibration
     [ObservableProperty] private bool _isCalibrationRunning;
     [ObservableProperty] private double _calibrationIndicatorTop = 90; // 0=top, 180=bottom
-    [ObservableProperty] private string _calibrationStatusText = "Connect the device first. If it is late, click +. If it is early, click -.";
+    [ObservableProperty] private string _calibrationStatusText = ConnectFirst;
+    private const string ConnectFirst = "Connect the device first.";
+    private const string HowToCalibrate = "If the device is late, click +. If it is early, click -.";
+    /// <summary>For the Connect button of the Calibration tab.</summary>
+    public PlayerViewModel Player => _playerViewModel;
+
+    partial void OnIsDeviceConnectedChanged(bool value)
+    {
+        if (!IsCalibrationRunning) CalibrationStatusText = value ? HowToCalibrate : ConnectFirst;
+    }
     private DispatcherTimer? _calibrationTimer;
     private Stopwatch? _calibrationStopwatch;
     private bool _calibrationGoingUp;
@@ -1132,7 +1141,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         if (_handyClient.ConnectionState != Core.Models.DeviceConnectionState.Connected)
         {
-            CalibrationStatusText = "Connect the device first, with the Connect button on Now Playing.";
+            CalibrationStatusText = ConnectFirst;
             return;
         }
         if (_handyClient.Protocol == HandyProtocol.HSSP)
@@ -1167,7 +1176,7 @@ public partial class SettingsViewModel : ObservableObject
         _calibrationTimer.Tick += OnCalibrationTick;
         _calibrationTimer.Start();
         IsCalibrationRunning = true;
-        CalibrationStatusText = "If the device is late, click +. If it is early, click -.";
+        CalibrationStatusText = HowToCalibrate;
     }
 
     [RelayCommand]
@@ -1391,6 +1400,7 @@ public partial class SettingsViewModel : ObservableObject
         {
             await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
             await _playerViewModel.RemoveGoneFromQueueAsync();
+            StatusText = "The folder is removed from the library.";
         }
         catch (Exception ex)
         {
@@ -2020,6 +2030,7 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ResetKeybindings()
     {
+        CancelKeyCapture(); // else the next key changes a shortcut that the list shows as the standard one
         if (ConfirmAction != null && !await ConfirmAction("Reset all shortcuts to the standard ones?")) return;
         _keybindingMap = new KeybindingMap();
         KeyCaptureMessage = "";

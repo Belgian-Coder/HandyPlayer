@@ -77,6 +77,36 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         _dispatcher.DidNotReceive().SendAsync(Arg.Any<SaveSettingCommand>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>The Calibration tab said "Connect the device first" while it was connected.</summary>
+    [Fact]
+    public void Calibration_AsksToConnect_OnlyWithoutADevice()
+    {
+        var vm = Create();
+        avalonia.RunOnUiThread(() =>
+        {
+            Assert.StartsWith("Connect the device first", vm.CalibrationStatusText);
+            vm.IsDeviceConnected = true;
+            Assert.DoesNotContain("Connect", vm.CalibrationStatusText);
+            vm.IsDeviceConnected = false;
+            Assert.StartsWith("Connect the device first", vm.CalibrationStatusText);
+        });
+    }
+
+    /// <summary>The next key then changed a shortcut that the list showed as the standard one.</summary>
+    [Fact]
+    public void ResetOfTheShortcuts_EndsTheWaitForAKey()
+    {
+        var vm = Create();
+        avalonia.RunOnUiThread(() =>
+        {
+            vm.ConfirmAction = _ => Task.FromResult(true);
+            vm.ResetKeybindingsCommand.Execute(null); // fills the list
+            vm.StartKeyCaptureCommand.Execute(vm.Keybindings[0]);
+            vm.ResetKeybindingsCommand.Execute(null);
+            Assert.False(vm.IsCapturingKey);
+        });
+    }
+
     [Fact]
     public async Task SameName_WithOtherContent_IsKept()
     {
