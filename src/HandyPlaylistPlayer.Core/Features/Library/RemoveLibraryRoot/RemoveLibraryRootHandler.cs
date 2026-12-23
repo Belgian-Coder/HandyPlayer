@@ -40,9 +40,10 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
             if (same.Count == 1 || (same.Count > 1 && LibraryIndexer.IsSameTime(same[0], file))) moves.Add((file.Id, same[0].Id));
             else if (same.Count == 0 && !file.IsScript && file.FileSize > 0) renamed.Add(file);
         }
+        var contested = LibraryIndexer.DropContested(moves, all.ToDictionary(m => m.Id));
         if (renamed.Count > 0)
         {
-            var taken = moves.Select(m => m.TargetId).ToHashSet();
+            var taken = moves.Select(m => m.TargetId).Concat(contested).ToHashSet();
             var videos = all.Where(m => m.LibraryRootId != rootId && !m.IsScript && m.MissingSince == null && !taken.Contains(m.Id)).ToList();
             var folder = roots.First(r => r.Id == rootId).Path;
             // Not on the UI thread: a network drive that is away takes long to answer.

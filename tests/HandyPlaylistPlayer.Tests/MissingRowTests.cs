@@ -450,4 +450,44 @@ public sealed class MissingRowTests : IAsyncLifetime
         Assert.Equal((script, true), (pair?.ScriptFileId, pair?.IsManual));
         Assert.Equal(1L, await Sql($"SELECT COUNT(*) FROM pairings WHERE video_file_id = {to} AND is_manual = 1"));
     }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)] // the new file has the time of the second one
+    [InlineData(false, true)] // their folder is removed instead of scanned
+    [InlineData(true, true)]
+    public async Task TwoGoneVideos_DoNotBothGiveTheirDataToOneNewFile(bool isTheSecond, bool removeFolder)
+    {
+        var made = DateTime.UtcNow.AddDays(-9);
+        var one = Write(Path.Combine("lib", "one"), "ep.mp4", "episode 1");
+        var two = Write(Path.Combine("lib", "two"), "ep.mp4", "episode 2");
+        File.SetLastWriteTimeUtc(one, made);
+        File.SetLastWriteTimeUtc(two, made.AddDays(1));
+        await Scan();
+        var first = (await Row(one)).Id;
+        await _media.SaveLastPositionAsync(first, 1000);
+        await _media.SaveLastPositionAsync((await Row(two)).Id, 2000);
+        File.Delete(one);
+        File.Delete(two);
+        var folder = removeFolder ? "other" : "lib";
+        var there = Write(folder, "ep.mp4", "episode ?");
+        File.SetLastWriteTimeUtc(there, made.AddDays(isTheSecond ? 1 : 2));
+
+        if (removeFolder)
+        {
+            Write(folder, "keeps.mp4", "one that stays in this folder");
+            await _media.UpsertAsync(new MediaItem
+            {
+                LibraryRootId = await _roots.AddAsync(Path.Combine(_dir, folder)),
+                FullPath = there, Filename = "ep", Extension = ".mp4", FileSize = 9, ModifiedAt = File.GetLastWriteTimeUtc(there)
+            });
+            using var watcher = new LibraryWatcher(_roots, NSubstitute.Substitute.For<HandyPlaylistPlayer.Core.Dispatching.IDispatcher>(), NullLogger<LibraryWatcher>.Instance);
+            await new RemoveLibraryRootHandler(_roots, watcher, _media, new LibraryScanLock())
+                .HandleAsync(new RemoveLibraryRootCommand(_root), TestContext.Current.CancellationToken);
+        }
+        else await Scan();
+
+        Assert.Equal(isTheSecond ? 2000L : null, (await Row(there)).LastPositionMs);
+        if (!removeFolder) Assert.Equal(1000, (await _media.GetByIdAsync(first))?.LastPositionMs);
+    }
 }

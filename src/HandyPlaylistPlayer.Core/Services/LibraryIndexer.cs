@@ -405,7 +405,8 @@ public class LibraryIndexer(
                 if (there.Count == 1 || (there.Count > 1 && IsSameTime(there[0], row))) moves.Add((row.Id, there[0].Id));
                 else if (there.Count == 0) renamed.Add(row);
             }
-            var taken = moves.Select(m => m.TargetId).Concat(claimed).ToHashSet();
+            var contested = DropContested(moves, missing.Concat(bySize.SelectMany(g => g)).ToDictionary(m => m.Id));
+            var taken = moves.Select(m => m.TargetId).Concat(claimed).Concat(contested).ToHashSet();
             foreach (var group in renamed.Where(r => r.FileSize > 0 && r.ModifiedAt != null)
                 .GroupBy(r => (r.IsScript, r.FileSize, Extension: r.Extension.ToLowerInvariant())))
             {
@@ -426,6 +427,24 @@ public class LibraryIndexer(
             [.. moves.Where(m => !renames.ContainsValue(m.Id)).Select(m => (m.Id, renames.GetValueOrDefault(m.TargetId, m.TargetId)))]);
         held.RemoveAll(h => renames.ContainsKey(h.Id));
         logger.LogInformation("{Count} files have another name or folder; their data went with them", moves.Count);
+    }
+
+    /// <summary>
+    /// Two gone videos can fit one new file. Then the one with its time gives its data to it, or copies of one file,
+    /// which have one time among them; otherwise none does.
+    /// </summary>
+    /// <returns>The files that more than one row claimed.</returns>
+    internal static HashSet<int> DropContested(List<(int Id, int TargetId)> moves, IReadOnlyDictionary<int, MediaItem> files)
+    {
+        var contested = moves.Where(m => !files[m.Id].IsScript).GroupBy(m => m.TargetId).Where(g => g.Count() > 1).ToList();
+        foreach (var claim in contested)
+        {
+            var rows = claim.Select(m => files[m.Id]).ToList();
+            var fits = rows.Where(r => IsSameTime(r, files[claim.Key])).ToList();
+            if (fits.Count == 0 && rows.All(r => IsSameTime(r, rows[0]))) fits = rows;
+            moves.RemoveAll(m => m.TargetId == claim.Key && !fits.Contains(files[m.Id]));
+        }
+        return contested.Select(g => g.Key).ToHashSet();
     }
 
     /// <summary>Some drives keep the time of a file in steps of two seconds.</summary>
