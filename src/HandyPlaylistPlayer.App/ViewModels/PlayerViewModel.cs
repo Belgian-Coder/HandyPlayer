@@ -598,7 +598,7 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>The video that played is no longer in the queue: stop it and the device, and forget it.</summary>
     private async Task CloseRemovedVideoAsync()
     {
-        _loadVersion++; // a load that still runs must not play
+        var load = ++_loadVersion; // a load that still runs must not play
         // Takes position and watch time now: stopping goes back to 0, and that must not be saved.
         var saving = SaveProgressAsync();
         _mediaJustEnded = false;
@@ -614,9 +614,24 @@ public partial class PlayerViewModel : ObservableObject
             _currentScriptFileId = 0;
             OverrideControls.CurrentVideoId = 0;
             OverrideControls.CurrentScriptId = 0;
-            if (!pattern) await Stop();
+            if (!pattern)
+            {
+                await Stop();
+                if (load == _loadVersion) await UnloadPictureAsync(); // no other video was chosen meanwhile
+            }
         }
         await saving;
+    }
+
+    /// <summary>The last picture of a removed video stayed, with its length, its tracks and a seek bar that worked.</summary>
+    private async Task UnloadPictureAsync()
+    {
+        if (_mpvAdapter == null) return;
+        await _mpvAdapter.StopAsync();
+        ForgetScriptAndTracks();
+        SeekPosition = 0;
+        SeekMaximum = 100;
+        TimeDisplay = "00:00 / 00:00";
     }
 
     private async Task LoadPlayerUiSettingsAsync()

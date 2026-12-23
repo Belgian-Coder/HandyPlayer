@@ -861,12 +861,26 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _media.DidNotReceive().SaveLastPositionAsync(1, 0);
         Assert.Empty(_player.CurrentVideoPath);
         Assert.Equal(100, _player.OverrideControls.RangeMax); // the playlist is over
+        // Its picture, length and tracks went with it
+        await _mpv.Received(1).StopAsync();
+        Assert.Equal(("00:00 / 00:00", 0d), (_player.TimeDisplay, _player.SeekPosition));
+        Assert.Empty(_player.AudioTracks);
 
         // The video engine still has it, but Play must not start it again
         avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
         await Pump();
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
         Assert.Equal("Open a video first", _player.StatusText);
+    }
+
+    [Fact]
+    public async Task SavingAnEmptyQueue_SaysSo()
+    {
+        var panel = new QueuePanelViewModel(new QueueService(), _dispatcher);
+
+        await panel.SaveAsPlaylistCommand.ExecuteAsync(null);
+
+        Assert.Equal("The queue is empty", panel.SaveStatus);
     }
 
     [Fact]

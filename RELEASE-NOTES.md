@@ -1,3 +1,12 @@
+# HandyPlayer 1.1.21
+
+Small fixes. No new dependencies.
+
+## New in 1.1.21
+
+- Removing the open video from the queue, or clearing the queue, also takes its picture, time and tracks away.
+- Saving an empty queue as a playlist says that it is empty.
+
 # HandyPlayer 1.1.20
 
 Small fixes. No new dependencies.

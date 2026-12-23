@@ -241,7 +241,12 @@ public partial class QueuePanelViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveAsPlaylist()
     {
-        if (_queue.Items.Count == 0) return;
+        if (_queue.Items.Count == 0)
+        {
+            SaveStatus = "The queue is empty";
+            _ = ClearSaveStatusAfterDelay(5000);
+            return;
+        }
         if (_queue.Items.All(i => i.Video.Id == 0)) // opened with Open Video
         {
             SaveStatus = "Not saved: add the folder of these videos to the library first";
