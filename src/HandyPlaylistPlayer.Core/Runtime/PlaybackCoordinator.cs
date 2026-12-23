@@ -1115,7 +1115,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private async Task StopPatternOfAGoneDeviceAsync()
     {
-        try { await StopAsync(); }
+        Interlocked.Increment(ref _stopCount); // whoever waits to play the pattern does not
+        try { await StopCoreAsync(rewind: false); } // a video that the pattern is about to replace keeps its place
         catch (Exception ex) { _logger.LogWarning(ex, "Failed to stop the pattern after the device was gone"); }
     }
 

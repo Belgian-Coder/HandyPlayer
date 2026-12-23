@@ -1393,5 +1393,6 @@ public class PlaybackCoordinatorTests
 
         Assert.NotEqual(stops, _coordinator.StopCount);
         Assert.False(_coordinator.IsPatternMode);
+        await _player.DidNotReceive().SeekAsync(Arg.Any<long>()); // the video stays where it was
     }
 }
