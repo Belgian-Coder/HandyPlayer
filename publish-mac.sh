@@ -139,10 +139,12 @@ for f in "$MACOS_DIR"/*; do
             /usr/lib/*|/System/*) continue ;;
             @*) [ -f "$MACOS_DIR/$(basename "$dep")" ] && continue ;;
         esac
-        [ "$(basename "$dep")" = "$(basename "$f")" ] && continue # its own name
+        [ "$(basename "$dep")" = "$(basename "$f")" ] && continue
         echo "ERROR: $(basename "$f") needs $dep, which is not in the app"
         MISSING=1
-    done < <(otool -L "$f" | tail -n +2 | sed 's/^[[:space:]]*//; s/ (compatibility version.*//')
+    # Without its own name (-D). A library for two processor types has a line without a tab for each of them.
+    done < <(otool -L "$f" | grep '^[[:space:]]' | sed 's/^[[:space:]]*//; s/ (compatibility version.*//' \
+        | grep -vxF -f <(otool -D "$f" | grep -v ':$'; echo "-"))
 done
 [ "$MISSING" = 0 ] || exit 1
 echo "  Every needed library is in the app"

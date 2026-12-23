@@ -1,4 +1,4 @@
-# HandyPlayer 1.1.14
+# HandyPlayer 1.1.15
 
 This version came out of a review of the whole app. A video keeps its data wherever its file goes, the
 device stays still after an emergency stop, and a pattern goes back to your video. It has no new dependencies.
