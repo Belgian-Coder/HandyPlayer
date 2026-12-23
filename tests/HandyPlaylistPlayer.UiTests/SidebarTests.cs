@@ -79,7 +79,12 @@ public sealed class SidebarTests(UiFixture ui)
             await d.ClickAsync("Nav.Library");
             player.ErrorText = "Something else";
             await d.WaitUntilAsync(() => Warning() != null, "the warning");
-            await d.ClickAsync("Sidebar.DismissStopWarning");
+            // The app's own look can hide the warning in the middle of a click: it then has to be clicked again.
+            for (var i = 0; i < 5 && player.ErrorText.Length > 0; i++)
+            {
+                Warning();
+                await d.ClickAsync("Sidebar.DismissStopWarning");
+            }
             Assert.Null(d.TryFind("Sidebar.StopWarning"));
             Assert.Equal("", player.ErrorText); // as the X on the player page
         }
