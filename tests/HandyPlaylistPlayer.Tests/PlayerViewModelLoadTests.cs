@@ -75,6 +75,12 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _queue.CurrentItemChanged += Raise.Event<EventHandler<QueueItem?>>(_queue, item);
     });
 
+    /// <summary>For a state that a background loop brings: the UI thread of the tests runs only when pumped.</summary>
+    private async Task Until(Func<bool> condition)
+    {
+        for (var i = 0; i < 100 && !condition(); i++) await Pump();
+    }
+
     private async Task Pump()
     {
         for (var i = 0; i < 6; i++)
@@ -1477,30 +1483,25 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             api.HoldStop = answer.Task;
             // No event: a pause says that it paused only after the stop was answered or given up.
             var stop = handy.StopPlaybackAsync(TestContext.Current.CancellationToken);
-            await Task.Delay(700, TestContext.Current.CancellationToken);
-            await Pump();
+            await Until(() => _player.BannerText == PlayerViewModel.StopMissingText);
             Assert.Equal(PlayerViewModel.StopMissingText, _player.BannerText);
 
             // Another message shows beside it, and takes nothing away
             avalonia.RunOnUiThread(() => _player.ErrorText = "Failed to open video");
-            await Task.Delay(300, TestContext.Current.CancellationToken);
             await Pump();
             Assert.Equal($"{PlayerViewModel.StopMissingText} Failed to open video", _player.BannerText);
 
             // Dismiss holds, also when the Handy never answers again, until the user stops once more
             avalonia.RunOnUiThread(() => _player.DismissErrorCommand.Execute(null));
-            await Task.Delay(300, TestContext.Current.CancellationToken);
-            await Pump();
+            for (var i = 0; i < 5; i++) await Pump(); // some looks of the watcher
             Assert.Equal("", _player.BannerText);
             avalonia.RunOnUiThread(() => _player.EmergencyStopActionCommand.Execute(null));
-            await Task.Delay(300, TestContext.Current.CancellationToken);
-            await Pump();
+            await Until(() => _player.BannerText == PlayerViewModel.StopMissingText);
             Assert.Equal(PlayerViewModel.StopMissingText, _player.BannerText);
 
             answer.SetResult();
             await stop;
-            await Task.Delay(800, TestContext.Current.CancellationToken);
-            await Pump();
+            await Until(() => _player.BannerText == "");
             Assert.Equal("", _player.BannerText);
             await handy.DisconnectAsync();
         }
