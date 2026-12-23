@@ -934,7 +934,9 @@ public partial class PlayerViewModel : ObservableObject
                 return;
             }
             // The video could not be opened, such as with its drive away: open it again, with its script.
-            if (!isCurrentlyPlaying && _loadFailed && !IsLoading && !_coordinator.IsPatternMode && _queue.CurrentItem != null)
+            // Renamed and stopped since: the player would look for it at its old path.
+            var reopen = _loadFailed || _pathMoved && _coordinator.State == PlaybackState.Stopped && !IsStopWarningShown;
+            if (!isCurrentlyPlaying && reopen && !IsLoading && !_coordinator.IsPatternMode && _queue.CurrentItem != null)
             {
                 _queue.JumpTo(_queue.CurrentIndex);
                 return;
@@ -1063,9 +1065,17 @@ public partial class PlayerViewModel : ObservableObject
         await _queue.RemoveGoneAsync(_mediaFileRepo, keepGone);
         // The library knows the open video by another number now. Only the numbers follow it, so that the place, the
         // history and a saved offset go to the row that is there. Nothing is loaded again: that moves the device.
-        if (open == null || openId <= 0 || open.Video.Id == openId || !ReferenceEquals(_queue.CurrentItem, open)) return;
+        if (open == null || openId <= 0 || !ReferenceEquals(_queue.CurrentItem, open)) return;
+        var renamed = CurrentVideoPath.Length > 0 && CurrentVideoPath != open.Video.FullPath;
+        if (renamed)
+        {
+            CurrentVideoPath = open.Video.FullPath;
+            _pathMoved = true;
+        }
+        if (open.Video.Id == openId && !renamed && (!ofThePair || open.Script?.FullPath == CurrentScriptPath)) return;
         _currentMediaFileId = OverrideControls.CurrentVideoId = open.Video.Id;
         if (!ofThePair || open.Script is not { } script) return;
+        if (CurrentScriptPath != script.FullPath) _pathMoved = true;
         _currentScriptFileId = OverrideControls.CurrentScriptId = script.Id;
         CurrentScriptPath = script.FullPath;
     }
@@ -1088,6 +1098,7 @@ public partial class PlayerViewModel : ObservableObject
 
     private int _videoLookups;
     private bool _loadFailed;
+    private bool _pathMoved; // the open video or its script has another path than the one that was loaded
 
     private async Task<QueueItem> LookUpVideoAsync(string videoPath)
     {
@@ -1540,6 +1551,7 @@ public partial class PlayerViewModel : ObservableObject
         ClearMediaError();
         _opening = (item, paused, stops);
         _loadFailed = false;
+        _pathMoved = false;
         try
         {
             await _dispatcher.SendAsync(new LoadMediaCommand(

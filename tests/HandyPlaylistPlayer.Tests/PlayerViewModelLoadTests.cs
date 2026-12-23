@@ -545,6 +545,42 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         finally { File.Delete(file); File.Delete(script); File.Delete(opened); }
     }
 
+    /// <summary>A scan kept the number of a renamed video, and Play went on to fail with "Video file not found".</summary>
+    [Fact]
+    public async Task ARenamedVideo_KeepsItsNumber_AndPlayOpensItAtItsNewPath()
+    {
+        var time = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        var item = Item(1);
+        (item.Video.FileSize, item.Video.ModifiedAt) = (5, time);
+        item.Script = new MediaItem { Id = 2, FullPath = "/v/1.funscript", Filename = "1", Extension = ".funscript", FileSize = 3, ModifiedAt = time, IsScript = true };
+        avalonia.RunOnUiThread(() => { queue.Enqueue([item]); queue.JumpTo(0); });
+        await Pump();
+        _coordinator.State.Returns(PlaybackState.Stopped);
+        _dispatcher.ClearReceivedCalls();
+        _media.GetByIdsAsync(default!).ReturnsForAnyArgs(
+        [
+            new MediaItem { Id = 1, FullPath = "/v/new.mp4", Filename = "new", Extension = ".mp4", FileSize = 5, ModifiedAt = time },
+            new MediaItem { Id = 2, FullPath = "/v/new.funscript", Filename = "new", Extension = ".funscript", FileSize = 3, ModifiedAt = time, IsScript = true },
+        ]);
+
+        Task followed = null!;
+        avalonia.RunOnUiThread(() => followed = _player.FollowQueueAfterScanAsync());
+        await Done(followed);
+        await Pump();
+
+        Assert.Equal("/v/new.mp4", queue.Items[0].Video.FullPath);
+        Assert.Equal("/v/new.mp4", _player.CurrentVideoPath);
+        Assert.Equal("/v/new.funscript", _player.CurrentScriptPath);
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+
+        avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
+        await LoadSent();
+        await _dispatcher.Received(1).SendAsync(
+            Arg.Is<LoadMediaCommand>(c => c.VideoPath == "/v/new.mp4" && c.ScriptPath == "/v/new.funscript"), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>The library was copied to another drive and the old folder removed: the copies were not found.</summary>
     [Fact]
     public async Task AQueuedVideo_WhoseRowIsGone_TakesTheCopy_WhileTheOldFileIsStillThere()

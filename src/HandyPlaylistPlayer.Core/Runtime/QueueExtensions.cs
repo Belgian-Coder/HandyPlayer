@@ -1,6 +1,7 @@
 using HandyPlaylistPlayer.Core.Services;
 using HandyPlaylistPlayer.Core.Features.Library;
 using HandyPlaylistPlayer.Core.Interfaces;
+using HandyPlaylistPlayer.Core.Models;
 
 namespace HandyPlaylistPlayer.Core.Runtime;
 
@@ -12,7 +13,15 @@ public static class QueueExtensions
     {
         var ids = queue.Items.Select(q => q.Video.Id).Where(id => id > 0).Distinct().ToList();
         if (ids.Count == 0) return;
-        var there = (await Task.Run(() => library.GetByIdsAsync(ids))).Select(m => m.Id).ToHashSet();
+        var wanted = ids.Concat(queue.Items.Select(q => q.Script?.Id ?? 0).Where(id => id > 0)).Distinct().ToList();
+        var rows = (await Task.Run(() => library.GetByIdsAsync(wanted))).ToDictionary(m => m.Id);
+        var there = ids.Where(rows.ContainsKey).ToHashSet();
+        // A renamed file keeps its number: only its path changed.
+        foreach (var item in queue.Items)
+        {
+            if (Renamed(item.Video) is { } video) item.Video = video;
+            if (item.Script is { } old && Renamed(old) is { } script) item.Script = script;
+        }
         var current = queue.CurrentItem;
         foreach (var item in queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToList())
             // Moved, or copied and the old folder removed. A copy that is queued already is not queued a second time,
@@ -30,5 +39,12 @@ public static class QueueExtensions
             }
         var gone = queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToHashSet();
         if (gone.Count > 0 && !keepGone) queue.Remove(gone);
+
+        // The size and the name or time too: SQLite can give the number of a removed row to another file.
+        MediaItem? Renamed(MediaItem file) =>
+            file.Id > 0 && rows.TryGetValue(file.Id, out var row) && row.FullPath != file.FullPath && row.FileSize == file.FileSize
+            && (LibraryIndexer.IsSameTime(row, file)
+                || !file.IsScript && string.Equals(row.Filename, file.Filename, StringComparison.OrdinalIgnoreCase))
+                ? row : null;
     }
 }
