@@ -3,6 +3,14 @@
 ## New in 1.1.24
 
 - A scan keeps your saved place, watched marks, history, playlists, pairings and offsets when a file is gone. Such a file is listed under Fix Missing, and has its data again when it is back.
+- Settings export and import now include the movement range, speed limit and other script settings.
+- The arrow keys no longer change the hidden sliders of closed Script settings.
+- In HSSP, connecting no longer resets the stroke range that is set on the Handy itself.
+- In HSSP, Pause and Stop stop the device before the video player answers.
+- A Play that fails after Emergency Stop leaves the device where it is.
+- A slow drive no longer holds up the window while a script is read.
+- A renamed video plays from its new place; a queue keeps its missing videos.
+- Fixes for reordering playlists with missing videos, deleting files that were replaced, arrow keys in Statistics and Fix Missing on slow drives.
 
 # HandyPlayer 1.1.23
 
