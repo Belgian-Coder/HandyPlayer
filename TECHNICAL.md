@@ -404,11 +404,13 @@ Migration system: `DatabaseMigrator` reads `schema_version` table, applies pendi
 
 **Missing files (since 1.1.24):** a scan never deletes a row that holds user data (saved place, watched mark, history, playlist place, manual pairing or offset). It sets `media_files.missing_since`; the file is listed under Fix Missing and skipped in playback, pairing and upload. The column is added without raising the schema version, so 1.1.23 still opens the database.
 
+**Videos follow their content.** When the path of a video holds other content, or a second file holds a video's size and time, the scan decides after all folders are read. A row moves to the file only when exactly one video row and one such file have that size and time, and every script file of the library still holds its own content (`LibraryIndexer.FollowContentAsync`). Scripts never move. A row that loses its path stays as missing.
+
 **File identity, not built yet.** Target rule: a file is its kind, size and modified time (2 s); the path only says where it was last seen, and when unsure nothing moves. Remaining steps, each shippable alone:
 
 1. Spelling: exact path first; ignore case only for a single match with the same size and time.
 2. One pure matcher that makes a plan, applied in one transaction; it replaces the case-rename, held-file and moved-file passes and only moves to free paths.
-3. Occupied paths: two files swapping names, or one renamed over another.
+3. Occupied paths: done for videos (above).
 4. The same matcher for Remove folder and for the search for a moved queued video.
 5. Folder playlists. 6. Volume id, only if still wanted.
 

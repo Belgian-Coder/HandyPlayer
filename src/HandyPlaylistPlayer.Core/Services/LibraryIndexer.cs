@@ -32,6 +32,13 @@ public class LibraryIndexer(
 
         var before = await ReadLibraryAsync();
         if (await ReadRootAsync(root, roots, before, progress, ct) is not { } scanned) return;
+        // Content of another video is here now: only the scan of everything can tell where each one went.
+        if (root.IsEnabled && scanned.Deferred.Concat(scanned.Held).Any(f => RowsWithContentOf(before, f).Any(r => r.FullPath != f.FullPath)))
+        {
+            await ScanAllAsync(progress, ct);
+            return;
+        }
+        await UpsertAsync(scanned.Deferred);
         // A file of another folder that is now here: only the scan of everything can give its data to it. Without that
         // it would be a known file from now on, and that scan would remove its old row.
         if (root.IsEnabled && await IsFromAnotherFolderAsync(root, scanned.Held))
@@ -73,6 +80,9 @@ public class LibraryIndexer(
 
         // Only when every folder is read: a video can have moved from one library folder to another.
         var held = scanned.SelectMany(r => r.Held).ToList();
+        var deferred = scanned.SelectMany(r => r.Deferred).ToList();
+        await FollowContentAsync([.. scanned], before, deferred, held);
+        await UpsertAsync(deferred);
         var failed = new List<ScannedRoot>();
         foreach (var read in scanned.OrderBy(r => r.Root.Id))
             if (!await CleanUpRootAsync(read, before, held, ct)) failed.Add(read);
@@ -87,20 +97,70 @@ public class LibraryIndexer(
         var waiting = new HashSet<(bool, long, string)>();
         foreach (var read in failed)
             waiting.UnionWith((await mediaRepo.GetByLibraryRootAsync(read.Root.Id)).Where(r => !read.Found.Contains(r.FullPath)).Select(KeyOf));
-        foreach (var batch in held.Where(h => !waiting.Contains(KeyOf(h))).Chunk(50)) await mediaRepo.UpsertBatchAsync(batch);
+        await UpsertAsync(held.Where(h => !waiting.Contains(KeyOf(h))));
     }
+
+    private async Task UpsertAsync(IEnumerable<MediaItem> files)
+    {
+        foreach (var batch in files.Chunk(50)) await mediaRepo.UpsertBatchAsync(batch);
+    }
+
+    private static IEnumerable<MediaItem> RowsWithContentOf(LibraryBefore before, MediaItem file) =>
+        file.IsScript || file.FileSize is not > 0 ? [] : before.VideosBySize[file.FileSize.Value].Where(r => IsSameTime(r, file));
+
+    /// <summary>
+    /// Videos that swapped names, were renamed over another one or made room for a new file: the row, with all its data,
+    /// goes to the path that has its size and time now. Only when exactly one row and one file have them, and every
+    /// script file still holds its own content, so a video never ends up beside a script that moved too.
+    /// </summary>
+    /// <param name="deferred">Files at the path of a row with other content, and copies. What moved leaves it.</param>
+    private async Task FollowContentAsync(List<ScannedRoot> scanned, LibraryBefore before, List<MediaItem> deferred, List<MediaItem> held)
+    {
+        var files = deferred.Concat(held).Where(f => !f.IsScript).ToList();
+        var changed = deferred.Where(f => before.VideoAt.ContainsKey(f.FullPath)).Select(f => f.FullPath).ToHashSet(StringComparer.Ordinal);
+        var moves = new List<(int Id, MediaItem To)>();
+        foreach (var file in files)
+        {
+            if (RowsWithContentOf(before, file).Take(2).ToList() is not [var row] || row.FullPath == file.FullPath) continue;
+            if (files.Count(f => f.FileSize == file.FileSize && IsSameTime(f, file)) > 1) continue;
+            // A plain rename is left to the passes below. A folder that was not read says nothing about its videos.
+            if (!changed.Contains(file.FullPath) && !changed.Contains(row.FullPath)) continue;
+            if (scanned.All(s => s.Root.Id != row.LibraryRootId) || (!changed.Contains(row.FullPath) && fileSystem.File.Exists(row.FullPath))) continue;
+            moves.Add((row.Id, file));
+        }
+        if (moves.Count == 0 || !before.Scripts.All(IsUnchanged)) return;
+
+        await mediaRepo.MoveAsync(moves, []);
+        var moved = moves.Select(m => m.To).ToHashSet();
+        deferred.RemoveAll(moved.Contains);
+        held.RemoveAll(moved.Contains);
+        logger.LogInformation("{Count} videos are at another path; their data went with them", moves.Count);
+    }
+
+    private bool IsUnchanged(MediaItem row) => SizeOf(row.FullPath) == row.FileSize && HasTimeOf(row.FullPath, row);
 
     /// <summary>The library as it was before the scan.</summary>
     /// <param name="Paths">A path that is not in it is a new file, or an old one with a new name.</param>
     /// <param name="ByKey">The paths of the files of the same kind and size.</param>
     /// <param name="Missing">Rows marked missing, by their path; on Windows and macOS in any case of letters.</param>
-    private sealed record LibraryBefore(HashSet<string> Paths, ILookup<(bool, long, string), string> ByKey, ILookup<string, MediaItem> Missing);
+    private sealed record LibraryBefore(HashSet<string> Paths, ILookup<(bool, long, string), string> ByKey, ILookup<string, MediaItem> Missing)
+    {
+        /// <summary>The videos that were there, by their path.</summary>
+        public required Dictionary<string, MediaItem> VideoAt { get; init; }
+        public required ILookup<long, MediaItem> VideosBySize { get; init; }
+        public required List<MediaItem> Scripts { get; init; }
+    }
 
     private async Task<LibraryBefore> ReadLibraryAsync()
     {
         var rows = await mediaRepo.GetAllAsync() ?? [];
         return new(rows.Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal), rows.Where(m => m.FileSize > 0).ToLookup(KeyOf, m => m.FullPath),
-            rows.Where(m => m.MissingSince != null && m.FileSize != null && m.ModifiedAt != null).ToLookup(m => m.FullPath, PathComparer));
+            rows.Where(m => m.MissingSince != null && m.FileSize != null && m.ModifiedAt != null).ToLookup(m => m.FullPath, PathComparer))
+        {
+            VideoAt = rows.Where(m => !m.IsScript && m.MissingSince == null && m.FileSize > 0 && m.ModifiedAt != null).ToDictionary(m => m.FullPath, StringComparer.Ordinal),
+            VideosBySize = rows.Where(m => !m.IsScript && m.FileSize > 0).ToLookup(m => m.FileSize!.Value),
+            Scripts = rows.Where(m => m.IsScript && m.MissingSince == null).ToList()
+        };
     }
 
     private static (bool, long, string) KeyOf(MediaItem file) => (file.IsScript, file.FileSize ?? 0, file.Extension.ToLowerInvariant());
@@ -109,7 +169,7 @@ public class LibraryIndexer(
     /// <param name="Held">New files that can be a file of the library with another name or folder. Such a row
     /// gets the new path. Until then they stay out of the library: a scan that breaks off must not leave them there as known files.</param>
     private sealed record ScannedRoot(LibraryRoot Root, DateTime Started, HashSet<string> Found, List<string> UnreadableDirs,
-        List<(string Dir, string ReadAs)> RepeatedDirs, HashSet<string> InUse, List<MediaItem> Held);
+        List<(string Dir, string ReadAs)> RepeatedDirs, HashSet<string> InUse, List<MediaItem> Held, List<MediaItem> Deferred);
 
     /// <summary>Null when the folder could not be read; then nothing of it may be removed.</summary>
     private async Task<ScannedRoot?> ReadRootAsync(
@@ -169,6 +229,7 @@ public class LibraryIndexer(
             const int batchSize = 50;
             var batch = new List<MediaItem>(batchSize);
             var held = new List<MediaItem>();
+            var deferred = new List<MediaItem>();
             var here = mediaFiles.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
 
             foreach (var (filePath, ext) in mediaFiles)
@@ -204,7 +265,12 @@ public class LibraryIndexer(
                     bool isKnown;
                     lock (before.Paths) isKnown = before.Paths.Contains(filePath); // folders are read beside each other
                     var isHeld = !isKnown && !recased.Contains(filePath) && before.ByKey[KeyOf(item)].Any(p => !here.Contains(p));
-                    (isHeld ? held : batch).Add(item);
+                    // Other content at the path of a video, or a second file with the content of one: it waits until all
+                    // folders are read, so that no row is overwritten before it is known where its file went.
+                    var isDeferred = !isHeld && !item.IsScript && (before.VideoAt.TryGetValue(filePath, out var old)
+                        ? old.FileSize != item.FileSize || !IsSameTime(old, item)
+                        : !isKnown && !recased.Contains(filePath) && RowsWithContentOf(before, item).Any());
+                    (isHeld ? held : isDeferred ? deferred : batch).Add(item);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -229,10 +295,10 @@ public class LibraryIndexer(
                 await mediaRepo.UpsertBatchAsync(batch);
                 processedCount += batch.Count;
             }
-            processedCount += held.Count;
+            processedCount += held.Count + deferred.Count;
             progress?.Report(new ScanProgress(totalFiles, processedCount + errorCount, errorCount, null, errorFiles));
 
-            return new ScannedRoot(root, started, discoveredPaths, unreadableDirs, repeatedDirs, inUse, held);
+            return new ScannedRoot(root, started, discoveredPaths, unreadableDirs, repeatedDirs, inUse, held, deferred);
         }
         catch (Exception ex) { await ScanFailedAsync(root, ex); return null; }
     }
@@ -252,7 +318,7 @@ public class LibraryIndexer(
     /// <returns>False when it failed.</returns>
     private async Task<bool> CleanUpRootAsync(ScannedRoot scanned, LibraryBefore before, List<MediaItem> held, CancellationToken ct)
     {
-        var (root, started, discoveredPaths, unreadableDirs, repeatedDirs, inUse, _) = scanned;
+        var (root, started, discoveredPaths, unreadableDirs, repeatedDirs, inUse, _, _) = scanned;
         try
         {
             // Preserve existing entries inside folders that could not be read.

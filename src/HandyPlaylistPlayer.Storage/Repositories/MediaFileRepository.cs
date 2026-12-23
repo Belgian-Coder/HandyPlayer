@@ -395,6 +395,18 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var transaction = conn.BeginTransaction(deferred: false);
+        // First every row that is at a new path now, also one that moves itself: two videos can swap. It stays as a
+        // missing one, unless it gets a path below.
+        foreach (var (id, to) in renamed)
+        {
+            await using var park = conn.CreateCommand();
+            park.Transaction = transaction;
+            park.CommandText = "UPDATE media_files SET full_path = full_path || char(31) || id, missing_since = COALESCE(missing_since, @now) WHERE full_path = @path AND id <> @id";
+            park.Parameters.AddWithValue("@path", to.FullPath);
+            park.Parameters.AddWithValue("@now", DateTime.UtcNow.ToString("o"));
+            park.Parameters.AddWithValue("@id", id);
+            await park.ExecuteNonQueryAsync();
+        }
         foreach (var (id, to) in renamed)
         {
             await using var rename = conn.CreateCommand();
