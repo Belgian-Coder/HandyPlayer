@@ -175,9 +175,10 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
   self-hosted `build-dispatch` runner runs `build.yml`: each target is packaged
   once and uploaded where the target supports upload. Tagging and pushing are
   covered by Standing approval; every existing release gate still applies.
-- **All release steps in one command:** `python -B eng/ship.py` (about 12 minutes, in the background).
-  It validates, pushes main, tags, waits for the build, publishes and runs the start test, and stops at
-  the first failure. Run it again to continue.
+- **All release steps in one command:** `python -B eng/ship.py` (about 15 minutes, in the background).
+  It runs the script tests, builds the benchmarks, validates, pushes main, tags, waits for the build, runs the start
+  test on the draft, publishes and tests again, and stops at the first failure. Run it again to continue. After a change
+  to a `publish-*` script, first run `python -B eng/build.py package --target <name>`: a tag that is pushed stays.
 - **Publish.** The tag build only makes two drafts. When both exist, run
   `python -B eng/publish-release.py <version>` (about 1 minute; checks every hash), then
   `pwsh -NoProfile -File eng/smoke-windows.ps1 -Version <version>` (about 15 seconds;
