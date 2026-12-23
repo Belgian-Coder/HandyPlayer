@@ -1589,8 +1589,12 @@ public partial class PlayerViewModel : ObservableObject
     private string? _deviceProblem;
 
     /// <summary>For another video or script. A lost connection stays lost, so that message stays.</summary>
-    private void ClearMediaError() =>
-        ErrorText = _coordinator.DeviceState == DeviceConnectionState.Error ? _deviceProblem ?? string.Empty : string.Empty;
+    private void ClearMediaError() => ErrorText = _coordinator.DeviceState == DeviceConnectionState.Error
+        ? _deviceProblem ?? string.Empty
+        : OverrideControls.RestoreFailed ? ScriptSettingsNotRead : string.Empty; // a load must not take it away
+
+    private const string ScriptSettingsNotRead =
+        "The range and speed limit of the last time could not be read. Check them under Script before you play.";
 
     /// <summary>Shows what is wrong with the device, and removes the text by itself when it is solved.</summary>
     private void ShowDeviceProblem(string? text)
@@ -1611,7 +1615,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         await OverrideControls.SettingsRestored;
         if (OverrideControls.RestoreFailed)
-            ErrorText = "The range and speed limit of the last time could not be read. Check them under Script before you play.";
+            ErrorText = ScriptSettingsNotRead;
     }
 
     private void ShowError(Exception ex, string context)
