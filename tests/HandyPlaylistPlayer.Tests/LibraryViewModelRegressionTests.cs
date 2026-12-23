@@ -880,6 +880,56 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         finally { File.Delete(file); }
     }
 
+    /// <summary>With the drive off, the restored queue skipped to the last video and saved that as the place.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the file was deleted: the next one, as before
+    public void RestoredQueue_DoesNotSkipOn_WhileTheDriveIsAway(bool away)
+    {
+        var folder = Directory.CreateTempSubdirectory("hp-restore-").FullName;
+        var there = Path.Combine(folder, "2.mp4");
+        File.WriteAllText(there, "video");
+        try
+        {
+            _avalonia.RunOnUiThread(() =>
+            {
+                var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>
+                {
+                    [SettingKeys.RestoreQueueOnStartup] = "true",
+                    [SettingKeys.QueueState] = """{"VideoIds":[1,2],"CurrentIndex":0,"WasPlaying":false}""",
+                });
+                var root = away ? Path.Combine(folder, "unplugged") : folder;
+                var first = new MediaItem { Id = 1, LibraryRootId = 3, FullPath = Path.Combine(root, "1.mp4"), Filename = "1.mp4" };
+                var second = new MediaItem { Id = 2, FullPath = there, Filename = "2.mp4" };
+                dispatcher.SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == first.FullPath), Arg.Any<CancellationToken>())
+                    .Returns(Task.FromException<Unit>(new FileNotFoundException("not there")));
+                var media = Substitute.For<IMediaFileRepository>();
+                media.GetByIdsAsync(default!).ReturnsForAnyArgs([first, second]);
+                var roots = Substitute.For<ILibraryRootRepository>();
+                roots.GetAllAsync().Returns([new LibraryRoot { Id = 3, Path = root }]);
+                var queue = new QueueService();
+                var coordinator = Substitute.For<IPlaybackCoordinator>();
+                var mpv = Substitute.For<IVideoPlayer>();
+                mpv.GetTracks().Returns(new List<MpvTrack>());
+                var player = new PlayerViewModel(dispatcher, coordinator, queue, ViewModelTestHelpers.CreateHandy(), mpv,
+                    new OverrideControlsViewModel(coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
+                    new QueuePanelViewModel(queue, dispatcher), media,
+                    Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance, rootRepo: roots);
+                var main = new MainViewModel(player, CreateLibraryVm().Vm, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher, media, queue,
+                    new LibraryWatcher(roots, dispatcher, NullLogger<LibraryWatcher>.Instance), coordinator, NullLogger<MainViewModel>.Instance);
+                main.CancelStartupScan();
+
+                WaitFor(main.RestoreQueueOnStartupAsync(0));
+                Waits.Block(() => away ? player.ErrorText.Length > 0 : queue.CurrentIndex == 1 && !player.IsLoading, "the restored video",
+                    () => Dispatcher.UIThread.RunJobs());
+
+                Assert.Equal(away ? 0 : 1, queue.CurrentIndex);
+                dispatcher.Received(away ? 0 : 1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == there), Arg.Any<CancellationToken>());
+            });
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
     [Theory]
     [InlineData(9)]
     [InlineData(7)] // no scan found it yet: the same number with the new path

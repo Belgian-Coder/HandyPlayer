@@ -23,6 +23,7 @@ using HandyPlaylistPlayer.Core.Features.Library.ToggleWatched;
 using HandyPlaylistPlayer.Core.Features.Library;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Runtime;
+using HandyPlaylistPlayer.Core.Services;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Devices.HandyApi;
 using HandyPlaylistPlayer.Media.Mpv;
@@ -40,6 +41,7 @@ public partial class PlayerViewModel : ObservableObject
     private readonly IVideoPlayer _mpvAdapter;
     private readonly IMediaFileRepository _mediaFileRepo;
     private readonly IPlaybackHistoryRepository _historyRepo;
+    private readonly ILibraryRootRepository? _rootRepo;
     private readonly IPairingRepository? _pairingRepo;
     private readonly ILogger<PlayerViewModel> _logger;
     private volatile bool _isSeeking;
@@ -283,9 +285,11 @@ public partial class PlayerViewModel : ObservableObject
         IMediaFileRepository mediaFileRepo,
         IPlaybackHistoryRepository historyRepo,
         ILogger<PlayerViewModel> logger,
-        IPairingRepository? pairingRepo = null)
+        IPairingRepository? pairingRepo = null,
+        ILibraryRootRepository? rootRepo = null)
     {
         _dispatcher = dispatcher;
+        _rootRepo = rootRepo;
         _coordinator = coordinator;
         _queue = queue;
         _handyClient = handyClient;
@@ -518,6 +522,8 @@ public partial class PlayerViewModel : ObservableObject
                 if (_queue.IsRemovingCurrent && !PlaysOrOpensAVideo) LoadNextItemPaused = true;
                 var paused = LoadNextItemPaused;
                 var stops = _coordinator.StopCount;
+                var keepIfAway = KeepNextItemIfAway;
+                KeepNextItemIfAway = false;
                 try
                 {
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
@@ -542,8 +548,9 @@ public partial class PlayerViewModel : ObservableObject
                     // Auto-skip to next track if file is missing, but limit to prevent infinite loop
                     // Not on the UI thread: for a network folder that is gone the answer can take a long time.
                     var isMissing = !await Task.Run(() => File.Exists(item.Video.FullPath));
+                    var isKept = isMissing && keepIfAway && await IsAwayAsync(item.Video);
                     if (!ReferenceEquals(_queue.CurrentItem, item)) return; // the user chose another one meanwhile
-                    if (isMissing && skipCount < _queue.Items.Count)
+                    if (isMissing && !isKept && skipCount < _queue.Items.Count)
                     {
                         skipCount++;
                         _skipped = skipped == null ? item.Video.Filename : $"{skipped}, {item.Video.Filename}";
@@ -551,9 +558,11 @@ public partial class PlayerViewModel : ObservableObject
                             StatusText = "File not found — skipping");
                         // A session that was closed paused, or a stop meanwhile, must not start the next video by itself.
                         LoadNextItemPaused = paused || _coordinator.StopCount != stops;
+                        KeepNextItemIfAway = keepIfAway;
                         if (_queue.Next(byUser: true) == null) // not the same missing file again
                         {
                             LoadNextItemPaused = false;
+                            KeepNextItemIfAway = false;
                             _skipped = null;
                             ShowError(ex, "Playback failed");
                         }
@@ -577,6 +586,26 @@ public partial class PlayerViewModel : ObservableObject
         };
 
         SafeFireAndForget(LoadSeekStepAsync());
+    }
+
+    /// <summary>
+    /// Set for the video that was open the last time: while its drive or folder is away, it keeps its place in the queue.
+    /// </summary>
+    internal bool KeepNextItemIfAway { get; set; }
+
+    private async Task<bool> IsAwayAsync(MediaItem video)
+    {
+        if (_rootRepo == null) return false;
+        try
+        {
+            var roots = await Task.Run(() => _rootRepo.GetAllAsync()) ?? [];
+            return await Task.Run(() => new GoneDrives(roots).Hold(video));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to check the drive of {Path}", video.FullPath);
+            return false;
+        }
     }
 
     private bool PlaysOrOpensAVideo => (IsRunning(_coordinator.State) && !_coordinator.IsPatternMode)

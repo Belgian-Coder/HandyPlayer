@@ -226,6 +226,7 @@ public partial class MainViewModel : ObservableObject
                     // Videos that are gone must not move the position: count those before it that are still there.
                     var index = videoIds.Take(currentIndex).Count(mediaMap.ContainsKey);
                     // Shuffle can be on already, and then the videos came in another order.
+                    _playerViewModel.KeepNextItemIfAway = true;
                     _queue.JumpTo(_queue.Items.IndexOf(queueItems[Math.Min(index, queueItems.Count - 1)]));
                 }
             }
