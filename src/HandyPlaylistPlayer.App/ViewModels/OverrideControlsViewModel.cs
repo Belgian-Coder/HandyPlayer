@@ -82,6 +82,9 @@ public partial class OverrideControlsViewModel : ObservableObject
     private Task _writing = Task.CompletedTask;
     /// <summary>The range and speed limit of the last time could not be read.</summary>
     internal bool RestoreFailed { get; private set; }
+    /// <summary>The last write of the range and speed limit failed.</summary>
+    internal bool NotSaved { get; private set; }
+    internal event Action? NotSavedChanged;
 
     /// <summary>
     /// A range and a speed limit were gone after a restart, and the device moved further and faster than the user had chosen.
@@ -145,12 +148,17 @@ public partial class OverrideControlsViewModel : ObservableObject
     private async Task WriteAsync(string json, string before)
     {
         // Closing the app waits for this on the UI thread, so the rest must not need that thread.
+        var failed = false;
         try { await Task.Run(() => _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ScriptSettings, json))).ConfigureAwait(false); }
         catch (Exception ex)
         {
+            failed = true;
             _savedJson = before; // tried again at the next change
             _logger.LogWarning(ex, "The script settings could not be saved");
         }
+        if (failed == NotSaved) return;
+        NotSaved = failed;
+        NotSavedChanged?.Invoke();
     }
 
     private async Task SaveSettingsSoonAsync()

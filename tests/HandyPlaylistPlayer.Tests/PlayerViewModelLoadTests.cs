@@ -559,6 +559,26 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.False(onWindowThread);
     }
 
+    /// <summary>The range was not kept, and after a restart the device used the old, wider one without a word.</summary>
+    [Fact]
+    public async Task ScriptSettingsThatCannotBeSaved_AreSaid_UntilASaveWorks()
+    {
+        _dispatcher.SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<HandyPlaylistPlayer.Core.Dispatching.Unit>(new IOException("full")),
+                Task.FromResult(default(HandyPlaylistPlayer.Core.Dispatching.Unit)));
+        CreateViewModel();
+        await Pump();
+
+        avalonia.RunOnUiThread(() => _player.OverrideControls.RangeMax = 70);
+        await _player.OverrideControls.SaveSettingsAsync();
+        await Pump();
+        Assert.Contains("could not be saved", _player.ErrorText);
+
+        await _player.OverrideControls.SaveSettingsAsync(); // tried again
+        await Pump();
+        Assert.Equal("", _player.ErrorText);
+    }
+
     /// <summary>The range and the speed limit were not read: the defaults must not be saved over them.</summary>
     [Fact]
     public async Task ScriptSettingsThatCannotBeRead_AreNotOverwritten_AndItIsSaid()

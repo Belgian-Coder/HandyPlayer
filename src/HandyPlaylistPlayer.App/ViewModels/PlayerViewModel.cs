@@ -278,6 +278,11 @@ public partial class PlayerViewModel : ObservableObject
         _mpvAdapter = mpvAdapter;
         OverrideControls = overrideControls;
         _ = WarnWhenScriptSettingsWereNotReadAsync();
+        OverrideControls.NotSavedChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (OverrideControls.NotSaved) ErrorText = ScriptSettingsNotSaved;
+            else if (ErrorText == ScriptSettingsNotSaved) ClearMediaError();
+        });
         // A user-driven offset change (slider, nudge, preset with an offset) pins the offset:
         // the adaptive RTT loop must not overwrite an explicit user choice. Programmatic applications
         // go through ApplyOffset, which sets the pin state explicitly and suppresses this handler.
@@ -1648,7 +1653,13 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>For another video or script. A lost connection stays lost, so that message stays.</summary>
     private void ClearMediaError() => ErrorText = _coordinator.DeviceState == DeviceConnectionState.Error
         ? _deviceProblem ?? string.Empty
-        : OverrideControls.RestoreFailed ? ScriptSettingsNotRead : string.Empty; // a load must not take it away
+        : ScriptSettingsWarning; // a load must not take it away
+
+    private string ScriptSettingsWarning => OverrideControls.NotSaved ? ScriptSettingsNotSaved
+        : OverrideControls.RestoreFailed ? ScriptSettingsNotRead : string.Empty;
+
+    private const string ScriptSettingsNotSaved =
+        "The range and speed limit could not be saved. After a restart the older ones are used: check them under Script.";
 
     private const string ScriptSettingsNotRead =
         "The range and speed limit of the last time could not be read. Check them under Script before you play. Changes may not be kept after a restart.";
@@ -1658,7 +1669,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         if (text != null) ErrorText = text;
         else if (_deviceProblem != null && ErrorText == _deviceProblem)
-            ErrorText = OverrideControls.RestoreFailed ? ScriptSettingsNotRead : string.Empty;
+            ErrorText = ScriptSettingsWarning;
         _deviceProblem = text;
     }
 

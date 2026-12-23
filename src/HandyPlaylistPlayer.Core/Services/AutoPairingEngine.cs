@@ -41,6 +41,9 @@ public partial class AutoPairingEngine(
             var videoNames = videos.SelectMany(v => new[] { v.Filename, v.Filename + v.Extension }
                 .Select(name => (Path.GetDirectoryName(v.FullPath) ?? "", name))).ToHashSet(DirectoryNameComparer.Instance);
 
+            var videoSizes = new Dictionary<(string Dir, string Name), long?>(DirectoryNameComparer.Instance);
+            foreach (var v in videos) videoSizes.TryAdd((Path.GetDirectoryName(v.FullPath) ?? "", v.Filename), v.FileSize);
+
             var videosNamed = new Lazy<Dictionary<string, int>>(() => videos
                 .CountBy(v => normalizer.Normalize(v.Filename + v.Extension)).ToDictionary(StringComparer.Ordinal));
 
@@ -51,7 +54,7 @@ public partial class AutoPairingEngine(
                 if (existingPairings.TryGetValue(video.Id, out var existing) && existing.IsManual)
                     continue;
 
-                var match = FindBestScriptMatch(video, scriptIndex, videoNames, videosNamed);
+                var match = FindBestScriptMatch(video, scriptIndex, videoNames, videosNamed, videoSizes);
                 if (match.HasValue)
                 {
                     savedOffsets.TryGetValue((video.Id, match.Value.Script.Id), out var savedOffset);
@@ -212,7 +215,7 @@ public partial class AutoPairingEngine(
     }
 
     private (MediaItem Script, double Confidence)? FindBestScriptMatch(MediaItem video, ScriptIndex scripts, HashSet<(string Dir, string Name)> videoNames,
-        Lazy<Dictionary<string, int>> videosNamed)
+        Lazy<Dictionary<string, int>> videosNamed, Dictionary<(string Dir, string Name), long?> videoSizes)
     {
         var videoDir = Path.GetDirectoryName(video.FullPath) ?? "";
 
@@ -245,11 +248,14 @@ public partial class AutoPairingEngine(
         if (elsewhere && sameFolderNorm != null && NumberOf(sameFolderNorm.Filename) == null && NumberOf(video.Filename) is { } number
             && scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename) is { } numbered && NumberOf(numbered.Filename) == number)
             return (numbered, 0.7);
-        if (sameFolderNorm != null)
+        // Nor does "Scene (2)" take the script of another video "Scene". A second download of one file has its size.
+        var ofAnother = sameFolderNorm != null && NumberOf(video.Filename) != null && NumberOf(sameFolderNorm.Filename) == null
+            && videoSizes.TryGetValue((videoDir, sameFolderNorm.Filename), out var size) && size != video.FileSize;
+        if (sameFolderNorm != null && !ofAnother)
             return (sameFolderNorm, 0.9);
 
         // Rule 3: Cross-folder, normalized
-        var crossFolder = elsewhere ? scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename) : null;
+        var crossFolder = elsewhere && !ofAnother ? scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename) : null;
         if (crossFolder != null)
             return (crossFolder, 0.7);
 

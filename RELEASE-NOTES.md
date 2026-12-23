@@ -5,6 +5,8 @@ Small fixes. No new dependencies.
 ## New in 1.1.20
 
 - The volume is that of the last time.
+- When the range and speed limit cannot be saved, the app says so.
+- A video with a number does not take the script of another video of the same name without one.
 - In full screen the controls no longer fade away while the mouse rests on them.
 - A queued file that is not found is named when the next one starts.
 - Opening another script shows the right audio and subtitle choice.
