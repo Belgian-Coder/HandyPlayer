@@ -838,7 +838,7 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     /// <summary>A stop did not reach the device, so it can still move while the player is paused.</summary>
-    public bool IsDeviceStopMissing => _handyClient.IsAnyStopMissing;
+    public bool IsDeviceStopMissing => _handyClient.IsStopMissing;
 
     /// <summary>Also on its way down after a pause.</summary>
     public bool IsDeviceMoving => _handyClient.IsDeviceMoving;
@@ -942,7 +942,7 @@ public partial class PlayerViewModel : ObservableObject
         while (true)
         {
             await Task.Delay(TimeSpan.FromTicks(Math.Min(StopWarningDelay.Ticks, TimeSpan.TicksPerSecond / 2)));
-            if (_handyClient.IsAnyStopMissing) missing.Start();
+            if (_handyClient.IsStopMissing) missing.Start();
             else
             {
                 missing.Reset();

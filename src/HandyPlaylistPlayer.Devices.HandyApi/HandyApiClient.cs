@@ -448,9 +448,6 @@ public class HandyApiClient : IDeviceBackend
         get { lock (_hsspStateLock) return _deviceMayMove && !_hsspWanted; }
     }
 
-    /// <summary>Also a device that was left for another key before its stop arrived.</summary>
-    public bool IsAnyStopMissing => IsStopMissing || !_movingKeys.IsEmpty;
-
     /// <summary>As far as the app knows, also on the way down after a pause.</summary>
     public bool IsDeviceMoving => IsStopMissing || (_protocol == HandyProtocol.HDSP && IsStrokeRunning);
     private volatile int _reconnectsForStop; // slows down when the server keeps refusing only the stop
