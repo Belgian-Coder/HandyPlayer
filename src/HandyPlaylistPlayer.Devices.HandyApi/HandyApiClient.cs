@@ -119,6 +119,7 @@ public class HandyApiClient : IDeviceBackend
             // Another device: nothing of the old one counts for it.
             CancelReconnect();
             CancelLateStop(); // a stop that arrives for the old one says nothing about the next one
+            BeginStop(); // before the stop below: a play is now either counted as on its way, or never sent
             if (_deviceMayMove && _httpClient is { } oldDevice)
             {
                 _movingKeys[old] = true;
@@ -126,7 +127,6 @@ public class HandyApiClient : IDeviceBackend
                 _ = KeepStoppingAsync(oldDevice, () => _connectionKey != old, oldKey: old, CancellationToken.None, _playsInFlight);
                 _httpClient = null;
             }
-            BeginStop();
             CountLostMove(); // nobody knows where the other device is
             _playsInFlight = new int[1];
             _deviceMayMove = false;

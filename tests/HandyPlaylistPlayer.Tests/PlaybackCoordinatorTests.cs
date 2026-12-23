@@ -1372,4 +1372,26 @@ public class PlaybackCoordinatorTests
         Assert.NotEqual(stops, _coordinator.StopCount); // by this, whoever loaded it does not play it
         Assert.False(_coordinator.IsPatternMode);
     }
+
+    /// <summary>The loss comes while the video before the pattern is stopped: the pattern was not there yet.</summary>
+    [Fact]
+    public async Task APattern_WhoseVideoIsStillStopping_EndsWhenTheConnectionIsLost()
+    {
+        var stopping = new TaskCompletionSource();
+        _player.PauseAsync().Returns(stopping.Task);
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        var load = _coordinator.LoadPatternAsync(new FunscriptDocument
+        {
+            Actions = [new FunscriptAction(0, 0), new FunscriptAction(30_000, 100)]
+        });
+        var stops = _coordinator.StopCount;
+
+        RaiseConnection(DeviceConnectionState.Connecting);
+        stopping.SetResult();
+        await load;
+
+        Assert.NotEqual(stops, _coordinator.StopCount);
+        Assert.False(_coordinator.IsPatternMode);
+    }
 }
