@@ -497,7 +497,7 @@ public partial class PlaylistListViewModel : ObservableObject
                 sb.AppendLine(item.FullPath);
             }
             await File.WriteAllTextAsync(path, sb.ToString());
-            StatusText = $"Exported {items.Count} items to M3U";
+            StatusText = $"Exported {Plural.Of(items.Count, "item")} to M3U";
         }
         catch (Exception ex)
         {
@@ -527,7 +527,7 @@ public partial class PlaylistListViewModel : ObservableObject
             await Task.Run(async () => await _playlistRepo.AddItemsBatchAsync(await _playlistRepo.CreateAsync(playlistName), ids));
             await LoadAsync();
             StatusText = notFound.Count == 0
-                ? $"Imported {matched.Count} items into '{playlistName}'"
+                ? $"Imported {Plural.Of(matched.Count, "item")} into '{playlistName}'"
                 : $"Imported {matched.Count} of {matched.Count + notFound.Count} videos into '{playlistName}'";
         }
         catch (Exception ex)

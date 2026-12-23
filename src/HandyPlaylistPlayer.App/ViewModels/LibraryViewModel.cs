@@ -175,7 +175,7 @@ public partial class LibraryViewModel : ObservableObject
     private long _checkedAt;
 
     [ObservableProperty] private string _title = "Library";
-    private void UpdateTitle() => Title = $"Library - {Items.Count} items";
+    private void UpdateTitle() => Title = $"Library - {Plural.Of(Items.Count, "item")}";
 
     private bool _hasLook; // what the user chose the last time is shown; from now on a change is saved
     private static readonly string[] _sortColumns = ["Name", "Watched", "Script", "Duration", "Type", "Folder", "Date Added"];
@@ -623,7 +623,7 @@ public partial class LibraryViewModel : ObservableObject
                 foreach (var p in playlists) Playlists.Add(p);
             });
 
-            StatusText = $"Created '{playlistName}' with {ids.Count} items";
+            StatusText = $"Created '{playlistName}' with {Plural.Of(ids.Count, "item")}";
         }
         catch (Exception ex)
         {
@@ -647,7 +647,7 @@ public partial class LibraryViewModel : ObservableObject
             var skipped = itemsToAdd.Count - added;
             StatusText = skipped > 0
                 ? $"Added {added} to '{playlist.Name}' ({skipped} already in playlist)"
-                : $"Added {added} items to '{playlist.Name}'";
+                : $"Added {Plural.Of(added, "item")} to '{playlist.Name}'";
         }
         catch (Exception ex)
         {
@@ -908,7 +908,7 @@ public partial class LibraryViewModel : ObservableObject
         var queueItems = selected
             .Select(i => new QueueItem { Video = i.MediaItem, Script = scripts.GetValueOrDefault(i.MediaItem.Id) }).ToList();
         _queue.Enqueue(queueItems);
-        StatusText = $"Added {selected.Count} items to queue";
+        StatusText = $"Added {Plural.Of(selected.Count, "item")} to queue";
     }
 
     [RelayCommand]
@@ -932,7 +932,7 @@ public partial class LibraryViewModel : ObservableObject
                 item.IsWatched = watched;
             }
             _queuePanel.MarkWatched(selected.Select(i => i.MediaItem.Id).ToHashSet(), watched);
-            StatusText = $"Marked {selected.Count} items as {word}";
+            StatusText = $"Marked {Plural.Of(selected.Count, "item")} as {word}";
         }
         catch (Exception ex)
         {
@@ -964,8 +964,8 @@ public partial class LibraryViewModel : ObservableObject
             }
 
             var message = scriptCount > 0
-                ? $"Delete {selected.Count} items and {scriptCount} paired {(scriptCount == 1 ? "script" : "scripts")} from disk?\n\nThis cannot be undone. Their history and their places in playlists are removed too."
-                : $"Delete {selected.Count} items from disk?\n\nThis cannot be undone. Their history and their places in playlists are removed too.";
+                ? $"Delete {Plural.Of(selected.Count, "item")} and {scriptCount} paired {(scriptCount == 1 ? "script" : "scripts")} from disk?\n\nThis cannot be undone. Their history and their places in playlists are removed too."
+                : $"Delete {Plural.Of(selected.Count, "item")} from disk?\n\nThis cannot be undone. Their history and their places in playlists are removed too.";
             if (ConfirmAction != null && !await ConfirmAction(message))
                 return;
 
@@ -978,8 +978,8 @@ public partial class LibraryViewModel : ObservableObject
                 _thumbnailService.DeleteThumbnail(item.MediaItem.Id);
 
             StatusText = failedCount > 0
-                ? $"Deleted {deleted.Count} items, {failedCount} could not be deleted (in use, or the drive is not connected)"
-                : $"Deleted {deleted.Count} items";
+                ? $"Deleted {Plural.Of(deleted.Count, "item")}, {failedCount} could not be deleted (in use, or the drive is not connected)"
+                : $"Deleted {Plural.Of(deleted.Count, "item")}";
         }
         catch (Exception ex)
         {
@@ -1001,7 +1001,7 @@ public partial class LibraryViewModel : ObservableObject
             var skipped = selected.Count - added;
             StatusText = skipped > 0
                 ? $"Added {added} to '{playlist.Name}' ({skipped} already in playlist)"
-                : $"Added {added} items to '{playlist.Name}'";
+                : $"Added {Plural.Of(added, "item")} to '{playlist.Name}'";
         }
         catch (Exception ex)
         {

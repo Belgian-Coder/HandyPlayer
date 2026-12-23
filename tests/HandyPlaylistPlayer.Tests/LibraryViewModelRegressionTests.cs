@@ -1170,7 +1170,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.NotNull(confirmText);
             Assert.Contains("2 items", confirmText);
             Assert.Contains("1 paired script", confirmText);
-            Assert.Equal("Deleted 1 items, 1 could not be deleted (in use, or the drive is not connected)", vm.StatusText);
+            Assert.Equal("Deleted 1 item, 1 could not be deleted (in use, or the drive is not connected)", vm.StatusText);
         });
     }
 
