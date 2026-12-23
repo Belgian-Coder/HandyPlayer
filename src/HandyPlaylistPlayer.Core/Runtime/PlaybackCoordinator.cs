@@ -411,7 +411,6 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _loadLock.Release();
         if (!IsLatest(intent)) return;
         if (_pattern == null && _isVideoForgotten) return; // also a Play that waited for a pattern that was stopped
-        _isEmergencyStopped = false;
 
         if (_pattern is { } pattern)
         {
@@ -420,11 +419,19 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
         else if (_mediaPlayer != null)
         {
-            await _mediaPlayer.PlayAsync();
+            try { await _mediaPlayer.PlayAsync(); }
+            catch
+            {
+                // Nothing plays. What played before the call keeps its request: its device must still be stopped.
+                if (IsLatest(intent) && State is not (PlaybackState.Playing or PlaybackState.Buffering)) _playRequested = false;
+                throw;
+            }
             // A pause or stop that ran just before this call must win.
             if (!_playRequested || _pattern != null) await _mediaPlayer.PauseAsync();
         }
-        if (!IsLatest(intent) || !DeviceShouldPlay) return; // stopped, or already at the end
+        if (!IsLatest(intent)) return; // stopped
+        _isEmergencyStopped = false; // only now: after a play that failed, a pause must not move the device
+        if (!DeviceShouldPlay) return; // already at the end
 
         // Before the device: a reconnect that finishes right now starts the device only when the state is "playing".
         SetState(PlaybackState.Playing);

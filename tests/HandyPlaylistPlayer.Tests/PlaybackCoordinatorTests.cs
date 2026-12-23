@@ -293,6 +293,24 @@ public class PlaybackCoordinatorTests
         Assert.Equal(PlaybackState.Stopped, _coordinator.State);
     }
 
+    /// <summary>The Play that failed took back the emergency stop, and the next pause or stop moved the device down.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AfterAnEmergencyStop_APlayThatFails_LeavesTheDeviceWhereItIs(bool stops)
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.EmergencyStopAsync();
+        _player.PlayAsync().Returns(Task.FromException(new IOException("the drive is gone")));
+        await Assert.ThrowsAsync<IOException>(() => _coordinator.PlayAsync());
+
+        await (stops ? _coordinator.StopAsync() : _coordinator.PauseAsync());
+        await _coordinator.PauseForSleepAsync(isBusy: false);
+
+        await _backend.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
+    }
+
     [Fact]
     public async Task EmergencyStop_MediaPlayerThrows_StillStopsDevice()
     {
