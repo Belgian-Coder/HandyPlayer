@@ -199,8 +199,11 @@ public sealed class PageFixTests(UiFixture ui)
     [InlineData(false)]
     public Task PlaylistRow_PlaysFromThere(bool withEnter) => ui.RunAsync(async d =>
     {
-        await d.ClickAsync("Nav.Playlists");
         var vm = d.Service<PlaylistListViewModel>();
+        vm.StatusText = "";
+        await d.ClickAsync("Nav.Playlists");
+        // The page loads in its own time, and that empties the list: fill it only after that.
+        await d.WaitUntilAsync(() => vm.StatusText.StartsWith("Playlists ("), "the playlists page is loaded");
         var queue = d.Service<HandyPlaylistPlayer.Core.Runtime.IQueueService>();
         var list = d.FindByName<ListBox>("PlaylistItemsList");
         var videos = new[] { 901, 902, 903 }.Select(id => new HandyPlaylistPlayer.Core.Models.MediaItem { Id = id, Filename = $"{id}", FullPath = $"X:/{id}.mp4" }).ToList();

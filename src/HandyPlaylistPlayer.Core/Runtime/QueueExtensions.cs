@@ -12,8 +12,12 @@ public static class QueueExtensions
         var ids = queue.Items.Select(q => q.Video.Id).Where(id => id > 0).Distinct().ToList();
         if (ids.Count == 0) return;
         var there = (await Task.Run(() => library.GetByIdsAsync(ids))).Select(m => m.Id).ToHashSet();
+        var current = queue.CurrentItem;
         foreach (var item in queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToList())
-            if (await library.FindMovedAsync(item.Video, rowIsGone: true) is { } moved) // moved, or copied and the old folder removed
+            // Moved, or copied and the old folder removed. A copy that is queued already is not queued a second time,
+            // except for the video that is open.
+            if (await library.FindMovedAsync(item.Video, rowIsGone: true) is { } moved
+                && (ReferenceEquals(item, current) || !ids.Contains(moved.Id)))
             {
                 item.Video = moved;
                 there.Add(moved.Id);

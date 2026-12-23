@@ -795,6 +795,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     [InlineData("stopped")]
     [InlineData("gone")]
     [InlineData("pattern")]
+    [InlineData("settings")] // the range and speed limit could not be read
     public void RestoredQueue_DoesNotPlayByItself(string what)
     {
         _avalonia.RunOnUiThread(() =>
@@ -811,6 +812,9 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             var coordinator = Substitute.For<IPlaybackCoordinator>();
             coordinator.StopCount.Returns(_ => stopCount);
             coordinator.IsPatternMode.Returns(what == "pattern");
+            if (what == "settings")
+                dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>())
+                    .Returns(Task.FromException<string?>(new IOException("locked")));
             var player = ViewModelTestHelpers.CreatePlayer(dispatcher, ViewModelTestHelpers.CreateHandy());
             var main = new MainViewModel(player, CreateLibraryVm().Vm, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher, media, queue,
                 new LibraryWatcher(Substitute.For<ILibraryRootRepository>(), dispatcher, NullLogger<LibraryWatcher>.Instance),

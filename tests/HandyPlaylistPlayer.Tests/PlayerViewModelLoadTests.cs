@@ -457,6 +457,28 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         finally { File.Delete(old); File.Delete(copy); }
     }
 
+    /// <summary>The old folder was removed while the copy was queued too: each video was then in the queue twice.</summary>
+    [Fact]
+    public async Task AQueuedVideo_WhoseCopyIsQueuedAlready_IsNotQueuedTwice()
+    {
+        var copy = Path.GetTempFileName();
+        try
+        {
+            var queue = new QueueService();
+            var item = Item(1);
+            item.Video.FileSize = 5;
+            var other = new MediaItem { Id = 9, FullPath = copy, Filename = item.Video.Filename, Extension = item.Video.Extension, FileSize = 5 };
+            queue.Enqueue([item, new QueueItem { Video = other }]);
+            _media.GetByIdsAsync(default!).ReturnsForAnyArgs([other]);
+            _media.FindByFilenameAsync(item.Video.Filename, false).Returns([other]);
+
+            await queue.RemoveGoneAsync(_media);
+
+            Assert.Equal(9, Assert.Single(queue.Items).Video.Id);
+        }
+        finally { File.Delete(copy); }
+    }
+
     /// <summary>The range and the speed limit were not read: the defaults must not be saved over them.</summary>
     [Fact]
     public async Task ScriptSettingsThatCannotBeRead_AreNotOverwritten_AndItIsSaid()
@@ -470,6 +492,16 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _player.OverrideControls.SaveSettingsAsync();
 
         await _dispatcher.DidNotReceive().SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>());
+        Assert.Contains("speed limit", _player.ErrorText);
+        Assert.Contains("not be kept", _player.ErrorText);
+
+        // A device problem that is solved must not take the warning with it.
+        avalonia.RunOnUiThread(() =>
+        {
+            var show = typeof(PlayerViewModel).GetMethod("ShowDeviceProblem", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            show.Invoke(_player, ["Could not connect"]);
+            show.Invoke(_player, [null]);
+        });
         Assert.Contains("speed limit", _player.ErrorText);
     }
 

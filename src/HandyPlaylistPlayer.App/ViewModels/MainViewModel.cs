@@ -213,6 +213,7 @@ public partial class MainViewModel : ObservableObject
                 {
                     _playerViewModel.LoadNextItemPaused = root.TryGetProperty("WasPlaying", out var playing) && !playing.GetBoolean()
                         || _coordinator.StopCount != stops // stopped meanwhile
+                        || _playerViewModel.OverrideControls.RestoreFailed // no range or speed limit: check first
                         // The video of then is gone: another one must not start by itself.
                         || currentIndex >= videoIds.Count || !mediaMap.ContainsKey(videoIds[currentIndex]);
                     // Videos that are gone must not move the position: count those before it that are still there.

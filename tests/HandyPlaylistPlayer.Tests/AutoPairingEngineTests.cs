@@ -107,10 +107,12 @@ public class AutoPairingEngineTests
         Assert.Equal([(1, 3, 120)], pairs);
     }
 
-    [Fact]
-    public async Task ANumberedVideo_TakesItsOwnScriptElsewhere_BeforeTheOneWithoutANumberBesideIt()
+    [Theory]
+    [InlineData("Scene (2)")]
+    [InlineData("Scene (2) 720p")]
+    public async Task ANumberedVideo_TakesItsOwnScriptElsewhere_BeforeTheOneWithoutANumberBesideIt(string second)
     {
-        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", "Scene 1080p"), MakeVideo(2, "/videos", "Scene (2)")]);
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", "Scene 1080p"), MakeVideo(2, "/videos", second)]);
         _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/videos", "Scene"), MakeScript(4, "/scripts", "Scene (2)")]);
         List<(int, int)> pairs = [];
         await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));

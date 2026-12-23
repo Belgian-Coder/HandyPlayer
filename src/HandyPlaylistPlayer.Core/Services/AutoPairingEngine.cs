@@ -241,6 +241,10 @@ public partial class AutoPairingEngine(
         // The same name in another folder, for example a folder with all scripts
         if (elsewhere && scripts.FindSameNameAnywhere(video) is { } sameName)
             return (sameName, 0.7);
+        // "Scene (2) 720p" has its own "Scene (2)" elsewhere, also when "Scene" lies beside it.
+        if (elsewhere && sameFolderNorm != null && NumberOf(sameFolderNorm.Filename) == null && NumberOf(video.Filename) is { } number
+            && scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename) is { } numbered && NumberOf(numbered.Filename) == number)
+            return (numbered, 0.7);
         if (sameFolderNorm != null)
             return (sameFolderNorm, 0.9);
 

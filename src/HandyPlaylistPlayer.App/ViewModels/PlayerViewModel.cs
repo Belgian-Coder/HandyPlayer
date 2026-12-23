@@ -1594,13 +1594,14 @@ public partial class PlayerViewModel : ObservableObject
         : OverrideControls.RestoreFailed ? ScriptSettingsNotRead : string.Empty; // a load must not take it away
 
     private const string ScriptSettingsNotRead =
-        "The range and speed limit of the last time could not be read. Check them under Script before you play.";
+        "The range and speed limit of the last time could not be read. Check them under Script before you play. Changes may not be kept after a restart.";
 
     /// <summary>Shows what is wrong with the device, and removes the text by itself when it is solved.</summary>
     private void ShowDeviceProblem(string? text)
     {
         if (text != null) ErrorText = text;
-        else if (_deviceProblem != null && ErrorText == _deviceProblem) ErrorText = string.Empty;
+        else if (_deviceProblem != null && ErrorText == _deviceProblem)
+            ErrorText = OverrideControls.RestoreFailed ? ScriptSettingsNotRead : string.Empty;
         _deviceProblem = text;
     }
 
