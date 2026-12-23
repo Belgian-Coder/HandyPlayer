@@ -467,8 +467,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogInformation("PauseAsync called: isStreaming={IsStream}", IsStreamingMode);
         Interlocked.Increment(ref _stopCount);
         var intent = NewIntent(play: false);
-        var streams = IsStreamingMode;
-        var early = StopScriptDeviceAtOnce(streams);
+        var (engineStop, deviceStop) = StopDeviceAtOnce();
 
         var mediaError = await CatchAsync(async () =>
         {
@@ -480,12 +479,11 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         });
 
-        await StopStreamingEngineAsync();
+        await engineStop;
         // Before the device answers: until then the button would still say "playing", and Play would pause once more.
         if (IsLatest(intent)) SetState(PlaybackState.Paused);
 
-        // With HDSP too: a move that failed must not be sent again now.
-        if ((streams && IsConnectedForStop() ? StopDeviceBeforeTheNextStartAsync() : early) is { } deviceStop)
+        if (deviceStop != null)
         {
             try
             {
@@ -542,11 +540,12 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     }
 
     /// <summary>
-    /// HSSP: the device plays by itself, so its stop goes out before the player is asked. A video on a network folder
-    /// that hangs answers late or never. Null with HDSP, where the engine stops first, and without a connection.
+    /// The device has its stop before the player is asked: a video on a network folder that hangs answers late or never.
+    /// The engine sends nothing from here on; its last tick can still wait for the player, so it is awaited later.
+    /// With HDSP too the device is told: a move that failed must not be sent again now.
     /// </summary>
-    private Task? StopScriptDeviceAtOnce(bool streams) =>
-        !streams && IsConnectedForStop() ? StopDeviceBeforeTheNextStartAsync() : null;
+    private (Task EngineStop, Task? DeviceStop) StopDeviceAtOnce() =>
+        (StopStreamingEngineAsync(), IsConnectedForStop() ? StopDeviceBeforeTheNextStartAsync() : null);
 
     public Task StopAsync()
     {
@@ -559,8 +558,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogInformation("StopAsync called: isStreaming={IsStream}", IsStreamingMode);
         var intent = NewIntent(play: false);
         var pattern = LeavePattern(); // at once: a play that comes now is for the video
-        var streams = IsStreamingMode;
-        var early = StopScriptDeviceAtOnce(streams);
+        var (engineStop, deviceStop) = StopDeviceAtOnce();
 
         // Pause + seek to 0 instead of stop — keeps the first frame visible instead of going to black
         var mediaError = await CatchAsync(async () =>
@@ -577,10 +575,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         });
 
-        await StopStreamingEngineAsync();
+        await engineStop;
         if (IsLatest(intent)) SetState(PlaybackState.Stopped); // before the device answers, as at a pause
 
-        if ((streams && IsConnectedForStop() ? StopDeviceBeforeTheNextStartAsync() : early) is { } deviceStop)
+        if (deviceStop != null)
         {
             var isConnected = _deviceBackend?.ConnectionState == DeviceConnectionState.Connected;
             try

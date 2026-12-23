@@ -1086,6 +1086,48 @@ public class PlaybackCoordinatorTests
         await _player.Received(1).LoadAsync("next.mp4");
     }
 
+    /// <summary>A player on a network folder can answer late: the device must have its stop before that.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PauseAndStop_ReachTheDevice_BeforeASlowPlayerAnswers(bool streams, bool stop)
+    {
+        _backend.IsStreamingMode.Returns(streams);
+        await LoadScriptAsync();
+        _player.State.Returns(PlaybackState.Playing);
+        await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+        var player = new TaskCompletionSource();
+        _player.PauseAsync().Returns(player.Task);
+
+        var done = stop ? _coordinator.StopAsync() : _coordinator.PauseAsync();
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        player.SetResult();
+        await done;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PauseAndStop_ReachTheDevice_WhileTheScriptFileHangs(bool stop)
+    {
+        await PlayWithScriptAsync();
+        var read = new TaskCompletionSource<FunscriptDocument>();
+        _parser.ParseFileAsync("hangs.funscript", Arg.Any<CancellationToken>()).Returns(read.Task);
+        var load = _coordinator.LoadAsync("next.mp4", "hangs.funscript");
+        await Waits.Until(() => Waits.Calls(_parser, nameof(IFunscriptParser.ParseFileAsync)) >= 2, "the read");
+        _backend.ClearReceivedCalls();
+
+        await (stop ? _coordinator.StopAsync() : _coordinator.PauseAsync()).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await _backend.Received().StopPlaybackAsync(Arg.Any<CancellationToken>());
+        read.SetResult(new FunscriptDocument());
+        await load;
+    }
+
     [Fact]
     public async Task Seek_ThatTheDeviceRefuses_SetsUpTheScriptAgain()
     {
