@@ -186,7 +186,7 @@ public partial class App : Application
                 _ = Task.Run(provider.GetRequiredService<LibraryWatcher>().Dispose); // can wait for a network folder that is gone
                 provider.GetRequiredService<SettingsViewModel>().EndCalibration(moveToBottom: false);
             },
-            [player.SaveProgressAsync, player.OverrideControls.SaveSettingsAsync, () => SaveQueueAsync(provider, wasPlaying, provider.GetRequiredService<MainViewModel>().QueueRestoreDone)],
+            [player.SaveProgressAsync, player.OverrideControls.SaveSettingsAsync, player.SaveVolumeAsync, () => SaveQueueAsync(provider, wasPlaying, provider.GetRequiredService<MainViewModel>().QueueRestoreDone)],
             () => provider.DisposeAsync().AsTask(),
             () => player.IsDeviceStopMissing);
         Log.CloseAndFlush();

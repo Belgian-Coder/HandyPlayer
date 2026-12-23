@@ -510,6 +510,55 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Contains("skipped", _player.ErrorText);
     }
 
+    [Theory]
+    [InlineData("last")] // nothing after it: the message must not turn up over a later video
+    [InlineData("warning")] // a warning that must stay counts more
+    public async Task TheSkipNotice_DoesNotStayOrCoverAWarning(string what)
+    {
+        if (what == "warning")
+            _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>())
+                .Returns(Task.FromException<string?>(new IOException("locked")));
+        _dispatcher.SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == "/v/1.mp4"), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<HandyPlaylistPlayer.Core.Dispatching.Unit>(new FileNotFoundException("gone")));
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        await Pump();
+        avalonia.RunOnUiThread(() => { queue.Enqueue(what == "last" ? [Item(1)] : [Item(1), Item(2)]); queue.JumpTo(0); });
+        for (var i = 0; i < 5; i++) await Pump();
+        if (what == "last")
+        {
+            avalonia.RunOnUiThread(() => { queue.Enqueue([Item(2)]); queue.JumpTo(1); });
+            for (var i = 0; i < 5; i++) await Pump();
+        }
+
+        Assert.Equal(2, queue.CurrentItem?.Video.Id);
+        Assert.DoesNotContain("skipped", _player.ErrorText);
+        if (what == "warning") Assert.Contains("speed limit", _player.ErrorText);
+    }
+
+    /// <summary>A muted start lost the level, and the save waited on the thread of the window.</summary>
+    [Fact]
+    public async Task Mute_KeepsTheLevel_AndTheVolumeIsSavedAtCloseAwayFromTheWindow()
+    {
+        _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == "player_volume"), Arg.Any<CancellationToken>()).Returns("-0.2");
+        bool? onWindowThread = null;
+        _dispatcher.When(x => x.SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == "player_volume"), Arg.Any<CancellationToken>()))
+            .Do(_ => onWindowThread = Avalonia.Threading.Dispatcher.UIThread.CheckAccess());
+        CreateViewModel();
+        await Pump();
+        Assert.Equal(0, _player.Volume);
+
+        avalonia.RunOnUiThread(() => _player.HandleToggleMute());
+        Assert.Equal(0.2, _player.Volume, 3);
+        avalonia.RunOnUiThread(() => _player.HandleToggleMute());
+        Task closing = null!;
+        avalonia.RunOnUiThread(() => closing = _player.SaveVolumeAsync()); // at once, as when the app closes
+        await closing;
+
+        await _dispatcher.Received(1).SendAsync(new SaveSettingCommand("player_volume", "-0.2"), Arg.Any<CancellationToken>());
+        Assert.False(onWindowThread);
+    }
+
     /// <summary>The range and the speed limit were not read: the defaults must not be saved over them.</summary>
     [Fact]
     public async Task ScriptSettingsThatCannotBeRead_AreNotOverwritten_AndItIsSaid()

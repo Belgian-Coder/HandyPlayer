@@ -487,6 +487,8 @@ public partial class PlayerViewModel : ObservableObject
         int skipCount = 0;
         _queue.CurrentItemChanged += async (_, item) =>
         {
+            var skipped = _skipped; // left out just before this one
+            _skipped = null;
             if (item != null)
             {
                 // The video was removed from the queue: the next one plays only when this one did. After a pause, a stop or
@@ -501,11 +503,11 @@ public partial class PlayerViewModel : ObservableObject
                         await LoadAndPlayItem(item);
                     });
                     skipCount = 0; // Reset on successful load
-                    if (_skipped is { } skipped && ReferenceEquals(_queue.CurrentItem, item))
-                    {
-                        _skipped = null;
-                        Avalonia.Threading.Dispatcher.UIThread.Post(() => ErrorText = $"Not found, so skipped: {skipped}");
-                    }
+                    if (skipped != null && ReferenceEquals(_queue.CurrentItem, item))
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        {
+                            if (ErrorText.Length == 0) ErrorText = $"Not found, so skipped: {skipped}"; // a warning counts more
+                        });
                 }
                 catch (Exception ex) when (!ReferenceEquals(_queue.CurrentItem, item))
                 {
@@ -522,7 +524,7 @@ public partial class PlayerViewModel : ObservableObject
                     if (isMissing && skipCount < _queue.Items.Count)
                     {
                         skipCount++;
-                        _skipped = item.Video.Filename;
+                        _skipped = skipped == null ? item.Video.Filename : $"{skipped}, {item.Video.Filename}";
                         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                             StatusText = "File not found — skipping");
                         // A session that was closed paused, or a stop meanwhile, must not start the next video by itself.
@@ -530,6 +532,7 @@ public partial class PlayerViewModel : ObservableObject
                         if (_queue.Next(byUser: true) == null) // not the same missing file again
                         {
                             LoadNextItemPaused = false;
+                            _skipped = null;
                             ShowError(ex, "Playback failed");
                         }
                     }
@@ -1283,6 +1286,7 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     private bool _volumeRestored;
+    private bool _volumeUnsaved;
     private int _volumeChanges;
 
     /// <summary>Every start set the volume back to 80%.</summary>
@@ -1291,10 +1295,13 @@ public partial class PlayerViewModel : ObservableObject
         var before = Volume;
         try
         {
-            var saved = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.Volume));
-            // The user can be faster than this
-            if (Volume == before && double.TryParse(saved, CultureInfo.InvariantCulture, out var volume) && volume is >= 0 and <= 1)
-                Volume = volume;
+            var saved = await Task.Run(() => _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.Volume)));
+            // The user can be faster than this. Below 0: muted, and that was the level before.
+            if (Volume == before && double.TryParse(saved, CultureInfo.InvariantCulture, out var volume) && Math.Abs(volume) <= 1)
+            {
+                if (volume <= 0) _preMuteVolume = -volume;
+                Volume = Math.Max(0, volume);
+            }
         }
         catch (Exception ex) { _logger.LogWarning(ex, "The volume of last time could not be read"); }
         _volumeRestored = true;
@@ -1302,10 +1309,21 @@ public partial class PlayerViewModel : ObservableObject
 
     private async Task SaveVolumeSoonAsync()
     {
+        _volumeUnsaved = true;
         var change = ++_volumeChanges;
         await Task.Delay(500); // a slider gives many values
-        if (change != _volumeChanges) return;
-        try { await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.Volume, Volume.ToString("0.###", CultureInfo.InvariantCulture))); }
+        if (change == _volumeChanges) await SaveVolumeAsync();
+    }
+
+    /// <summary>Saves a change that still waits. Also called when the app closes.</summary>
+    internal async Task SaveVolumeAsync()
+    {
+        if (!_volumeUnsaved) return;
+        _volumeUnsaved = false;
+        var level = Volume > 0 ? Volume : -_preMuteVolume;
+        var save = new SaveSettingCommand(SettingKeys.Volume, level.ToString("0.###", CultureInfo.InvariantCulture));
+        // Not on the thread of the window: a scan can hold the database, and Emergency Stop must work meanwhile.
+        try { await Task.Run(() => _dispatcher.SendAsync(save)).ConfigureAwait(false); }
         catch (Exception ex) { _logger.LogWarning(ex, "The volume could not be saved"); }
     }
 
