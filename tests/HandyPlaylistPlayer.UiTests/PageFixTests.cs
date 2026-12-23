@@ -204,6 +204,8 @@ public sealed class PageFixTests(UiFixture ui)
         await d.ClickAsync("Nav.Playlists");
         // The page loads in its own time, and that empties the list: fill it only after that.
         await d.WaitUntilAsync(() => vm.StatusText.StartsWith("Playlists ("), "the playlists page is loaded");
+        // The status can come from an earlier load while another still runs: the newest one wins, so wait for one of our own.
+        await vm.ReloadAsync();
         var queue = d.Service<HandyPlaylistPlayer.Core.Runtime.IQueueService>();
         var list = d.FindByName<ListBox>("PlaylistItemsList");
         var videos = new[] { 901, 902, 903 }.Select(id => new HandyPlaylistPlayer.Core.Models.MediaItem { Id = id, Filename = $"{id}", FullPath = $"X:/{id}.mp4" }).ToList();
@@ -211,10 +213,17 @@ public sealed class PageFixTests(UiFixture ui)
         {
             foreach (var video in videos) vm.SelectedPlaylistItems.Add(video);
             vm.FilteredPlaylistItems.ReplaceAll(videos);
-            UiDriver.Pump();
+            list.SelectAll(); // first: a selection can move the rows
+            // The row has to be there, laid out and under the pointer: on a busy computer that takes a moment.
+            Point place = default;
+            await d.WaitUntilAsync(() =>
+            {
+                if (list.ContainerFromIndex(1) is not ListBoxItem { Bounds.Height: > 0 } item) return false;
+                if (item.TranslatePoint(new(item.Bounds.Width / 2, item.Bounds.Height / 2), d.Window) is not { } middle) return false;
+                place = middle;
+                return (d.Window.InputHitTest(middle) as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) == item;
+            }, "the second row under the pointer");
             var row = (ListBoxItem)list.ContainerFromIndex(1)!;
-            list.SelectAll();
-            var place = row.TranslatePoint(new(row.Bounds.Width / 2, row.Bounds.Height / 2), d.Window)!.Value;
             d.Window.MouseDown(place, MouseButton.Right);
             d.Window.MouseUp(place, MouseButton.Right);
             UiDriver.Pump();
