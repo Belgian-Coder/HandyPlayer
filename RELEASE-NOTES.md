@@ -5,6 +5,7 @@ Small fixes. No new dependencies.
 ## New in 1.1.22
 
 - A video that cannot be opened no longer shows the length of the one before.
+- "Empty the Library" now removes everything or, after an error, nothing.
 
 # HandyPlayer 1.1.21
 

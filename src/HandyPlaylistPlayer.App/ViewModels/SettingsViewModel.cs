@@ -1477,8 +1477,13 @@ public partial class SettingsViewModel : ObservableObject
         // Enable foreign keys so ON DELETE CASCADE cleanly clears dependent rows instead of leaving orphans.
         // Clears: pairings, media_files (cascades to playlist_items and playback_history), and script_cache.
         // Preserves: app_settings, library_roots, presets, and playlist definitions.
-        cmd.CommandText = "PRAGMA foreign_keys = ON; DELETE FROM pairings; DELETE FROM media_files; DELETE FROM script_cache;";
+        cmd.CommandText = "PRAGMA foreign_keys = ON"; // has no effect inside a transaction
         cmd.ExecuteNonQuery();
+        using var all = conn.BeginTransaction(); // all or nothing: a failure halfway lost the offsets and kept the videos
+        cmd.Transaction = all;
+        cmd.CommandText = "DELETE FROM pairings; DELETE FROM media_files; DELETE FROM script_cache;";
+        cmd.ExecuteNonQuery();
+        all.Commit();
     }
 
     [RelayCommand]
