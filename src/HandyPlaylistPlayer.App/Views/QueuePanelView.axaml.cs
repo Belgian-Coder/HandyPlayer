@@ -227,8 +227,10 @@ public partial class QueuePanelView : UserControl
         }
         else
         {
-            // Past the last item — drop at end
-            _dropInsertIndex = vm.Items.Count - 1;
+            // Above the first row or below the last one. Between two rows the place of the last row counts.
+            var last = QueueList.ContainerFromIndex(vm.Items.Count - 1);
+            if (last?.TranslatePoint(new Point(0, last.Bounds.Height), QueueList) is { } end && pos.Y >= end.Y) _dropInsertIndex = vm.Items.Count - 1;
+            else if (QueueList.ContainerFromIndex(0)?.TranslatePoint(default, QueueList) is { } start && pos.Y <= start.Y) _dropInsertIndex = 0;
             HideDropIndicator();
         }
     }

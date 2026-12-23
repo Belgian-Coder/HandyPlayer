@@ -228,7 +228,10 @@ public partial class PlaylistListView : UserControl
         }
         else
         {
-            _dropInsertIndex = vm.FilteredPlaylistItems.Count - 1;
+            // Above the first row or below the last one. Between two rows the place of the last row counts.
+            var last = PlaylistItemsList.ContainerFromIndex(vm.FilteredPlaylistItems.Count - 1);
+            if (last?.TranslatePoint(new Point(0, last.Bounds.Height), PlaylistItemsList) is { } end && pos.Y >= end.Y) _dropInsertIndex = vm.FilteredPlaylistItems.Count - 1;
+            else if (PlaylistItemsList.ContainerFromIndex(0)?.TranslatePoint(default, PlaylistItemsList) is { } start && pos.Y <= start.Y) _dropInsertIndex = 0;
             HideDropIndicator();
         }
     }

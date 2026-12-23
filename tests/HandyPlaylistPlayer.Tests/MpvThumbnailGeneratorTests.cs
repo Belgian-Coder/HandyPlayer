@@ -27,6 +27,19 @@ public sealed class MpvThumbnailGeneratorTests : IDisposable
         Assert.True(File.Exists(thumbnail));
     }
 
+    /// <summary>Another size in Settings only counted for new videos.</summary>
+    [Fact]
+    public void AnotherSize_MakesAllThumbnailsAgain()
+    {
+        var thumbnail = Path.Combine(_dir, "7.jpg");
+        foreach (var (width, stays) in new[] { (320, true), (320, true), (640, false), (640, true), (320, false) })
+        {
+            File.WriteAllText(thumbnail, "");
+            new MpvThumbnailGenerator(_dir, NullLogger<MpvThumbnailGenerator>.Instance, width, width * 9 / 16).Dispose();
+            Assert.Equal(stays, File.Exists(thumbnail));
+        }
+    }
+
     [Fact]
     public async Task VideoWithoutAThumbnail_IsNotOpenedAgain_UntilItChanges()
     {

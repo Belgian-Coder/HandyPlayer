@@ -933,6 +933,8 @@ public partial class PlayerViewModel : ObservableObject
         _queue.Previous();
     }
 
+    internal Task RemoveGoneFromQueueAsync() => _queue.RemoveGoneAsync(_mediaFileRepo);
+
     internal async Task OpenVideoFileAsync(string videoPath)
     {
         var stops = _coordinator.StopCount;

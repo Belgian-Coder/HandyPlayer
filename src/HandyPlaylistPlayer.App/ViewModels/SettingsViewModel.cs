@@ -1074,8 +1074,8 @@ public partial class SettingsViewModel : ObservableObject
             GlslShaderPreset.NLMeans        => "nlmeans denoising applied.",
             GlslShaderPreset.Anime4KFast    => "Anime4K Fast applied.",
             GlslShaderPreset.Anime4KQuality => "Anime4K Quality applied.",
-            GlslShaderPreset.AutoFast       => "Auto Fast: Anime4K + CAS sharpening applied.",
-            GlslShaderPreset.AutoQuality    => "Auto Quality: Anime4K full restore + CAS applied.",
+            GlslShaderPreset.AutoFast       => "Auto Fast applied: less noise, FSR upscaling and sharpening.",
+            GlslShaderPreset.AutoQuality    => "Auto Quality applied: less noise, FSRCNNX upscaling and sharpening.",
             _ => "",
         };
     }
@@ -1387,7 +1387,16 @@ public partial class SettingsViewModel : ObservableObject
         if (ConfirmAction != null && !await ConfirmAction(message))
             return;
 
-        await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
+        try
+        {
+            await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
+            await _playerViewModel.RemoveGoneFromQueueAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to remove library root");
+            StatusText = $"Could not remove the folder: {ex.Message}";
+        }
         await LoadRootsAsync();
     }
 
@@ -1405,15 +1414,15 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ClearDatabaseCache()
     {
-        var message = "Clear database cache?\n\n" +
-                      "This removes indexed media files, pairings, script hosting cache, static playlist entries, and playback history.\n\n" +
-                      "Settings, library folders, playlist definitions, and presets are preserved. Files on disk are not deleted.";
+        var message = "Empty the library?\n\n" +
+                      "HandyPlayer forgets every video: its script, offset, saved place and history, and its place in your playlists. You cannot undo this.\n\n" +
+                      "Your files, library folders, settings and presets stay. A new scan finds the videos again.";
         if (ConfirmAction != null && !await ConfirmAction(message))
             return;
 
         try
         {
-            StatusText = "Clearing the database cache. A scan that runs is finished first.";
+            StatusText = "Emptying the library. A scan that runs is finished first.";
             await Task.Run(async () =>
             {
                 await _scanLock.WaitAsync(); // a scan that runs would put half of it back
@@ -1421,13 +1430,14 @@ public partial class SettingsViewModel : ObservableObject
                 finally { _scanLock.Release(); }
             });
 
+            await _playerViewModel.RemoveGoneFromQueueAsync();
             await LoadRootsAsync();
-            StatusText = "Database cache cleared. Re-scan your library to rebuild.";
+            StatusText = "The library is empty. Scan it to find your videos again.";
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to clear database cache");
-            StatusText = $"Error clearing cache: {ex.Message}";
+            _logger.LogError(ex, "Failed to empty the library");
+            StatusText = $"The library could not be emptied: {ex.Message}";
         }
     }
 

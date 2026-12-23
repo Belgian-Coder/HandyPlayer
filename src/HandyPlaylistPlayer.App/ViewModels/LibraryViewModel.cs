@@ -379,6 +379,7 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
+            await _queue.RemoveGoneAsync(_mediaFileRepo);
             await LoadAsync(checkFiles: true);
         }
         catch (Exception ex)

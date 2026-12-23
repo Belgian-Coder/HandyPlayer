@@ -1,3 +1,4 @@
+using System.Text;
 using HandyPlaylistPlayer.Core.Models;
 
 namespace HandyPlaylistPlayer.Core.Services;
@@ -5,6 +6,13 @@ namespace HandyPlaylistPlayer.Core.Services;
 /// <summary>Finds the videos of an M3U playlist in the library.</summary>
 public static class M3uReader
 {
+    /// <summary>Older programs write the letters of Windows (1252) and not UTF-8: "é" became a question mark.</summary>
+    public static string[] ReadLines(string path)
+    {
+        try { return File.ReadAllLines(path, new UTF8Encoding(false, throwOnInvalidBytes: true)); }
+        catch (DecoderFallbackException) { return File.ReadAllLines(path, CodePagesEncodingProvider.Instance.GetEncoding(1252)!); }
+    }
+
     /// <summary>
     /// Returns the videos in the order of the file. A line matches by path (absolute, relative to
     /// <paramref name="folder"/>, or a file:// address), or else by file name, for a file that moved or came from
@@ -62,9 +70,9 @@ public static class M3uReader
                     || string.Equals(extension.TrimStart('.'), v.Extension.TrimStart('.'), StringComparison.OrdinalIgnoreCase))
                 .ToList();
             // Several folders can hold the same name: take the one with the most folders in common, from the end.
-            var best = sameName.MaxBy(FoldersInCommon);
-            // With several and no folder that matches, any choice would be a guess.
-            return sameName.Count > 1 && FoldersInCommon(best!) == 0 ? null : best;
+            // When several have as many, any choice would be a guess.
+            var best = sameName.GroupBy(FoldersInCommon).MaxBy(g => g.Key)?.Take(2).ToList();
+            return best is [var only] ? only : null;
 
             int FoldersInCommon(MediaItem v) => parts.Reverse().Skip(1).Zip(TextMatch.OneSpelling(Slashes(v.FullPath)).Split('/').Reverse().Skip(1))
                 .TakeWhile(p => string.Equals(p.First, p.Second, StringComparison.OrdinalIgnoreCase)).Count();

@@ -52,18 +52,18 @@ public partial class PatternModeViewModel : ObservableObject
         // The pattern also stops when it ends, on an emergency stop, or when a video is started.
         _coordinator.PlaybackStateChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (_pattern == null || IsPlaying == IsPatternPlaying) return;
+            if (_pattern == null || (!IsPlaying && !IsPatternPlaying)) return;
             ShowState();
         });
     }
 
     private bool IsPatternPlaying =>
-        _coordinator.State == PlaybackState.Playing && ReferenceEquals(_coordinator.CurrentScript, _pattern);
+        _coordinator.State is PlaybackState.Playing or PlaybackState.Paused && ReferenceEquals(_coordinator.CurrentScript, _pattern);
 
     private void ShowState()
     {
         IsPlaying = IsPatternPlaying;
-        StatusText = IsPlaying ? _playingText : "Pattern stopped";
+        StatusText = IsPlaying ? _coordinator.State == PlaybackState.Paused ? "Pattern paused" : _playingText : "Pattern stopped";
     }
 
     [RelayCommand]

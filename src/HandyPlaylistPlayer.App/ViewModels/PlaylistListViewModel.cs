@@ -466,7 +466,7 @@ public partial class PlaylistListViewModel : ObservableObject
         {
             var path = OpenFileAction != null ? await OpenFileAction.Invoke() : null;
             if (path == null) return;
-            var lines = await File.ReadAllLinesAsync(path);
+            var lines = await Task.Run(() => M3uReader.ReadLines(path));
             var notFound = new HashSet<string>();
             var matched = await Task.Run(async () => M3uReader.Match(lines, Path.GetDirectoryName(Path.GetFullPath(path))!,
                 await _dispatcher.QueryAsync(new GetLibraryItemsQuery()), notFound));

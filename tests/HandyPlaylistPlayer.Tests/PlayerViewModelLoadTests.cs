@@ -312,6 +312,40 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _dispatcher.Received(1).SendAsync(Arg.Any<GeneratePatternCommand>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>It said "Pattern stopped", without a Stop button.</summary>
+    [Fact]
+    public async Task APausedPattern_SaysSo_AndCanBeStopped()
+    {
+        CreateViewModel();
+        var script = new FunscriptDocument();
+        _dispatcher.SendAsync(Arg.Any<GeneratePatternCommand>(), Arg.Any<CancellationToken>()).Returns(script);
+        _coordinator.CurrentScript.Returns(script);
+        PatternModeViewModel patterns = null!;
+        avalonia.RunOnUiThread(() => patterns = new PatternModeViewModel(_dispatcher, _coordinator, _player, NullLogger<PatternModeViewModel>.Instance));
+        _coordinator.State.Returns(PlaybackState.Playing);
+        avalonia.RunOnUiThread(() => patterns.PlayPatternCommand.Execute(null));
+        await Pump();
+        foreach (var (state, text, canStop) in new[] { (PlaybackState.Paused, "Pattern paused", true), (PlaybackState.Playing, "Playing", true), (PlaybackState.Stopped, "Pattern stopped", false) })
+        {
+            _coordinator.State.Returns(state);
+            _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, state);
+            await Pump();
+            Assert.StartsWith(text, patterns.StatusText);
+            Assert.Equal(canStop, patterns.IsPlaying);
+        }
+    }
+
+    /// <summary>The library was emptied or lost a folder: its videos stayed in the queue, with numbers that no longer exist.</summary>
+    [Fact]
+    public async Task VideosThatLeftTheLibrary_LeaveTheQueue()
+    {
+        var queue = new QueueService();
+        queue.Enqueue([Item(1), Item(2), Item(0)]); // 0: opened as a file of its own
+        _media.GetByIdsAsync(default!).ReturnsForAnyArgs([Item(2).Video]);
+        await queue.RemoveGoneAsync(_media);
+        Assert.Equal([2, 0], queue.Items.Select(q => q.Video.Id));
+    }
+
     /// <summary>The load looked for its saved position in that moment, and then played the pattern.</summary>
     [Fact]
     public async Task APattern_AtTheEndOfALoad_IsNotPlayedByThatLoad()

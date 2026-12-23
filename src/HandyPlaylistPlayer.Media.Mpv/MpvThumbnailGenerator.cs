@@ -38,8 +38,25 @@ public class MpvThumbnailGenerator : IThumbnailService
         foreach (var file in Directory.EnumerateFiles(thumbnailDir, TempPrefix + "*"))
             try { File.Delete(file); } catch { }
 
+        RemoveThoseOfAnotherSize();
+
         _pool = Channel.CreateBounded<IntPtr>(Concurrency);
         for (int i = 0; i < Concurrency; i++) _pool.Writer.TryWrite(IntPtr.Zero); // a place without a handle yet
+    }
+
+    /// <summary>The user chose another size: only new videos got it.</summary>
+    private void RemoveThoseOfAnotherSize()
+    {
+        var file = Path.Combine(_thumbnailDir, "size.txt");
+        var size = $"{_thumbWidth}x{_thumbHeight}";
+        try
+        {
+            // Versions before this file had no other size than the first one, or a mix.
+            if ((File.Exists(file) ? File.ReadAllText(file).Trim() : "320x180") != size)
+                foreach (var thumbnail in Directory.EnumerateFiles(_thumbnailDir, "*.jpg")) File.Delete(thumbnail);
+            File.WriteAllText(file, size); // last: what could not be deleted is tried again
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _logger.LogWarning(ex, "Thumbnails of another size stay"); }
     }
 
     // ── Handle lifecycle ──────────────────────────────────────────────────────

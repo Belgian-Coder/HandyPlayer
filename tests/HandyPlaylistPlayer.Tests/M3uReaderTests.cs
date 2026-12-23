@@ -32,6 +32,30 @@ public class M3uReaderTests
     [InlineData(@"E:\old\two\intro.mp4", 4)] // two videos have this name: the folder decides
     public void FindsAVideo(string line, int id) => Assert.Equal([id], Ids(line));
 
+    /// <summary>Two that match as well as each other: the first one was taken by chance.</summary>
+    [Fact]
+    public void TwoThatMatchEqually_GiveNone()
+    {
+        MediaItem[] library = [Video(1, "/drive1/Clips/intro.mp4"), Video(2, "/drive2/Clips/intro.mp4")];
+        Assert.Empty(M3uReader.Match([@"F:\USB\Clips\intro.mp4"], Folder, library));
+    }
+
+    [Theory]
+    [InlineData(1252)]
+    [InlineData(65001)]
+    [InlineData(1200)] // UTF-16, with its mark
+    public void ReadLines_KnowsTheLettersOfOlderPrograms(int codePage)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            var encoding = codePage == 1252 ? System.Text.CodePagesEncodingProvider.Instance.GetEncoding(1252)! : System.Text.Encoding.GetEncoding(codePage);
+            File.WriteAllText(file, "#EXTM3U\r\nCafé – l’Übung.mp4\r\n", encoding);
+            Assert.Equal(["#EXTM3U", "Café – l’Übung.mp4"], M3uReader.ReadLines(file));
+        }
+        finally { File.Delete(file); }
+    }
+
     [Fact]
     public void SameFileAndFolderName_UsesTheWholePath()
     {

@@ -163,7 +163,7 @@ Organized into tabbed sections:
 - **Video Engine** — video renderer (Standard / GPU-Next, needs a restart), AI upscaling preset (None · CAS Sharpen · FSR 1.0 · NIS · RAVU Lite · FSRCNNX · NLMeans · Anime4K Fast · Anime4K Quality · Auto Fast · Auto Quality), hardware decode, GPU rendering API, demuxer cache, upscaling filter, audio loudness normalization, ICC color profile, tone mapping, max volume, pitch correction, video sync, dithering. Most settings apply immediately; VO backend, GPU rendering API, ICC color profile and AI upscaling require a full restart. A saved MetalFX choice from an older version counts as no upscaling.
 - **Player Controls** — toggle visibility of individual transport bar buttons (nav, fullscreen, A-B loop, speed, queue, script settings, picture, audio and subtitles, volume)
 - **Appearance** — theme palette (5 dark presets: Dark Navy, AMOLED Black, Dark Gray, Dracula, Slate; applies instantly), accent color selection from presets or any custom hex color (`#RRGGBB`)
-- **Library** — Library root folder management, database cache clearing
+- **Library** — Library root folder management, emptying the library
 - **Keys** — Customizable keyboard shortcuts with click-to-rebind
 - **Playback** — Configurable watched threshold (10-100%, default 90%), gapless prepare window (seconds before end to pre-load next), fullscreen auto-hide timeout, and thumbnail dimensions (width × height)
 - **Data** — Import/export all settings as JSON (V3 format: appearance, MPV settings, playback settings, player control visibility, device settings, keybindings, library roots, playlists, and presets)

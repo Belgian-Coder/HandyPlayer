@@ -173,7 +173,7 @@
                     <StackPanel Spacing="12" MaxWidth="600" Margin="0,12,0,0">
                         <Border Classes="card">
                             <StackPanel Spacing="8">
-                                <TextBlock Text="Backend" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
+                                <TextBlock Text="Device" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                                 <ComboBox SelectedIndex="{Binding SelectedBackendIndex}" Width="200">
                                     <ComboBoxItem Content="Handy" />
                                     <ComboBoxItem Content="Intiface (not available yet)" IsEnabled="False" />
@@ -350,7 +350,7 @@
                                                Minimum="1" Maximum="60" Increment="1" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
-                                           Text="Arrow key seek duration (Left/Right)."
+                                           Text="How far the Left and Right keys jump."
                                            FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
@@ -358,7 +358,7 @@
                         <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Remember Playback Position" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <TextBlock Text="Saves the position when you stop or skip, and resumes from there next time you open the same file. Position is cleared on completion."
+                                <TextBlock Text="Saves the position when you stop or skip, and resumes from there next time you open the same file. A video that played to its end starts at the beginning."
                                            FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveLastPosition}"
@@ -380,13 +380,13 @@
                                    FontWeight="SemiBold" Margin="0,8,0,4" />
 
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Watched Threshold (%)" FontSize="{StaticResource FontSizeBody}" />
+                            <TextBlock Text="Count as Watched After (%)" FontSize="{StaticResource FontSizeBody}" />
                             <Grid ColumnDefinitions="Auto,*">
                                 <NumericUpDown Grid.Column="0" Value="{Binding WatchedThresholdPercent}"
                                                Minimum="10" Maximum="100" Increment="5" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
-                                           Text="Percentage of video that must be played to mark as watched."
+                                           Text="A video is marked as watched when this much of it has played."
                                            FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
@@ -410,7 +410,7 @@
                                                Minimum="1" Maximum="30" Increment="1" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
-                                           Text="Seconds of inactivity before hiding controls in fullscreen."
+                                           Text="The buttons in fullscreen disappear when the mouse is still for this long."
                                            FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                             </Grid>
                         </StackPanel>
@@ -566,13 +566,13 @@
                         </Grid>
 
                         <StackPanel Spacing="4" Margin="0,4,0,0">
-                            <TextBlock Text="Volume Boost Cap (%)" FontSize="{StaticResource FontSizeBody}" />
+                            <TextBlock Text="Highest Volume (%)" FontSize="{StaticResource FontSizeBody}" />
                             <Grid ColumnDefinitions="Auto,*">
                                 <NumericUpDown Grid.Column="0" Value="{Binding MpvVolumeMax}"
                                                Minimum="100" Maximum="200" Increment="10" Width="120"
                                                FormatString="0" />
                                 <TextBlock Grid.Column="1"
-                                           Text="Sets the maximum volume the slider can reach. 100 = normal; 150 = 50% louder than normal."
+                                           Text="How far the volume slider goes. 100 is normal, 150 is half as loud again."
                                            FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                             </Grid>
                         </StackPanel>
@@ -666,11 +666,11 @@
 
                         <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" Margin="0,8" />
 
-                        <TextBlock Text="Maintenance" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
+                        <TextBlock Text="Start Again" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
                         <StackPanel Spacing="4">
-                            <Button Content="Clear Database Cache"
+                            <Button Content="Empty the Library..."
                                     Command="{Binding ClearDatabaseCacheCommand}" />
-                            <TextBlock Text="Removes indexed media files, pairings, script hosting cache, static playlist entries, and playback history. Settings, library folders, playlist definitions, and presets are preserved. Re-scan library after clearing."
+                            <TextBlock Text="For a library that is badly mixed up. HandyPlayer forgets every video: its script, offset, saved place and history, and its place in your playlists. Your files, library folders, settings and presets stay."
                                        FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>
