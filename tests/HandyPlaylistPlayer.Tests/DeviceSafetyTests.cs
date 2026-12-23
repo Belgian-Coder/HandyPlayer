@@ -70,15 +70,7 @@ public class DeviceSafetyTests
         return client;
     }
 
-    private static async Task WaitFor(Func<bool> condition, string what)
-    {
-        for (var i = 0; i < 500; i++)
-        {
-            if (condition()) return;
-            await Task.Delay(10, Ct);
-        }
-        Assert.Fail($"Timed out waiting for {what}");
-    }
+    private static Task WaitFor(Func<bool> condition, string what) => Waits.Until(condition, what);
 
     [Theory]
     [InlineData("start")]
@@ -407,7 +399,8 @@ public class DeviceSafetyTests
 
         client.SetConnectionKey("another-key");
 
-        await Task.Delay(100, Ct);
+        await WaitFor(() => api.Count("stop") > 0, "the stop of the old device");
+        await Task.Delay(100, Ct); // only that one: the late one is not due yet
         Assert.Equal(1, api.Count("stop"));
         play.SetResult(Ok); // the server takes it after that stop
         await starting;
@@ -429,9 +422,9 @@ public class DeviceSafetyTests
         client.SetConnectionKey("another-key");
 
         await WaitFor(() => api.Count("mode:2") > 0 && api.Count("mode:1") > 0, "the mode switch");
-        await Task.Delay(150, Ct);
+        await Task.Delay(150, Ct); // whatever still follows the mode switch is counted below, not after it
         var sent = api.Commands.Count;
-        await Task.Delay(100, Ct);
+        await Task.Delay(100, Ct); // nothing more may be sent
         Assert.Equal(sent, api.Commands.Count); // and then no more
     }
 
@@ -455,7 +448,7 @@ public class DeviceSafetyTests
         client.SetConnectionKey("test-key"); // back to the first one, which may still move
 
         down = "test-key";
-        await Task.Delay(700, Ct);
+        await Task.Delay(700, Ct); // no stop of the other device may count for this one
 
         Assert.True(client.IsDeviceMoving);
     }
@@ -485,7 +478,13 @@ public class DeviceSafetyTests
     public async Task StopThatFailedAtDisconnect_IsSentWhenTheNetworkIsBack(bool anotherKey)
     {
         var offline = false;
-        var api = new FakeApi(_ => Volatile.Read(ref offline) ? throw new HttpRequestException("no network") : Task.FromResult(Ok));
+        var arrivedStops = 0;
+        var api = new FakeApi(command =>
+        {
+            if (Volatile.Read(ref offline)) throw new HttpRequestException("no network");
+            if (command == "stop") Interlocked.Increment(ref arrivedStops);
+            return Task.FromResult(Ok);
+        });
         var client = Create(api, HandyProtocol.HSSP);
         client.LateStopDelay = TimeSpan.FromMilliseconds(10);
         Assert.True(await client.ConnectAsync(Ct));
@@ -495,13 +494,14 @@ public class DeviceSafetyTests
         else await client.DisconnectAsync();
         api.Commands.Clear();
 
+        var before = Volatile.Read(ref arrivedStops);
         Volatile.Write(ref offline, false);
-        await Task.Delay(300, Ct);
+        await WaitFor(() => Volatile.Read(ref arrivedStops) > before, "a stop that arrives");
 
         // At least one that arrived, and then no more.
         Assert.Equal("stop", api.Commands.Last());
         var sent = api.Commands.Count;
-        await Task.Delay(200, Ct);
+        await Task.Delay(200, Ct); // and then no more
         Assert.Equal(sent, api.Commands.Count);
     }
 
@@ -769,7 +769,8 @@ public class DeviceSafetyTests
         Interlocked.Exchange(ref failures, 1);
         await client.SendPositionAsync(60, 200, Ct);
         await client.SendPositionAsync(20, 200, Ct);
-        await Task.Delay(600, Ct);
+        await WaitFor(() => api.Count("xpt") >= 4, "both moves");
+        await Task.Delay(600, Ct); // the lost one must not be sent again after the newer one
         Assert.Equal(4, api.Count("xpt"));
     }
 
@@ -780,7 +781,7 @@ public class DeviceSafetyTests
         var hang = 1;
         var api = new FakeApi(async c =>
         {
-            if (c == "xpt" && Interlocked.Decrement(ref hang) >= 0) await Task.Delay(Timeout.Infinite, Ct);
+            if (c == "xpt" && Interlocked.Decrement(ref hang) >= 0) await Task.Delay(Timeout.Infinite, Ct); // no answer at all
             return Ok;
         });
         var client = Create(api, HandyProtocol.HDSP);
@@ -809,7 +810,7 @@ public class DeviceSafetyTests
         Assert.True(await client.ConnectAsync(Ct));
         await client.SendPositionAsync(100, 500, Ct);
         await WaitFor(() => api.Count("xpt") == 1, "the first move");
-        await Task.Delay(100, Ct);
+        await client.MovesAnsweredAsync();
         var before = client.LostMoves;
 
         Volatile.Write(ref fails, true);
@@ -876,7 +877,7 @@ public class DeviceSafetyTests
 
         await client.SendPositionAsync(0, 500, Ct);
         await WaitFor(() => api.Count("xpt") == 3, "three attempts");
-        await Task.Delay(100, Ct);
+        await Task.Delay(100, Ct); // no reconnect may start
 
         Assert.Equal(DeviceConnectionState.Connected, client.ConnectionState);
     }
@@ -1042,7 +1043,8 @@ public class DeviceSafetyTests
         coordinator.SetDeviceBackend(client);
         await client.SendPositionAsync(100, 150, Ct);
         var down = coordinator.MoveToBottomAsync();
-        await Task.Delay(100, Ct);
+        await WaitFor(() => api.Count("xpt") >= 1, "the move before");
+        await Task.Delay(100, Ct); // the move to 0 must not be sent before that answer
         Assert.Equal(1, api.Count("xpt"));
         answer.SetResult(Ok);
         await down;
@@ -1111,7 +1113,7 @@ public class DeviceSafetyTests
         var client = Create(api, HandyProtocol.HSSP, () => DateTimeOffset.UtcNow + shift);
         Assert.True(await client.ConnectAsync(Ct));
         shift = TimeSpan.FromSeconds(90);
-        api.OnTime = () => Task.Delay(100, Ct); // five rounds
+        api.OnTime = () => Task.Delay(100, Ct); // a slow server, five rounds: the time that passes is under test
 
         await client.StartPlaybackAsync(1000, Ct);
 
@@ -1190,7 +1192,7 @@ public class DeviceSafetyTests
 
     private static async Task<string> After(int ms, string reply = Ok)
     {
-        await Task.Delay(ms);
+        await Task.Delay(ms); // a slow connection, on purpose
         return reply;
     }
 
@@ -1211,7 +1213,7 @@ public class DeviceSafetyTests
         while (video.ElapsedMilliseconds < 3000)
         {
             await client.ResyncAsync((long)(video.ElapsedMilliseconds * rate), Ct);
-            await Task.Delay(50, Ct);
+            await Task.Delay(50, Ct); // the video runs on between two positions
         }
         await play;
         Assert.Equal(1, api.Count("play"));
@@ -1260,7 +1262,7 @@ public class DeviceSafetyTests
         client.ResyncSoon();
         while (clock.ElapsedMilliseconds < 4000 && api.Count("synctime") < 2)
         {
-            await Task.Delay(50, Ct);
+            await Task.Delay(50, Ct); // positions of a playing video; "soon" is the limit of the loop
             await client.ResyncAsync(20_000 + clock.ElapsedMilliseconds, Ct);
         }
         Assert.Equal(2, api.Count("synctime"));
@@ -1292,7 +1294,7 @@ public class DeviceSafetyTests
         await client.SendPositionAsync(100, 200, Ct);
         await WaitFor(() => api.Count("xpt") == 1, "the move");
         await client.StopPlaybackAsync(Ct);
-        await Task.Delay(500, Ct);
+        await Task.Delay(500, Ct); // the failed move must not be sent again
         Assert.Equal(1, api.Count("xpt"));
         await client.DisconnectAsync();
     }

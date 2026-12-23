@@ -456,7 +456,7 @@ public sealed class LibraryMovesTests : IAsyncLifetime
             .HandleAsync(new FindDuplicatesQuery())).Sum(g => g.Items.Count);
         Assert.Equal(0, await Duplicates());
 
-        await Task.Delay(20);
+        await Task.Delay(20); // so that the copy gets a later file time
         var copy = Write("one/copy.mp4");
         await _media.UpsertAsync(new MediaItem { LibraryRootId = rootId, FullPath = copy, Filename = "copy", Extension = ".mp4", FileSize = 7 });
         Assert.Equal(2, await Duplicates());
@@ -544,15 +544,16 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         using var watcher = Watcher(dispatcher);
         await watcher.StartAsync();
         Write("one/a.mp4");
-        for (var i = 0; i < 200 && Volatile.Read(ref scans) == 0; i++) await Task.Delay(10);
+        await Waits.Until(() => Volatile.Read(ref scans) > 0, "the first scan");
         for (var i = 0; i < 5; i++)
         {
             Write($"one/{i}.mp4");
-            await Task.Delay(60);
+            await Task.Delay(60); // longer than the debounce time: a second scan here would be wrong
         }
         Assert.Equal((1, 0), (Volatile.Read(ref scans), Volatile.Read(ref cancelled)));
         first.TrySetResult();
-        await Task.Delay(300);
+        await Waits.Until(() => Volatile.Read(ref scans) >= 2, "the second scan");
+        await Task.Delay(300); // and no third one
         Assert.Equal(2, Volatile.Read(ref scans));
     }
 
@@ -567,7 +568,7 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         for (var i = 0; i < 300; i++)
         {
             changed.Invoke(watcher, null);
-            await Task.Delay(1);
+            await Task.Delay(1); // changes in quick succession, on purpose
             if (dispatcher.ReceivedCalls().Any()) return;
             var until = System.Diagnostics.Stopwatch.GetTimestamp();
             while (System.Diagnostics.Stopwatch.GetElapsedTime(until).TotalMilliseconds < 2) { }

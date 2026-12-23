@@ -215,7 +215,7 @@ public class HdspLiveDeviceTests : IDisposable
                 _log.Add($"t={t}ms pos={pos:F1}: FAIL {resp.StatusCode} - {body}");
             }
 
-            await Task.Delay(100);
+            await Task.Delay(100); // the device moves in real time
         }
 
         _log.Add($"\nResults: {successCount} success, {errorCount} errors");
@@ -286,7 +286,7 @@ public class HdspLiveDeviceTests : IDisposable
             }
 
             // Wait for device to start moving before sending next
-            await Task.Delay(Math.Min(dur, 300));
+            await Task.Delay(Math.Min(dur, 300)); // the device moves in real time
         }
 
         _log.Add($"\nAction-based results: {successCount} OK, {errorCount} errors, {actions.Length - 1} action targets");
@@ -340,7 +340,7 @@ public class HdspLiveDeviceTests : IDisposable
         for (int i = 0; i < 50; i++)
         {
             currentTimeMs = i * 50;
-            await Task.Delay(55);
+            await Task.Delay(55); // the send rate under test
         }
 
         await engine.StopAsync();

@@ -57,7 +57,8 @@ public sealed class VideoFixTests : IClassFixture<AvaloniaTestFixture>
             player.LoopEndMs = 20_000;
             coordinator.PositionChanged += Raise.Event<EventHandler<long>>(coordinator, 30_000L);
         });
-        await Task.Delay(200, TestContext.Current.CancellationToken); // the loop seek runs on the thread pool
+        await Waits.Until(() => Waits.Calls(coordinator, "SeekAsync") >= seeks, "the loop seek"); // it runs on the thread pool
+        await Task.Delay(200, TestContext.Current.CancellationToken); // and no seek, or no further one
         Assert.Equal(seeks, coordinator.ReceivedCalls().Count(c => c.GetMethodInfo().Name == "SeekAsync"));
     }
 

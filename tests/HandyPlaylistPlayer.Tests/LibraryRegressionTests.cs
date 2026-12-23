@@ -200,7 +200,7 @@ public sealed class LibraryRegressionTests
             watcher.Dispose();
 
             await File.WriteAllTextAsync(Path.Combine(dir, "after_dispose.mp4"), "data");
-            await Task.Delay(120);
+            await Task.Delay(120); // past the debounce time: no scan may come
 
             await dispatcher.DidNotReceive().SendAsync(Arg.Any<ScanLibraryCommand>(), Arg.Any<CancellationToken>());
         }

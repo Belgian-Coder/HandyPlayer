@@ -205,7 +205,7 @@ public sealed class UiDriver(UiFixture fixture, MainWindow window, string scenar
             if (condition()) return;
             if (DateTime.UtcNow > deadline)
                 throw new TimeoutException($"Timed out after {timeoutMs} ms waiting for: {what}{(why == null ? "" : $" ({why()})")}");
-            await Task.Delay(20);
+            await Task.Delay(20); // the poll of this wait
         }
     }
 

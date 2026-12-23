@@ -260,11 +260,8 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
 
         Task import = null!;
         avalonia.RunOnUiThread(() => import = vm.ImportDataCommand.ExecuteAsync(null));
-        for (var i = 0; i < 500 && !import.IsCompleted; i++)
-        {
-            avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs());
-            Thread.Sleep(10);
-        }
+        Waits.Block(() => import.IsCompleted, "the import",
+            () => avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs()));
 
         Assert.True(import.IsCompletedSuccessfully);
         _dispatcher.Received(1).SendAsync(Arg.Any<ScanLibraryCommand>(), Arg.Any<CancellationToken>());

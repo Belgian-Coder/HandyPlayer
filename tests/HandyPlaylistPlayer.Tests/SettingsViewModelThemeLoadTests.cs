@@ -52,15 +52,8 @@ public sealed class SettingsViewModelThemeLoadTests : IClassFixture<AvaloniaTest
         Assert.Equal("typed", vm.ConnectionKey);
     }
 
-    private async Task Pump(Func<bool> done)
-    {
-        for (var i = 0; i < 1000 && !done(); i++)
-        {
-            _avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs());
-            await Task.Delay(10);
-        }
-        Assert.True(done());
-    }
+    private Task Pump(Func<bool> done) => Waits.Until(done, "the settings page",
+        () => _avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs()));
 
     [Fact]
     public async Task LoadSettings_RestoresThemeAndCustomColors_WithoutPersistingAnything()
@@ -124,7 +117,7 @@ public sealed class SettingsViewModelThemeLoadTests : IClassFixture<AvaloniaTest
                     .Select(c => string.Join(" | ", c.GetArguments().Select(a => a?.ToString()))));
                 Assert.Fail($"settings load did not complete; theme={vm.SelectedThemeIndex}, changed=[{string.Join(",", changed)}], rootsDone={roots.Task.IsCompleted}\nLOGS:\n{logs}");
             }
-            await Task.Delay(10);
+            await Task.Delay(10); // the poll of this loop, which has its own deadline and says more when it fails
         }
 
         _avalonia.RunOnUiThread(() =>

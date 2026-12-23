@@ -117,11 +117,8 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         {
             Task load = null!;
             avalonia.RunOnUiThread(() => load = vm.LoadPresetsAsync());
-            for (var i = 0; i < 200 && !load.IsCompleted; i++)
-            {
-                avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs());
-                await Task.Delay(10, TestContext.Current.CancellationToken);
-            }
+            await Waits.Until(() => load.IsCompleted, "the presets",
+                () => avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs()));
             Assert.True(load.IsCompletedSuccessfully);
         }
         await Load();
@@ -166,7 +163,8 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken);
 
         await coordinator.PlayAsync();
-        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(device, nameof(IDeviceBackend.SendPositionAsync)) >= 1, "the move");
+        await Task.Delay(300, TestContext.Current.CancellationToken); // and only that one
         await coordinator.StopAsync();
 
         await device.Received(1).SendPositionAsync(100, 500, Arg.Any<CancellationToken>());
@@ -193,7 +191,8 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         device.ClearReceivedCalls();
 
         await coordinator.PlayAsync();
-        await Task.Delay(800, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(device, nameof(IDeviceBackend.SendPositionAsync)) >= 2, "the move");
+        await Task.Delay(300, TestContext.Current.CancellationToken); // the slow move down must not come twice
         var moves = device.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IDeviceBackend.SendPositionAsync))
             .Select(call => (call.GetArguments()[0], call.GetArguments()[1])).ToList();
         await coordinator.StopAsync();
@@ -206,7 +205,8 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         device.ClearReceivedCalls();
         coordinator.TransformSettings = new TransformSettings { SpeedLimit = 50 };
         await coordinator.PlayAsync();
-        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(device, nameof(IDeviceBackend.SendPositionAsync)) >= 1, "the move");
+        await Task.Delay(300, TestContext.Current.CancellationToken); // no slow move down may come
         await device.DidNotReceive().SendPositionAsync(0, 2000, Arg.Any<CancellationToken>());
         await coordinator.StopAsync();
         await device.Received(1).SendPositionAsync(0, 2000, Arg.Any<CancellationToken>());
@@ -290,14 +290,14 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         coordinator.SetDeviceBackend(device);
         await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken);
         await coordinator.PlayAsync();
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(device, nameof(IDeviceBackend.SendPositionAsync)) >= 1, "the move");
 
         device.ConnectionState.Returns(DeviceConnectionState.Connecting);
         device.ConnectionStateChanged += Raise.Event<EventHandler<DeviceConnectionState>>(device, DeviceConnectionState.Connecting);
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken); // a move that was on its way at the loss may still end
         device.ClearReceivedCalls();
         player.PositionMs.Returns(1500);
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Task.Delay(200, TestContext.Current.CancellationToken); // no move may follow
 
         await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
     }
@@ -323,7 +323,7 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         coordinator.SetDeviceBackend(device);
         await coordinator.LoadAsync("video.mp4", "script.funscript", TestContext.Current.CancellationToken);
         await coordinator.MoveToBottomAsync();
-        await Task.Delay(600, TestContext.Current.CancellationToken); // down, as far as the app knows
+        await Task.Delay(600, TestContext.Current.CancellationToken); // an elapsed time under test: down, as far as the app knows
         if (what == "another device")
         {
             device = Substitute.For<IDeviceBackend>();
@@ -337,7 +337,7 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         device.ClearReceivedCalls();
 
         await coordinator.PlayAsync();
-        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(device, nameof(IDeviceBackend.SendPositionAsync)) >= 1, "the move");
         await coordinator.StopAsync();
 
         var first = device.ReceivedCalls().First(call => call.GetMethodInfo().Name == nameof(IDeviceBackend.SendPositionAsync));
@@ -360,8 +360,9 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         {
             var pipeline = new ScriptTransformPipeline { Settings = new() { SpeedLimit = limit } };
             using var engine = new StreamingTickEngine(player, device, new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, pipeline, NullLogger.Instance, tickRateMs: 10);
+            var wanted = tokens.Count + (limit == null ? 1 : 2); // with a limit: the slow move, and the one after it
             await engine.StartAsync(TestContext.Current.CancellationToken);
-            await Task.Delay(limit == null ? 200 : 900, TestContext.Current.CancellationToken);
+            await Waits.Until(() => tokens.Count >= wanted, "the move on its way");
             await engine.StopAsync();
         }
 
@@ -413,9 +414,9 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         device.ClearReceivedCalls();
 
         await coordinator.PlayAsync();
-        await Task.Delay(400, TestContext.Current.CancellationToken);
+        await Task.Delay(400, TestContext.Current.CancellationToken); // an elapsed time under test: it is not down yet
         await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
-        await Task.Delay(1000, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(device, nameof(IDeviceBackend.SendPositionAsync)) >= 1, "the move");
         await device.ReceivedWithAnyArgs().SendPositionAsync(default, default, default);
         await coordinator.StopAsync();
     }

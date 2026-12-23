@@ -59,8 +59,7 @@ public class PatternOverVideoTests
         _device.ClearReceivedCalls();
         await _coordinator.PlayAsync();
         Assert.True(_plays);
-        for (var i = 0; i < 100 && !_device.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDeviceBackend.StartPlaybackAsync)); i++)
-            await Task.Delay(10, Ct);
+        await Waits.Until(() => Waits.Calls(_device, nameof(IDeviceBackend.StartPlaybackAsync)) > 0, "the start of the device");
         Received.InOrder(() =>
         {
             _device.SetupScriptAsync(_script, Arg.Any<CancellationToken>());
@@ -95,7 +94,7 @@ public class PatternOverVideoTests
         }
         else if (how == "stop") await _coordinator.StopAsync();
         else if (how == "emergency stop") await _coordinator.EmergencyStopAsync();
-        for (var i = 0; i < 300 && _coordinator.State != PlaybackState.Stopped; i++) await Task.Delay(10, Ct);
+        await Waits.Until(() => _coordinator.State == PlaybackState.Stopped, "the end of the pattern");
         await AssertPlayStartsTheVideoAsync();
     }
 

@@ -344,7 +344,8 @@ public class PlaybackCoordinatorTests
         if (action == "pause and play") await _coordinator.PlayAsync();
         await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()); // no script yet
         setup.SetResult();
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.StartPlaybackAsync)) >= starts, "the start of the device");
+        await Task.Delay(50, TestContext.Current.CancellationToken); // no start, or no further one, may follow
 
         await _backend.Received(starts).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
@@ -382,7 +383,8 @@ public class PlaybackCoordinatorTests
             _backend.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(refused, Task.CompletedTask);
 
         RaiseConnection(DeviceConnectionState.Connected);
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.StartPlaybackAsync)) >= (failing == "start" ? 2 : 1) && Waits.Calls(_backend, nameof(IDeviceBackend.SetupScriptAsync)) >= 2, "the second try");
+        await Task.Delay(200, TestContext.Current.CancellationToken); // and no third one
 
         await _backend.Received(2).SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>());
         await _backend.Received(failing == "start" ? 2 : 1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
@@ -397,7 +399,8 @@ public class PlaybackCoordinatorTests
             .Returns(Task.FromException(new HttpRequestException("busy")), Task.CompletedTask);
 
         await _coordinator.PlayAsync();
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.StartPlaybackAsync)) >= 2, "the second start");
+        await Task.Delay(200, TestContext.Current.CancellationToken); // and no third one
 
         Assert.Equal(PlaybackState.Playing, _coordinator.State);
         await _backend.Received(2).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
@@ -415,7 +418,8 @@ public class PlaybackCoordinatorTests
             .Returns(_ => ++tries < 3 ? Task.FromException(new HttpRequestException("no internet")) : Task.CompletedTask);
 
         RaiseConnection(DeviceConnectionState.Connected);
-        await Task.Delay(500, TestContext.Current.CancellationToken);
+        await Waits.Until(() => reports.Count >= 2, "both reports");
+        await Task.Delay(500, TestContext.Current.CancellationToken); // and nothing is reported after them
 
         Assert.Equal([true, false], reports);
     }
@@ -436,7 +440,7 @@ public class PlaybackCoordinatorTests
 
         await _coordinator.PlayAsync();
         // Waits for the state: a loaded build machine takes longer for the retries than a quiet one.
-        for (var i = 0; i < 1000 && !Reported(2); i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Reported(2), "the report that it works");
         await Task.Delay(100, TestContext.Current.CancellationToken); // no sixth try after the one that worked
 
         Assert.Equal(5, tries);
@@ -446,7 +450,7 @@ public class PlaybackCoordinatorTests
         reports.Clear();
         await _coordinator.StopAsync();
         await _coordinator.PlayAsync();
-        for (var i = 0; i < 1000 && !Reported(1); i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Reported(1), "the report of the refused start");
         await _coordinator.StopAsync(); // nothing is tried any more, so nothing says so
         Assert.Equal([true, false], reports);
     }
@@ -457,14 +461,14 @@ public class PlaybackCoordinatorTests
         await LoadScriptAsync();
         RaiseConnection(DeviceConnectionState.Connecting);
         _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>())
-            .Returns(c => Task.Delay(Timeout.Infinite, c.Arg<CancellationToken>()));
+            .Returns(c => Task.Delay(Timeout.Infinite, c.Arg<CancellationToken>())); // the setup never ends: this is the slow network
         RaiseConnection(DeviceConnectionState.Connected);
         await _coordinator.PlayAsync(); // waits for the setup in the background
         var stopping = new TaskCompletionSource();
         _backend.DisconnectAsync().Returns(stopping.Task);
 
         var disconnect = _coordinator.DisconnectDeviceAsync();
-        await Task.Delay(100, TestContext.Current.CancellationToken); // still "connected" while the stop is on its way
+        await Task.Delay(100, TestContext.Current.CancellationToken); // still "connected" while the stop is on its way, and time for a start that must not come
         stopping.SetResult();
         await disconnect;
 
@@ -499,7 +503,7 @@ public class PlaybackCoordinatorTests
             Arg.Any<Func<Arg.AnyType, Exception?, string>>())).Do(_ => RaiseConnection(DeviceConnectionState.Connected));
 
         await _coordinator.PlayAsync();
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.StartPlaybackAsync)) >= 1, "the start of the device");
 
         Assert.Contains(_backend.ReceivedCalls(), call => call.GetMethodInfo().Name == nameof(IDeviceBackend.StartPlaybackAsync));
     }
@@ -519,7 +523,8 @@ public class PlaybackCoordinatorTests
         });
 
         await _coordinator.PlayAsync();
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.DisconnectAsync)) >= 1, "the disconnect");
+        await Task.Delay(100, TestContext.Current.CancellationToken); // time for a move of the stream, which must not come
 
         await _backend.Received(1).DisconnectAsync();
         await _backend.DidNotReceive().SendPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
@@ -533,15 +538,17 @@ public class PlaybackCoordinatorTests
         var second = new TaskCompletionSource();
         var setups = 0;
         _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>()).Returns(ci =>
-            Interlocked.Increment(ref setups) == 1 ? Task.Delay(Timeout.Infinite, ci.Arg<CancellationToken>()) : second.Task);
+            Interlocked.Increment(ref setups) == 1 ? Task.Delay(Timeout.Infinite, ci.Arg<CancellationToken>()) : second.Task); // the first setup never ends
         RaiseConnection(DeviceConnectionState.Connected);
         await _coordinator.PlayAsync();
         RaiseConnection(DeviceConnectionState.Connected); // cancels the first sync
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Waits.Until(() => setups >= 2, "the second setup");
+        await Task.Delay(100, TestContext.Current.CancellationToken); // the device must not start before that setup is done
         await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
 
         second.SetResult();
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.StartPlaybackAsync)) >= 1, "the start of the device");
+        await Task.Delay(100, TestContext.Current.CancellationToken); // and only one
 
         Assert.Equal(2, setups);
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
@@ -763,7 +770,7 @@ public class PlaybackCoordinatorTests
         await _coordinator.LoadAsync("video.mp4", "script.funscript");
 
         var play = _coordinator.PlayAsync();
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken); // the video stays before 0, so the device must not start
         await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
 
         Interlocked.Exchange(ref position, 310);
@@ -817,7 +824,8 @@ public class PlaybackCoordinatorTests
             .Returns(Task.FromException(new InvalidOperationException("no script")), Task.CompletedTask);
 
         await _coordinator.SeekAsync(500);
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.StartPlaybackAsync)) >= 2, "the second start");
+        await Task.Delay(50, TestContext.Current.CancellationToken); // and nothing more is sent
 
         await _backend.Received(1).SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>());
         await _backend.Received(2).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
@@ -851,18 +859,19 @@ public class PlaybackCoordinatorTests
         await _coordinator.PlayAsync();
         _backend.ClearReceivedCalls();
         RaiseConnection(DeviceConnectionState.Connected);
-        await Task.Delay(400, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Volatile.Read(ref setups) > 5, "more than five tries");
         Assert.True(setups > 5, $"{setups} tries");
 
         await _coordinator.PauseAsync();
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken); // a try that was on its way at the pause may still end
         var tries = setups;
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Task.Delay(200, TestContext.Current.CancellationToken); // no further try after the pause
         Assert.Equal(tries, setups);
 
         Volatile.Write(ref online, true);
         await _coordinator.PlayAsync();
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.StartPlaybackAsync)) >= 1, "the start of the device");
+        await Task.Delay(100, TestContext.Current.CancellationToken); // and only one
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
@@ -881,7 +890,8 @@ public class PlaybackCoordinatorTests
         await _coordinator.LoadAsync("next.mp4", "next.funscript");
 
         await _coordinator.PlayAsync();
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Waits.Until(() => order.Count >= 4, "the start after the setups");
+        await Task.Delay(200, TestContext.Current.CancellationToken); // and nothing after it
 
         Assert.Equal(["setup", "setup", "setup", "start"], order);
     }
@@ -946,7 +956,8 @@ public class PlaybackCoordinatorTests
         _backend.ClearReceivedCalls();
 
         RaiseConnection(DeviceConnectionState.Connected);
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.StartPlaybackAsync)) >= 1, "the start of the device");
+        await Task.Delay(50, TestContext.Current.CancellationToken); // and only one
 
         await _backend.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
         stop.SetResult();
@@ -964,7 +975,8 @@ public class PlaybackCoordinatorTests
         _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty); // hangs in the stop
         RaiseConnection(DeviceConnectionState.Connecting);
         RaiseConnection(DeviceConnectionState.Connected);
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.SetupScriptAsync)) >= 1, "the setup");
+        await Task.Delay(50, TestContext.Current.CancellationToken); // no second setup, and no start while the video is at its end
         await _backend.Received(1).SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>());
         stop.SetResult();
 
@@ -1064,7 +1076,7 @@ public class PlaybackCoordinatorTests
         await _coordinator.PlayAsync();
 
         await _player.DidNotReceive().PlayAsync();
-        await Task.Delay(250);
+        await Waits.Until(() => _coordinator.CurrentPositionMs > 0 && sentPositions.Count > 0, "the moves of the pattern");
         Assert.True(_coordinator.CurrentPositionMs > 0);
         Assert.NotEmpty(sentPositions);
 
@@ -1171,7 +1183,7 @@ public class PlaybackCoordinatorTests
         _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty);
         await _coordinator.PlayAsync();
         stopping.SetResult();
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Task.Delay(50, TestContext.Current.CancellationToken); // the end of the earlier video must not be reported
 
         Assert.Equal(0, ended);
         Assert.Equal(PlaybackState.Playing, _coordinator.State);
@@ -1235,11 +1247,12 @@ public class PlaybackCoordinatorTests
 
         await (first == "pause" ? _coordinator.PauseAsync() : _coordinator.StopAsync());
         await atOnce;
-        if (isLate) await Task.Delay(1300, TestContext.Current.CancellationToken); // it waits a second for the answer
+        if (isLate) await Task.Delay(1300, TestContext.Current.CancellationToken); // an elapsed time under test: it waits a second for the answer
         if (!next.EndsWith("at once")) await Next(next);
-        if (isLate && next == "pause") await Task.Delay(1300, TestContext.Current.CancellationToken);
+        if (isLate && next == "pause") await Task.Delay(1300, TestContext.Current.CancellationToken); // an elapsed time under test: the earlier pause gives up on its answer
         earlier.TrySetException(new HttpRequestException("lost")); // that counts as an answer
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.SendPositionAsync)) >= moves, "the moves down");
+        await Task.Delay(100, TestContext.Current.CancellationToken); // and no more of them
         await _backend.Received(moves).SendPositionAsync(Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
@@ -1260,13 +1273,13 @@ public class PlaybackCoordinatorTests
         if (how == "emergency") await _coordinator.EmergencyStopAsync();
         _backend.ClearReceivedCalls();
         _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty);
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Task.Delay(50, TestContext.Current.CancellationToken); // the end must not be reported
         Assert.Equal(0, ended);
         await _backend.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default); // no move after an emergency stop
 
         await _coordinator.PlayAsync();
         _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty);
-        for (var i = 0; i < 100 && ended == 0; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Waits.Until(() => ended > 0, "the end of the video");
         Assert.Equal(1, ended);
     }
 
@@ -1320,8 +1333,7 @@ public class PlaybackCoordinatorTests
         await _coordinator.PlayAsync();
         Assert.Equal(PlaybackState.Playing, _coordinator.State);
 
-        for (var i = 0; i < 300 && _coordinator.State == PlaybackState.Playing; i++)
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Waits.Until(() => _coordinator.State != PlaybackState.Playing, "the end of the pattern");
         Assert.Equal(PlaybackState.Stopped, _coordinator.State);
     }
 
@@ -1344,13 +1356,12 @@ public class PlaybackCoordinatorTests
 
         RaiseConnection(gone);
 
-        for (var i = 0; i < 300 && _coordinator.IsPatternMode; i++)
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Waits.Until(() => !_coordinator.IsPatternMode, "the end of the pattern mode");
         Assert.False(_coordinator.IsPatternMode);
         Assert.NotEqual(PlaybackState.Playing, _coordinator.State);
         _backend.ClearReceivedCalls();
         RaiseConnection(DeviceConnectionState.Connected);
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Task.Delay(200, TestContext.Current.CancellationToken); // no move may follow the new connection
         await _backend.DidNotReceive().SendPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
@@ -1413,8 +1424,7 @@ public class PlaybackCoordinatorTests
 
         RaiseConnection(DeviceConnectionState.Connecting);
 
-        for (var i = 0; i < 300 && _coordinator.IsPatternMode; i++)
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Waits.Until(() => !_coordinator.IsPatternMode, "the end of the pattern mode");
         Assert.NotEqual(stops, _coordinator.StopCount); // by this the handler does not play it
         Assert.False(_coordinator.IsPatternMode);
     }

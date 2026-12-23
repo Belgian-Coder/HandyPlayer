@@ -26,7 +26,7 @@ internal static class ViewModelTestHelpers
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (delayMs > 0) await Task.Delay(delayMs, ct);
+            if (delayMs > 0) await Task.Delay(delayMs, ct); // a slow connection, on purpose
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") };
         }
     }
