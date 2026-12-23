@@ -236,6 +236,18 @@ flowchart TD
 
 Manual pairings (user overrides) are never replaced by auto-pairing.
 
+**Numbered videos** (`PairingTableTests`):
+
+| Video beside `Clip.mp4` and `Clip.funscript` | Gets `Clip.funscript` |
+|---|---|
+| `Clip (2).mp4` of the same size, or of the same length (2 s) | yes |
+| `Clip (2).mp4` of another size and another length | no |
+| `Clip (2).mp4`, a length not known yet (neither video played) | yes |
+| `Clip (1).mp4` without `Clip.mp4` | yes |
+| A pair with a saved offset | stays |
+
+A pair with a saved offset is never deleted when another script takes its place: it stays with confidence 0, so the offset is there when its script is used again.
+
 ### Streaming Tick Engine
 
 For HDSP and Intiface/Buttplug backends, the tick engine provides real-time position streaming:

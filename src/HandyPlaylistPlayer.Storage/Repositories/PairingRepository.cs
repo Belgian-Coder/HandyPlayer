@@ -101,10 +101,13 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         await using var transaction = conn.BeginTransaction(deferred: false);
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = transaction;
-        // A video has one manual pairing: a new one replaces the others.
+        // A video has one manual pairing: a new one replaces the others, also the automatic one. One with a saved offset
+        // stays, ranked last, so that the offset is there when its script is used again.
         cmd.CommandText = """
             DELETE FROM pairings
-            WHERE @manual = 1 AND is_manual = 1 AND video_file_id = @vid AND script_file_id <> @sid;
+            WHERE @manual = 1 AND (is_manual = 1 OR offset_ms = 0) AND video_file_id = @vid AND script_file_id <> @sid;
+            UPDATE pairings SET confidence = 0
+            WHERE @manual = 1 AND video_file_id = @vid AND script_file_id <> @sid;
             INSERT INTO pairings (video_file_id, script_file_id, is_manual, confidence)
             VALUES (@vid, @sid, @manual, @conf)
             ON CONFLICT(video_file_id, script_file_id) DO UPDATE SET
@@ -163,10 +166,10 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
             {
                 await using var deleteCmd = conn.CreateCommand();
                 deleteCmd.Transaction = transaction;
-                // The offset of a pair with a missing video or script must still be there when the file is back.
+                // A saved offset must still be there when this script is used again, so its pair stays, ranked last.
                 deleteCmd.CommandText = """
-                    DELETE FROM pairings WHERE is_manual = 0 AND video_file_id = @vid AND script_file_id = @sid
-                      AND (offset_ms = 0 OR NOT EXISTS (SELECT 1 FROM media_files WHERE id IN (@vid, @sid) AND missing_since IS NOT NULL))
+                    DELETE FROM pairings WHERE is_manual = 0 AND video_file_id = @vid AND script_file_id = @sid AND offset_ms = 0;
+                    UPDATE pairings SET confidence = 0 WHERE is_manual = 0 AND video_file_id = @vid AND script_file_id = @sid
                     """;
                 var pOldVid = deleteCmd.Parameters.Add("@vid", SqliteType.Integer);
                 var pOldSid = deleteCmd.Parameters.Add("@sid", SqliteType.Integer);

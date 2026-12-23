@@ -320,7 +320,8 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
             var hasScript = $"EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = mf.id AND p.{present})";
             var subquery = pairedVal == "yes" ? hasScript
                 : pairedVal == "multiple"
-                    ? $"id IN (SELECT video_file_id FROM pairings WHERE {present} GROUP BY video_file_id HAVING COUNT(*) > 1)"
+                    // A pair that is only kept for its offset has no confidence and is no second script.
+                    ? $"id IN (SELECT video_file_id FROM pairings WHERE {present} AND (is_manual = 1 OR confidence > 0) GROUP BY video_file_id HAVING COUNT(*) > 1)"
                     : "NOT " + hasScript;
             conditions.Add(subquery);
         }

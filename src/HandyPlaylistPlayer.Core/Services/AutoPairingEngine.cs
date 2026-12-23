@@ -46,6 +46,10 @@ public partial class AutoPairingEngine(
             var videosNamed = new Lazy<Dictionary<string, int>>(() => videos
                 .CountBy(v => normalizer.Normalize(v.Filename + v.Extension)).ToDictionary(StringComparer.Ordinal));
 
+            var videoByName = new Lazy<Dictionary<(string, string), MediaItem>>(() => videos
+                .DistinctBy(v => (Path.GetDirectoryName(v.FullPath) ?? "", v.Filename), DirectoryNameComparer.Instance)
+                .ToDictionary(v => (Path.GetDirectoryName(v.FullPath) ?? "", v.Filename), DirectoryNameComparer.Instance));
+
             foreach (var video in videos)
             {
                 ct.ThrowIfCancellationRequested();
@@ -54,6 +58,7 @@ public partial class AutoPairingEngine(
                     continue;
 
                 var match = FindBestScriptMatch(video, scriptIndex, videoNames, videosNamed);
+                if (match is { } found && IsScriptOfALongerOrShorterTwin(video, found.Script, videoByName)) match = null;
                 if (match.HasValue)
                 {
                     savedOffsets.TryGetValue((video.Id, match.Value.Script.Id), out var savedOffset);
@@ -83,6 +88,15 @@ public partial class AutoPairingEngine(
             _runLock.Release();
         }
     }
+
+    /// <summary>
+    /// "Clip (2)" and the script of "Clip" beside it, of another size and another length: two videos whose name says
+    /// little, and the script would move the device to the wrong one. The length is known once a video was played.
+    /// </summary>
+    private static bool IsScriptOfALongerOrShorterTwin(MediaItem video, MediaItem script, Lazy<Dictionary<(string, string), MediaItem>> videoByName) =>
+        NumberOf(video.Filename) != null && NumberOf(script.Filename) == null && video.DurationMs is { } own
+        && videoByName.Value.TryGetValue((Path.GetDirectoryName(video.FullPath) ?? "", script.Filename), out var twin)
+        && twin.FileSize != video.FileSize && twin.DurationMs is { } length && Math.Abs(length - own) > 2000;
 
     public async Task<MediaItem?> FindScriptForVideoAsync(int videoFileId, CancellationToken ct = default)
     {
