@@ -12,7 +12,7 @@ Stopping the device is more certain. No new dependencies.
   playlists.
 - A question window has its own Emergency Stop button while something moves.
 - Settings, Calibration: has a Connect button, and no longer says "Connect the device first" when you are
-  connected.
+  connected. Connecting there pauses a video that plays.
 - Resetting the shortcuts while one waits for a key no longer changes that shortcut with your next key.
 
 # HandyPlayer 1.1.16
