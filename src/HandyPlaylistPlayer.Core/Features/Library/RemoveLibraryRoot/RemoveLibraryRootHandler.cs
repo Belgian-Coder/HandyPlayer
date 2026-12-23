@@ -67,7 +67,11 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
         {
             var fits = targets[Kind(file)].Where(m => LibraryIndexer.IsSameTime(m, file)).ToList();
             if (fits.Count > 1) fits = fits.Where(m => File.Exists(m.FullPath)).ToList(); // a stale entry is no copy
-            if (fits is [var one] && olds[Kind(file)].Count(f => LibraryIndexer.IsSameTime(one, f)) == 1 && (gone || !File.Exists(file.FullPath)))
+            if (fits is not [var one]) continue;
+            // The rows that are gone now go first: an older missing one only gets a file that fits none of them.
+            var rivals = olds[Kind(file)].Where(f => LibraryIndexer.IsSameTime(one, f)).ToList();
+            if (rivals.Exists(f => f.MissingSince == null)) rivals.RemoveAll(f => f.MissingSince != null);
+            if (rivals is [var only] && only == file && (gone || !File.Exists(file.FullPath)))
                 moves.Add((file.Id, one.Id));
         }
         return moves;

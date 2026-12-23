@@ -341,4 +341,48 @@ public sealed class MissingRowTests : IAsyncLifetime
         Assert.Equal(1000, (await Row(done)).LastPositionMs);
         Assert.Null(await _media.GetByPathAsync(video));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the folder is removed instead of scanned
+    public async Task AnOlderMissingCopy_DoesNotKeepARenamedCopyFromItsData(bool removeFolder)
+    {
+        var a = Write("lib", "a.mp4", "the same");
+        var b = Write("lib", "b.mp4", "the same");
+        var time = File.GetLastWriteTimeUtc(a);
+        File.SetLastWriteTimeUtc(b, time);
+        await Scan();
+        await _media.SaveLastPositionAsync((await Row(a)).Id, 1000);
+        var second = (await Row(b)).Id;
+        await _media.SaveLastPositionAsync(second, 2000);
+        File.Delete(a);
+        await Scan();
+        var c = Path.Combine(_dir, removeFolder ? "two" : "lib", "c.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(c)!);
+        File.Move(b, c);
+
+        if (removeFolder)
+        {
+            await _media.UpsertAsync(new MediaItem
+            {
+                LibraryRootId = await _roots.AddAsync(Path.Combine(_dir, "two")),
+                FullPath = c, Filename = "c", Extension = ".mp4", FileSize = 8, ModifiedAt = time
+            });
+            using var watcher = new LibraryWatcher(_roots, NSubstitute.Substitute.For<HandyPlaylistPlayer.Core.Dispatching.IDispatcher>(), NullLogger<LibraryWatcher>.Instance);
+            await new RemoveLibraryRootHandler(_roots, watcher, _media, new LibraryScanLock())
+                .HandleAsync(new RemoveLibraryRootCommand(_root), TestContext.Current.CancellationToken);
+        }
+        else await Scan();
+
+        Assert.Equal(2000, (await Row(c)).LastPositionMs);
+        Assert.Null(await _media.GetByPathAsync(b));
+    }
+
+    /// <summary>A library of 1.1.23: the version is the newest one already, and the column is not there.</summary>
+    [Fact]
+    public async Task TheColumnIsAddedToALibraryOfTheSameSchemaVersion()
+    {
+        await Sql("ALTER TABLE media_files DROP COLUMN missing_since");
+        await TheColumnIsAdded_AndTheSchemaVersionStaysWhatItWas();
+    }
 }

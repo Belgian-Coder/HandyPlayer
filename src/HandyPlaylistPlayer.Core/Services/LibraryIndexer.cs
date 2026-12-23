@@ -385,26 +385,38 @@ public class LibraryIndexer(
         var bySize = (await mediaRepo.GetAllAsync()).Concat(held).Where(m => m.FileSize > 0 && !ids.Contains(m.Id))
             .ToLookup(m => (m.IsScript, m.FileSize, m.Extension.ToLowerInvariant()));
         var moves = new List<(int Id, int TargetId)>();
-        var renamed = new List<MediaItem>();
-        foreach (var row in missing)
+        // The rows that are gone now go first: an older missing one only gets a file that fits none of them.
+        var claimed = new HashSet<int>();
+        foreach (var rows in missing.GroupBy(r => r.MissingSince != null).OrderBy(g => g.Key))
         {
-            // Scripts are small: two of them with the same name and size can be different ones, so the time counts too.
-            var there = bySize[(row.IsScript, row.FileSize, row.Extension.ToLowerInvariant())]
-                .Where(m => string.Equals(m.Filename, row.Filename, StringComparison.OrdinalIgnoreCase) && (!row.IsScript || IsSameTime(m, row)))
-                .OrderBy(m => known.Contains(m.FullPath)).ThenBy(m => !IsSameTime(m, row))
-                .Where(m => !row.IsReplacedBy(m) && fileSystem.File.Exists(m.FullPath)).Take(2).ToList();
-            if (there.Count == 1 || (there.Count > 1 && IsSameTime(there[0], row))) moves.Add((row.Id, there[0].Id));
-            else if (there.Count == 0) renamed.Add(row);
-        }
-        var taken = moves.Select(m => m.TargetId).ToHashSet();
-        foreach (var group in renamed.Where(r => r.FileSize > 0 && r.ModifiedAt != null)
-            .GroupBy(r => (r.IsScript, r.FileSize, Extension: r.Extension.ToLowerInvariant())))
-        {
-            var added = bySize[(group.Key.IsScript, group.Key.FileSize, group.Key.Extension)]
-                .Where(m => !known.Contains(m.FullPath) && !taken.Contains(m.Id)).ToList();
-            foreach (var row in group)
-                if (added.Where(m => IsSameTime(m, row)).Take(2).ToList() is [var one] && group.Count(r => IsSameTime(r, one)) == 1)
-                    moves.Add((row.Id, one.Id));
+            var renamed = new List<MediaItem>();
+            var fits = new HashSet<int>();
+            foreach (var row in rows)
+            {
+                // Scripts are small: two of them with the same name and size can be different ones, so the time counts too.
+                var there = bySize[(row.IsScript, row.FileSize, row.Extension.ToLowerInvariant())]
+                    .Where(m => !claimed.Contains(m.Id)
+                        && string.Equals(m.Filename, row.Filename, StringComparison.OrdinalIgnoreCase) && (!row.IsScript || IsSameTime(m, row)))
+                    .OrderBy(m => known.Contains(m.FullPath)).ThenBy(m => !IsSameTime(m, row))
+                    .Where(m => !row.IsReplacedBy(m) && fileSystem.File.Exists(m.FullPath)).Take(2).ToList();
+                fits.UnionWith(there.Select(m => m.Id));
+                if (there.Count == 1 || (there.Count > 1 && IsSameTime(there[0], row))) moves.Add((row.Id, there[0].Id));
+                else if (there.Count == 0) renamed.Add(row);
+            }
+            var taken = moves.Select(m => m.TargetId).Concat(claimed).ToHashSet();
+            foreach (var group in renamed.Where(r => r.FileSize > 0 && r.ModifiedAt != null)
+                .GroupBy(r => (r.IsScript, r.FileSize, Extension: r.Extension.ToLowerInvariant())))
+            {
+                var added = bySize[(group.Key.IsScript, group.Key.FileSize, group.Key.Extension)]
+                    .Where(m => !known.Contains(m.FullPath) && !taken.Contains(m.Id)).ToList();
+                foreach (var row in group)
+                {
+                    var same = added.Where(m => IsSameTime(m, row)).Take(2).ToList();
+                    fits.UnionWith(same.Select(m => m.Id));
+                    if (same is [var one] && group.Count(r => IsSameTime(r, one)) == 1) moves.Add((row.Id, one.Id));
+                }
+            }
+            claimed.UnionWith(fits);
         }
         if (moves.Count == 0) return;
         var renames = moves.Where(m => m.TargetId < 0).DistinctBy(m => m.TargetId).ToDictionary(m => m.TargetId, m => m.Id);
