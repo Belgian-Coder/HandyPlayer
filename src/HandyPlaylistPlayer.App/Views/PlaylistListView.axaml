@@ -131,17 +131,17 @@
                         <ContextMenu>
                             <MenuItem Header="Play from Here"
                                       Command="{Binding PlayFromItemCommand}"
-                                      CommandParameter="{Binding SelectedPlaylistItem}" />
+                                      CommandParameter="{Binding MenuItem}" />
                             <MenuItem Header="Play Next"
                                       Command="{Binding PlayNextItemCommand}"
-                                      CommandParameter="{Binding SelectedPlaylistItem}" />
+                                      CommandParameter="{Binding MenuItem}" />
                             <Separator IsVisible="{Binding IsStaticPlaylist}" />
                             <MenuItem Header="Move Up" IsVisible="{Binding IsStaticPlaylist}"
                                       Command="{Binding MoveItemUpCommand}"
-                                      CommandParameter="{Binding SelectedPlaylistItem}" />
+                                      CommandParameter="{Binding MenuItem}" />
                             <MenuItem Header="Move Down" IsVisible="{Binding IsStaticPlaylist}"
                                       Command="{Binding MoveItemDownCommand}"
-                                      CommandParameter="{Binding SelectedPlaylistItem}" />
+                                      CommandParameter="{Binding MenuItem}" />
                             <Separator IsVisible="{Binding IsStaticPlaylist}" />
                             <MenuItem Header="Remove from Playlist" IsVisible="{Binding IsStaticPlaylist}"
                                       Click="OnDeleteSelectedClick" />

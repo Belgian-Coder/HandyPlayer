@@ -211,7 +211,7 @@ public partial class MainWindow : Window
         key == Key.Escape && IsMoving(vm) ? nameof(KeybindingMap.Escape) : _keybindings.GetAction(key.ToString());
 
     private static bool IsMoving(MainViewModel vm) =>
-        vm.Player.IsPlaying || vm.Player.IsLoading || vm.Player.IsDeviceMoving || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+        vm.IsStartingAVideo || vm.Player.IsPlaying || vm.Player.IsLoading || vm.Player.IsDeviceMoving || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
 
     private static bool IsListKey(Key key, bool onPlayerPage) => key switch
     {

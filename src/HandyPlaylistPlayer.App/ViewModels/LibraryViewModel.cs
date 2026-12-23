@@ -188,10 +188,15 @@ public partial class LibraryViewModel : ObservableObject
         _hasLook = true;
     }
 
+    private Task _savingLook = Task.CompletedTask; // the last choice must be written last
+
     private async Task SaveLookAsync()
     {
         if (!_hasLook) return;
-        try { await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.LibraryLook, $"{(IsGridView ? "grid" : "list")};{CardSizeStep};{_sortColumn};{(_sortAscending ? "up" : "down")}")); }
+        var save = new SaveSettingCommand(SettingKeys.LibraryLook, $"{(IsGridView ? "grid" : "list")};{CardSizeStep};{_sortColumn};{(_sortAscending ? "up" : "down")}");
+        var before = _savingLook;
+        // Not on the thread of the window: a scan can hold the database, and Emergency Stop must work meanwhile.
+        try { await (_savingLook = Task.Run(async () => { await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing); await _dispatcher.SendAsync(save); })); }
         catch (Exception ex) { _logger.LogWarning(ex, "Could not save how the library is shown"); }
     }
 
@@ -205,17 +210,20 @@ public partial class LibraryViewModel : ObservableObject
         var load = Interlocked.Increment(ref _loadsStarted);
         try
         {
+            if (!_hasLook)
+            {
+                var look = await ReadLookAsync(); // first: with many videos the rest takes long, and the user can choose already
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => ShowLook(look));
+            }
+
             // Run all DB queries on thread pool to keep UI responsive
             var videos = await Task.Run(() => _dispatcher.QueryAsync(new GetLibraryItemsQuery()));
             var roots = await Task.Run(() => _dispatcher.QueryAsync(new GetLibraryRootsQuery()));
             var pairings = await Task.Run(() => _pairingRepo.GetAllPairingsAsync());
             var playlists = await Task.Run(() => _playlistRepo.GetAllAsync());
 
-            var look = _hasLook ? null : await ReadLookAsync();
-
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
-                ShowLook(look);
                 // Opening the page and a scan can both load: a slower, older list must not replace a newer one.
                 if (load < _loadShown) return;
                 _loadShown = load;

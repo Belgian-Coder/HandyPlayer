@@ -38,6 +38,8 @@ public partial class PlaylistListViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(PlaylistInfo))]
     private Playlist? _selectedPlaylist;
     [ObservableProperty] private MediaItem? _selectedPlaylistItem;
+    /// <summary>The video whose menu is open. With more than one selected, the selected one is only the first of them.</summary>
+    [ObservableProperty] private MediaItem? _menuItem;
     [ObservableProperty] private bool _isRenaming;
     [ObservableProperty] private string _renameText = string.Empty;
     [ObservableProperty] private string _playlistItemFilter = string.Empty;
@@ -319,6 +321,7 @@ public partial class PlaylistListViewModel : ObservableObject
     public async void MoveItem(int oldIndex, int newIndex) => await MoveItemAsync(oldIndex, newIndex);
 
     private Task _moving = Task.CompletedTask;
+    private bool _moveFailed;
 
     private async Task MoveItemAsync(int oldIndex, int newIndex)
     {
@@ -345,9 +348,12 @@ public partial class PlaylistListViewModel : ObservableObject
         {
             _logger.LogError(ex, "Failed to persist playlist reorder");
             StatusText = $"Move failed: {ex.Message}";
-            if (SelectedPlaylist is { } shown && shown.Id == playlistId) await LoadPlaylistItemsAsync(shown); // the order that is saved
+            _moveFailed = true;
         }
         finally { moving.SetResult(); }
+        if (!_moveFailed || _moving != moving.Task) return; // a later move still writes its order
+        _moveFailed = false;
+        if (SelectedPlaylist is { } shown) await LoadPlaylistItemsAsync(shown); // the order that is saved
     }
 
     [RelayCommand]
@@ -377,6 +383,10 @@ public partial class PlaylistListViewModel : ObservableObject
         await PlaySelectedPlaylistAsync(shuffle: true);
     }
 
+    private int _playRequest, _starting;
+    /// <summary>The scripts are looked up, and then it plays: Emergency Stop must already count this.</summary>
+    public bool IsStarting => _starting > 0;
+
     /// <summary>The whole playlist goes in the queue, as with Play All, and starts at this video.</summary>
     [RelayCommand]
     private async Task PlayFromItem(MediaItem? item)
@@ -391,8 +401,12 @@ public partial class PlaylistListViewModel : ObservableObject
         if (SelectedPlaylistItems.Count == 0) return;
         var stops = _coordinator.StopCount;
         var playlist = SelectedPlaylist; // another one can be selected during the lookup
-        var items = await BuildQueueItemsAsync(SelectedPlaylistItems);
-        if (_coordinator.StopCount != stops) return; // stopped meanwhile
+        var request = ++_playRequest;
+        List<QueueItem> items;
+        _starting++;
+        try { items = await BuildQueueItemsAsync(SelectedPlaylistItems); }
+        finally { _starting--; }
+        if (_coordinator.StopCount != stops || request != _playRequest) return; // stopped, or something else chosen meanwhile
         _overrideControls.ApplyPlaylistPreset(playlist?.Id);
         // Play All plays in order, also when shuffle was on.
         _queue.ShuffleMode = ShuffleMode.Off; // else adding shuffles too

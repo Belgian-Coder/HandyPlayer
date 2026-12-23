@@ -186,6 +186,14 @@ public sealed class PageFixTests(UiFixture ui)
             vm.FilteredPlaylistItems.ReplaceAll(videos);
             UiDriver.Pump();
             var row = (ListBoxItem)list.ContainerFromIndex(1)!;
+            list.SelectAll();
+            var place = row.TranslatePoint(new(row.Bounds.Width / 2, row.Bounds.Height / 2), d.Window)!.Value;
+            d.Window.MouseDown(place, MouseButton.Right);
+            d.Window.MouseUp(place, MouseButton.Right);
+            UiDriver.Pump();
+            Assert.Equal(902, vm.MenuItem?.Id); // the first of the selected ones is 901
+            list.ContextMenu!.Close();
+            UiDriver.Pump();
             if (withEnter)
             {
                 row.Focus();

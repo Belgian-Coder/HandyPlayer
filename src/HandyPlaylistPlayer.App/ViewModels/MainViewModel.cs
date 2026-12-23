@@ -54,6 +54,9 @@ public partial class MainViewModel : ObservableObject
     private readonly PlayerViewModel _playerViewModel;
     private readonly LibraryViewModel _libraryViewModel;
     private readonly PlaylistListViewModel _playlistListViewModel;
+
+    /// <summary>A video was chosen on another page, and the player does not have it yet.</summary>
+    public bool IsStartingAVideo => _playlistListViewModel.IsStarting || _libraryViewModel.PlayItemCommand.IsRunning;
     private readonly PatternModeViewModel _patternModeViewModel;
     private readonly SettingsViewModel _settingsViewModel;
     private readonly StatsViewModel _statsViewModel;

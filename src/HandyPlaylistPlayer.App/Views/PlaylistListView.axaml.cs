@@ -36,6 +36,12 @@ public partial class PlaylistListView : UserControl
             if (e is { Key: Key.Enter, KeyModifiers: KeyModifiers.None } && PlayFrom(e.Source as ListBoxItem)) e.Handled = true;
         }, RoutingStrategies.Tunnel);
 
+        PlaylistItemsList.AddHandler(ContextRequestedEvent, (_, e) =>
+        {
+            if (DataContext is PlaylistListViewModel vm)
+                vm.MenuItem = (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext as MediaItem ?? vm.SelectedPlaylistItem;
+        }, RoutingStrategies.Tunnel);
+
         // Drag-drop setup for playlist items reorder
         PlaylistItemsList.AddHandler(PointerPressedEvent, OnItemPointerPressed, RoutingStrategies.Tunnel);
         PlaylistItemsList.AddHandler(PointerMovedEvent, OnItemPointerMoved, RoutingStrategies.Tunnel);

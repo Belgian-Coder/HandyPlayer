@@ -1144,6 +1144,36 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         });
     }
 
+    /// <summary>The lookup of a long playlist can end after that of the one that was chosen later.</summary>
+    [Fact]
+    public void PlaylistList_TheLastChoicePlays_AndCountsAtOnceForEmergencyStop()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService();
+            var playlist = new Playlist { Id = 1, Name = "A" };
+            var (vm, dispatcher, _) = CreatePlaylistVm([playlist], queue: queue);
+            dispatcher.QueryAsync(Arg.Any<GetPlaylistItemsQuery>()).Returns(new List<MediaItem> { new() { Id = 10, Filename = "a" }, new() { Id = 11, Filename = "b" } });
+            vm.SelectedPlaylist = playlist;
+            Settle();
+            var lookups = new List<TaskCompletionSource<IReadOnlyDictionary<int, MediaItem>>>();
+            dispatcher.QueryAsync(Arg.Any<FindScriptsForVideosQuery>()).Returns(_ => { lock (lookups) { lookups.Add(new()); return lookups[^1].Task; } });
+
+            var all = vm.PlayAllCommand.ExecuteAsync(null);
+            Settle();
+            var one = vm.PlayFromItemCommand.ExecuteAsync(vm.SelectedPlaylistItems[1]);
+            Settle();
+            Assert.True(vm.IsStarting);
+            lookups[1].SetResult(new Dictionary<int, MediaItem>());
+            WaitFor(one);
+            lookups[0].SetResult(new Dictionary<int, MediaItem>());
+            WaitFor(all);
+
+            Assert.Equal(11, queue.CurrentItem?.Video.Id);
+            Assert.False(vm.IsStarting);
+        });
+    }
+
     /// <summary>After every restart the library was a list again, in the order of the names.</summary>
     [Theory]
     [InlineData("grid;5;Duration;down", true, 5, "Duration \u25BC")]
@@ -1161,6 +1191,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             vm.IsGridView = !grid;
             vm.SortByCommand.Execute("Folder");
+            Settle();
             dispatcher.Received().SendAsync(new SaveSettingCommand(SettingKeys.LibraryLook, $"{(grid ? "list" : "grid")};{size};Folder;up"));
         });
     }
