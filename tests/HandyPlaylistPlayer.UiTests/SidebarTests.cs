@@ -55,4 +55,38 @@ public sealed class SidebarTests(UiFixture ui)
         vm.ShowShortcutHelp = false;
         return Task.CompletedTask;
     });
+
+    /// <summary>"The device can still move" showed on the player page only: on the other pages nobody knew.</summary>
+    [Fact]
+    public Task StopWarning_ShowsOnEveryPage_AndCanBeDismissed() => ui.RunAsync(async d =>
+    {
+        var player = d.Main.Player;
+        // The app looks twice a second whether a stop is missing, and none is here: so set it again at each look.
+        Control? Warning()
+        {
+            player.IsStopWarningShown = true;
+            return d.TryFind("Sidebar.StopWarning");
+        }
+        try
+        {
+            foreach (var page in new[] { "Nav.Library", "Nav.Playlists", "Nav.Patterns", "Nav.Settings", "Nav.Statistics", "Nav.NowPlaying" })
+            {
+                await d.ClickAsync(page);
+                await d.WaitUntilAsync(() => Warning() != null, $"the warning on {page}");
+                Assert.Equal(PlayerViewModel.StopMissingText, Assert.IsType<TextBlock>(Warning()).Text);
+                d.Screenshot(page);
+            }
+            await d.ClickAsync("Nav.Library");
+            player.ErrorText = "Something else";
+            await d.WaitUntilAsync(() => Warning() != null, "the warning");
+            await d.ClickAsync("Sidebar.DismissStopWarning");
+            Assert.Null(d.TryFind("Sidebar.StopWarning"));
+            Assert.Equal("", player.ErrorText); // as the X on the player page
+        }
+        finally
+        {
+            player.DismissErrorCommand.Execute(null);
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    });
 }

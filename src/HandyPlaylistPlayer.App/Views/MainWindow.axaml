@@ -41,6 +41,21 @@
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" MinHeight="44"
                         Margin="8,0,8,8" ToolTip.Tip="{DynamicResource TipEmergencyStop}" />
 
+                <!-- The device may still move: said on every page, above the button that stops it -->
+                <Border DockPanel.Dock="Bottom" IsVisible="{Binding Player.IsStopWarningShown}"
+                        Background="{DynamicResource ErrorBgBrush}" CornerRadius="{StaticResource RadiusLg}"
+                        Margin="8,0,8,8" Padding="8">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{x:Static vm:PlayerViewModel.StopMissingText}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="Sidebar.StopWarning" AutomationProperties.LiveSetting="Assertive"
+                                   FontSize="{StaticResource FontSizeBody}" Foreground="{DynamicResource ErrorFgBrush}" />
+                        <Button Content="Dismiss" HorizontalAlignment="Right" FontSize="{StaticResource FontSizeCaption}"
+                                AutomationProperties.AutomationId="Sidebar.DismissStopWarning"
+                                AutomationProperties.Name="Dismiss the device warning"
+                                Command="{Binding Player.DismissErrorCommand}" />
+                    </StackPanel>
+                </Border>
+
                 <StackPanel DockPanel.Dock="Bottom" Margin="16,0,16,12">
                     <ItemsControl ItemsSource="{Binding ShortcutHints}" AutomationProperties.AutomationId="Sidebar.Shortcuts">
                         <ItemsControl.ItemTemplate>
