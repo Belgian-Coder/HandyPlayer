@@ -1378,6 +1378,22 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         finally { Directory.Delete(folder, recursive: true); }
     });
 
+    /// <summary>On a slow drive the check takes long, and nothing showed that it ran.</summary>
+    [Fact]
+    public void FixMissing_SaysThatItChecks_AndWhenNothingIsMissing() => _avalonia.RunOnUiThread(() =>
+    {
+        var (vm, dispatcher, _, _) = CreateLibraryVm([]);
+        var check = new TaskCompletionSource<List<MediaItem>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        dispatcher.QueryAsync(Arg.Any<GetMissingFilesQuery>()).Returns(check.Task);
+
+        var shown = vm.ShowMissingFilesPanelCommand.ExecuteAsync(null);
+        Assert.Equal("Checking for missing files...", vm.StatusText);
+
+        check.SetResult([]);
+        WaitFor(shown);
+        Assert.Equal("No files are missing", vm.StatusText);
+    });
+
     [Fact]
     public void PlaylistList_SlowLoadOfA_DoesNotOverwriteSelectedPlaylistB()
     {

@@ -785,12 +785,21 @@ public partial class LibraryViewModel : ObservableObject
     private async Task ShowMissingFilesPanel()
     {
         CloseDuplicates(); // one list at a time: they cover each other
-        var missing = await Task.Run(() => _dispatcher.QueryAsync(new GetMissingFilesQuery()));
+        StatusText = "Checking for missing files..."; // a slow drive takes long to answer
+        List<MediaItem> missing;
+        try { missing = await Task.Run(() => _dispatcher.QueryAsync(new GetMissingFilesQuery())); }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to check for missing files");
+            StatusText = $"Could not check for missing files: {ex.Message}";
+            return;
+        }
         MissingFiles.Clear();
         foreach (var item in missing)
             MissingFiles.Add(new MissingFileViewModel(item, this));
         MissingCount = MissingFiles.Count;
         ShowMissingFiles = MissingFiles.Count > 0;
+        StatusText = ShowMissingFiles ? "" : "No files are missing";
     }
 
     internal void RemoveMissingFile(MissingFileViewModel file)
