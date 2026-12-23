@@ -102,6 +102,9 @@ public partial class LibraryViewModel : ObservableObject
     public Func<string, string, Task<string?>>? PromptAction { get; set; }
     public Func<Task>? OnScanCompleted { get; set; }
 
+    /// <summary>The player also gives the video that is open its new number.</summary>
+    public Func<Task>? RemoveGoneFromQueue { get; set; }
+
     internal IDispatcher Dispatcher => _dispatcher;
     internal ILogger<LibraryViewModel> Logger => _logger;
 
@@ -430,7 +433,7 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
-            await _queue.RemoveGoneAsync(_mediaFileRepo);
+            await (RemoveGoneFromQueue?.Invoke() ?? _queue.RemoveGoneAsync(_mediaFileRepo));
             await LoadAsync(checkFiles: true);
         }
         catch (Exception ex)

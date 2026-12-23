@@ -948,7 +948,20 @@ public partial class PlayerViewModel : ObservableObject
         _queue.Previous();
     }
 
-    internal Task RemoveGoneFromQueueAsync() => _queue.RemoveGoneAsync(_mediaFileRepo);
+    internal async Task RemoveGoneFromQueueAsync()
+    {
+        var open = _queue.CurrentItem;
+        var openId = _currentMediaFileId;
+        await _queue.RemoveGoneAsync(_mediaFileRepo);
+        // The open video has another number now, for example with the new letter of its drive. It is opened again,
+        // paused: Play would fail on the old path, and its place and offset would go to the number that is gone.
+        // Not under a pattern, which the load would end.
+        if (open == null || openId <= 0 || open.Video.Id == openId || !ReferenceEquals(_queue.CurrentItem, open)
+            || _coordinator.IsPatternMode) return;
+        _currentMediaFileId = open.Video.Id;
+        LoadNextItemPaused = true;
+        _queue.JumpTo(_queue.CurrentIndex);
+    }
 
     internal async Task OpenVideoFileAsync(string videoPath)
     {

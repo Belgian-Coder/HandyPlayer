@@ -16,6 +16,8 @@ public static class QueueExtensions
             {
                 item.Video = moved;
                 there.Add(moved.Id);
+                // Its script moved with it: else Delete from Disk in the queue would leave that file behind.
+                if (item.Script is { Id: > 0 } script && await library.FindMovedAsync(script) is { } movedScript) item.Script = movedScript;
             }
         var gone = queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToHashSet();
         if (gone.Count > 0) queue.Remove(gone);

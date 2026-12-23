@@ -1,3 +1,11 @@
+# HandyPlayer 1.1.19
+
+Small fixes. No new dependencies.
+
+## New in 1.1.19
+
+- A video that is open when its old library folder is removed is opened at its new place, paused.
+
 # HandyPlayer 1.1.18
 
 Small follow-ups. No new dependencies.

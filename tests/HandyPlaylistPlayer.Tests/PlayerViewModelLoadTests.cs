@@ -384,6 +384,41 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Equal("Pattern stopped: the device is not connected.", patterns.StatusText);
     }
 
+    /// <summary>
+    /// Its old folder was removed: Play failed on the old path, and what was saved after it went to a number that is gone.
+    /// </summary>
+    [Fact]
+    public async Task TheOpenVideo_ThatMoved_IsOpenedAtItsNewPlace_Paused()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            var queue = new QueueService();
+            CreateViewModel(queue);
+            var item = Item(1);
+            item.Video.FileSize = 5;
+            avalonia.RunOnUiThread(() => { queue.Enqueue([item]); queue.JumpTo(0); });
+            await Pump();
+            _dispatcher.ClearReceivedCalls();
+            var moved = new MediaItem { Id = 9, FullPath = file, Filename = item.Video.Filename, Extension = ".mp4", FileSize = 5 };
+            _media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
+            _media.FindByFilenameAsync(item.Video.Filename, false).Returns([moved]);
+            _media.GetByIdAsync(9).Returns(moved);
+
+            Task removed = null!;
+            avalonia.RunOnUiThread(() => removed = _player.RemoveGoneFromQueueAsync());
+            await Pump();
+            await removed;
+            await Pump();
+
+            Assert.Equal(9, queue.CurrentItem?.Video.Id);
+            Assert.Equal(9, _player.OverrideControls.CurrentVideoId);
+            await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == file), Arg.Any<CancellationToken>());
+            await _dispatcher.DidNotReceive().SendAsync(Arg.Is<PlayPauseCommand>(c => !c.IsCurrentlyPlaying), Arg.Any<CancellationToken>());
+        }
+        finally { File.Delete(file); }
+    }
+
     /// <summary>The library was emptied or lost a folder: its videos stayed in the queue, with numbers that no longer exist.</summary>
     [Fact]
     public async Task VideosThatLeftTheLibrary_LeaveTheQueue()

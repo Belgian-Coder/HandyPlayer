@@ -111,6 +111,7 @@ public partial class MainViewModel : ObservableObject
             SelectedNavIndex = 4;
         };
         _libraryViewModel.OnScanCompleted = () => _playlistListViewModel.ReloadAsync();
+        _libraryViewModel.RemoveGoneFromQueue = _playerViewModel.RemoveGoneFromQueueAsync;
 
         // Auto-refresh library when file watcher detects changes
         _libraryWatcher.LibraryChanged += async (_, _) =>
