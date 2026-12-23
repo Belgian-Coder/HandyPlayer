@@ -179,6 +179,24 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
         });
     }
 
+    /// <summary>With no round trip time yet, an old default offset stayed, pinned: later probes never took over.</summary>
+    [Fact]
+    public void ConnectWithoutARoundTripTime_DropsTheOldDefaultOffset()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var player = CreatePlayer(CreateDispatcher(Settings("0")), CreateHandy());
+            player.ApplyDefaultOffset(150);
+
+            player.ApplyDefaultSettingsOnConnect().GetAwaiter().GetResult();
+
+            Assert.Equal(0, player.OverrideControls.OffsetMs);
+            player.HandleRttProbe(200);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(100, player.OverrideControls.OffsetMs);
+        });
+    }
+
     [Fact]
     public void ManualChangeAfterAutoFallback_PinsAgain()
     {

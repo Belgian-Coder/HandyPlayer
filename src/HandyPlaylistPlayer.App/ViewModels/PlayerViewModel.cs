@@ -796,25 +796,8 @@ public partial class PlayerViewModel : ObservableObject
             }
             else
             {
-                // Apply saved default offset, or auto-detect from network RTT if not set
-                var savedOffset = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.DefaultOffsetMs));
-                if (int.TryParse(savedOffset, out var offset) && offset != 0)
-                {
-                    ApplyOffset(offset, pinned: true);
-                    _logger.LogInformation("Applied default sync offset: {Offset}ms", offset);
-                }
-                else
-                {
-                    // No manual offset set — auto-detect from measured network round-trip time.
-                    var rtt = _handyClient.AvgRoundTripMs;
-                    if (rtt > 0)
-                    {
-                        Interlocked.Exchange(ref _lastAppliedRtt, rtt);
-                        var autoOffset = AutoOffset(rtt);
-                        ApplyOffset(autoOffset, pinned: false);
-                        _logger.LogInformation("Auto-detected sync offset from network RTT: {Rtt}ms → offset {Offset}ms", rtt, autoOffset);
-                    }
-                }
+                // The saved default offset, or the automatic one; also 0, so that no old offset stays pinned.
+                await ApplySavedDefaultOffsetAsync();
             }
 
             // Log device slide range — do NOT apply to OverrideControls because
