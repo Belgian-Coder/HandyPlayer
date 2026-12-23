@@ -857,7 +857,7 @@ public class HandyApiClient : IDeviceBackend
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "HSSP hard resync FAILED at {Time}ms", mediaTimeMs);
-            OnHsspSendFailed(ex);
+            OnResyncFailed(ex);
             // Backdate the last update so the next position update still sees the drift and retries.
             var frequency = System.Diagnostics.Stopwatch.Frequency;
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -903,7 +903,7 @@ public class HandyApiClient : IDeviceBackend
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "HSSP soft resync FAILED at {Time}ms", mediaTimeMs);
-            OnHsspSendFailed(ex);
+            OnResyncFailed(ex);
             // Again soon, but not at every position.
             Interlocked.Exchange(ref _hsspRetryAtTicks, System.Diagnostics.Stopwatch.GetTimestamp() + 2 * System.Diagnostics.Stopwatch.Frequency);
             return false;
@@ -918,6 +918,16 @@ public class HandyApiClient : IDeviceBackend
     {
         if (ex is HandyApiException { IsDeviceOffline: true }) TryAutoReconnect();
         else if (ex is not HandyApiException { IsDeviceUnreachable: false }) OnSendFailed();
+    }
+
+    /// <summary>
+    /// A device that refuses a correction has left its script, for example after its mode button or a restart: it counts
+    /// like a refused position, so that a reconnect sets the mode and the script again.
+    /// </summary>
+    private void OnResyncFailed(Exception ex)
+    {
+        if (ex is HandyApiException { IsRefused: true }) OnPositionRefused();
+        else OnHsspSendFailed(ex);
     }
 
     /// <summary>A newer start or stop replaced this command. Not retried by RetryAsync.</summary>

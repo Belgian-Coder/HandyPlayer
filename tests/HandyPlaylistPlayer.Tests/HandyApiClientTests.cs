@@ -547,6 +547,44 @@ public class HandyApiClientTests
         await client.DisconnectAsync();
     }
 
+    /// <summary>After its mode button or a restart the device refused every correction, and nothing was done or said.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the correction every ten seconds, or after a new offset
+    public async Task Hssp_ARefusedResync_Reconnects(bool isFarBehind)
+    {
+        var isRefusing = false;
+        var http = new ScriptedHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var reply = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
+                : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? """{"time":1700000000000}"""
+                : isRefusing && (path.EndsWith("/hssp/play", StringComparison.Ordinal) || path.EndsWith("/hssp/synctime", StringComparison.Ordinal))
+                    ? """{"error":{"code":2000,"message":"wrong mode","connected":true}}""" : """{"result":0}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) });
+        });
+        var client = new HandyApiClient(Substitute.For<IScriptHostingService>(), new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(TestContext.Current.CancellationToken));
+        var states = new ConcurrentQueue<DeviceConnectionState>();
+        client.ConnectionStateChanged += (_, state) => states.Enqueue(state);
+        var video = System.Diagnostics.Stopwatch.StartNew();
+        await client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+
+        isRefusing = true;
+        if (!isFarBehind) client.ResyncSoon();
+        Task resync = Task.CompletedTask;
+        await Waits.Until(() => states.Contains(DeviceConnectionState.Connecting), "the reconnect", pump: () =>
+        {
+            if (resync.IsCompleted) resync = client.ResyncAsync(isFarBehind ? 100_000 : video.ElapsedMilliseconds, TestContext.Current.CancellationToken);
+        });
+
+        await resync;
+        await client.DisconnectAsync();
+    }
+
     private sealed class ScriptedHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
         : HttpMessageHandler
     {
