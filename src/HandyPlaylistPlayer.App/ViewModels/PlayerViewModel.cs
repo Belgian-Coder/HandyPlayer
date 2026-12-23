@@ -1622,7 +1622,7 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var video = await _mediaFileRepo.GetByIdAsync(item.Video.Id);
-            var isInLibrary = video is { IsScript: false };
+            var isInLibrary = video is { IsScript: false, MissingSince: null };
             if (isInLibrary) item.Video.FullPath = video!.FullPath;
             else if (await _mediaFileRepo.FindMovedAsync(item.Video) is { } moved) item.Video = moved; // "Relocate" made one of the two
             if (await _pairingRepo.GetForVideoAsync(item.Video.Id) is not { } pairing)

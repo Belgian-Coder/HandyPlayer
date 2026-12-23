@@ -42,7 +42,7 @@ public class LibraryIndexer(
         // A file that is gone here can have been moved to another library folder: that one must have it first.
         var elsewhere = new List<MediaItem>();
         var others = roots.Where(r => r.IsEnabled && r.Id != root.Id).ToList();
-        if (others.Count > 0 && (await mediaRepo.GetByLibraryRootAsync(root.Id)).Any(r => !scanned.Found.Contains(r.FullPath) && !fileSystem.File.Exists(r.FullPath)))
+        if (others.Count > 0 && (await mediaRepo.GetByLibraryRootAsync(root.Id)).Any(r => r.MissingSince == null && !scanned.Found.Contains(r.FullPath) && !fileSystem.File.Exists(r.FullPath)))
             foreach (var other in others)
                 if (await ReadRootAsync(other, roots, before, null, ct) is { } read) elsewhere.AddRange(read.Held);
         // What stays held in the other folders can be a new name of a file there. Their own scan finds out.

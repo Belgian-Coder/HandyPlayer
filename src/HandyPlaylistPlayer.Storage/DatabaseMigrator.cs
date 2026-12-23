@@ -130,6 +130,18 @@ public class DatabaseMigrator(DatabaseConfig config, ILogger<DatabaseMigrator> l
                 throw;
             }
         }
+
+        // Not a numbered migration: a higher schema version would keep 1.1.23 from opening the library.
+        // It reads columns by name, so it works with this one.
+        await using (var has = connection.CreateCommand())
+        {
+            has.CommandText = "SELECT COUNT(*) FROM pragma_table_info('media_files') WHERE name = 'missing_since'";
+            if (Convert.ToInt32(await has.ExecuteScalarAsync()) == 0)
+            {
+                has.CommandText = "ALTER TABLE media_files ADD COLUMN missing_since TEXT";
+                await has.ExecuteNonQueryAsync();
+            }
+        }
     }
 }
 

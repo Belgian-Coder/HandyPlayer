@@ -208,7 +208,7 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM playlist_items WHERE playlist_id = @pid";
+        cmd.CommandText = "SELECT COUNT(*) FROM playlist_items WHERE playlist_id = @pid AND media_file_id IN (SELECT id FROM media_files WHERE missing_since IS NULL)";
         cmd.Parameters.AddWithValue("@pid", playlistId);
         return Convert.ToInt32(await cmd.ExecuteScalarAsync());
     }
@@ -218,7 +218,7 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT playlist_id, COUNT(*) FROM playlist_items GROUP BY playlist_id";
+        cmd.CommandText = "SELECT playlist_id, COUNT(*) FROM playlist_items WHERE media_file_id IN (SELECT id FROM media_files WHERE missing_since IS NULL) GROUP BY playlist_id";
         var result = new Dictionary<int, int>();
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
@@ -246,7 +246,7 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         cmd.CommandText = """
             SELECT mf.* FROM playlist_items pi
             JOIN media_files mf ON mf.id = pi.media_file_id
-            WHERE pi.playlist_id = @pid
+            WHERE pi.playlist_id = @pid AND mf.missing_since IS NULL
             ORDER BY pi.position
             """;
         cmd.Parameters.AddWithValue("@pid", playlistId);
@@ -276,7 +276,7 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
 
         cmd.CommandText = $"""
             SELECT mf.* FROM media_files mf
-            WHERE mf.is_script = 0
+            WHERE mf.is_script = 0 AND mf.missing_since IS NULL
             AND ({(linux ? "SUBSTR(mf.full_path, 1, LENGTH(@folder)) = @folder" : @"REPLACE(mf.full_path, '\', '/') LIKE @folder || '%' ESCAPE '^'")})
             ORDER BY {orderClause}
             """;
@@ -290,7 +290,7 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
 
-        var conditions = new List<string> { "mf.is_script = 0" };
+        var conditions = new List<string> { "mf.is_script = 0", "mf.missing_since IS NULL" };
         var filter = JsonSerializer.Deserialize<JsonElement>(filterJson);
 
         if (filter.TryGetProperty("watched", out var watched))
@@ -303,17 +303,12 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         if (filter.TryGetProperty("paired", out var paired))
         {
             var pairedVal = paired.GetString();
-            string subquery;
-            if (pairedVal == "yes")
-                subquery = "EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = mf.id)";
-            else if (pairedVal == "no")
-                subquery = "NOT EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = mf.id)";
-            else if (pairedVal == "multiple")
-                subquery = @"id IN (
-                    SELECT video_file_id FROM pairings
-                    GROUP BY video_file_id HAVING COUNT(*) > 1)";
-            else
-                subquery = "NOT EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = mf.id)";
+            const string present = "script_file_id IN (SELECT id FROM media_files WHERE missing_since IS NULL)";
+            var hasScript = $"EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = mf.id AND p.{present})";
+            var subquery = pairedVal == "yes" ? hasScript
+                : pairedVal == "multiple"
+                    ? $"id IN (SELECT video_file_id FROM pairings WHERE {present} GROUP BY video_file_id HAVING COUNT(*) > 1)"
+                    : "NOT " + hasScript;
             conditions.Add(subquery);
         }
 

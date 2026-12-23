@@ -25,7 +25,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await using var cmd = conn.CreateCommand();
 
         // One list: with a parameter for each id 20,000 of them took seconds, and above 32,766 it failed.
-        cmd.CommandText = "SELECT * FROM media_files WHERE id IN (SELECT value FROM json_each(@ids))";
+        cmd.CommandText = "SELECT * FROM media_files WHERE missing_since IS NULL AND id IN (SELECT value FROM json_each(@ids))";
         cmd.Parameters.AddWithValue("@ids", $"[{string.Join(',', idList)}]");
 
         await using var reader = await cmd.ExecuteReaderAsync();
@@ -43,12 +43,12 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
 
     public async Task<List<MediaItem>> GetAllVideosAsync()
     {
-        return await QueryAsync("SELECT * FROM media_files WHERE is_script = 0 ORDER BY filename");
+        return await QueryAsync("SELECT * FROM media_files WHERE is_script = 0 AND missing_since IS NULL ORDER BY filename");
     }
 
     public async Task<List<MediaItem>> GetAllScriptsAsync()
     {
-        return await QueryAsync("SELECT * FROM media_files WHERE is_script = 1 ORDER BY filename");
+        return await QueryAsync("SELECT * FROM media_files WHERE is_script = 1 AND missing_since IS NULL ORDER BY filename");
     }
 
     public async Task<List<MediaItem>> GetByLibraryRootAsync(int rootId)
@@ -103,7 +103,8 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                     ELSE media_files.duration_ms
                 END,
                 file_size = excluded.file_size,
-                modified_at = excluded.modified_at
+                modified_at = excluded.modified_at,
+                missing_since = NULL
             RETURNING id
             """;
         cmd.Parameters.AddWithValue("@rootId", item.LibraryRootId);
@@ -145,7 +146,8 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                         ELSE media_files.duration_ms
                     END,
                     file_size = excluded.file_size,
-                    modified_at = excluded.modified_at
+                    modified_at = excluded.modified_at,
+                    missing_since = NULL
                 """;
             var pRootId = cmd.Parameters.Add("@rootId", SqliteType.Integer);
             var pPath = cmd.Parameters.Add("@path", SqliteType.Text);
@@ -177,6 +179,15 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         }
     }
 
+    /// <summary>What the user would lose with the row. A script that a manual pairing or an offset uses counts too.</summary>
+    private const string HasUserData = """
+        (last_position_ms IS NOT NULL OR watched_at IS NOT NULL
+        OR EXISTS (SELECT 1 FROM playback_history h WHERE h.media_file_id = media_files.id)
+        OR EXISTS (SELECT 1 FROM playlist_items i WHERE i.media_file_id = media_files.id)
+        OR EXISTS (SELECT 1 FROM pairings p WHERE (p.video_file_id = media_files.id OR p.script_file_id = media_files.id)
+            AND (p.is_manual = 1 OR p.offset_ms <> 0)))
+        """;
+
     public async Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
@@ -185,47 +196,39 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
 
         try
         {
+            // Use temp table to hold paths to keep
+            await using var createCmd = conn.CreateCommand();
+            createCmd.CommandText = "CREATE TEMP TABLE _keep_paths (path TEXT)";
+            await createCmd.ExecuteNonQueryAsync();
+
+            // Batch insert paths in groups to stay within SQLite limits
             var pathList = exceptPaths.ToList();
-            if (pathList.Count == 0)
+            const int batchSize = 500;
+            for (int i = 0; i < pathList.Count; i += batchSize)
             {
-                await using var cmd = conn.CreateCommand();
-                cmd.CommandText = "DELETE FROM media_files WHERE library_root_id = @rootId";
-                cmd.Parameters.AddWithValue("@rootId", rootId);
-                await cmd.ExecuteNonQueryAsync();
+                var count = Math.Min(batchSize, pathList.Count - i);
+                await using var insertCmd = conn.CreateCommand();
+                var values = string.Join(",", Enumerable.Range(0, count).Select(idx => $"(@p{idx})"));
+                insertCmd.CommandText = $"INSERT INTO _keep_paths (path) VALUES {values}";
+                for (int j = 0; j < count; j++)
+                    insertCmd.Parameters.AddWithValue($"@p{j}", pathList[i + j]);
+                await insertCmd.ExecuteNonQueryAsync();
             }
-            else
-            {
-                // Use temp table to hold paths to keep, then delete everything else
-                await using var createCmd = conn.CreateCommand();
-                createCmd.CommandText = "CREATE TEMP TABLE _keep_paths (path TEXT)";
-                await createCmd.ExecuteNonQueryAsync();
 
-                // Batch insert paths in groups to stay within SQLite limits
-                const int batchSize = 500;
-                for (int i = 0; i < pathList.Count; i += batchSize)
-                {
-                    var count = Math.Min(batchSize, pathList.Count - i);
-                    await using var insertCmd = conn.CreateCommand();
-                    var values = string.Join(",", Enumerable.Range(0, count).Select(idx => $"(@p{idx})"));
-                    insertCmd.CommandText = $"INSERT INTO _keep_paths (path) VALUES {values}";
-                    for (int j = 0; j < count; j++)
-                        insertCmd.Parameters.AddWithValue($"@p{j}", pathList[i + j]);
-                    await insertCmd.ExecuteNonQueryAsync();
-                }
-
-                await using var deleteCmd = conn.CreateCommand();
-                deleteCmd.CommandText = """
-                    DELETE FROM media_files
-                    WHERE library_root_id = @rootId
-                    AND full_path NOT IN (SELECT path FROM _keep_paths)
-                    """;
-                deleteCmd.Parameters.AddWithValue("@rootId", rootId);
-                await deleteCmd.ExecuteNonQueryAsync();
-
-                await using var dropCmd = conn.CreateCommand();
-                dropCmd.CommandText = "DROP TABLE IF EXISTS _keep_paths";
-                await dropCmd.ExecuteNonQueryAsync();
-            }
+            await using var deleteCmd = conn.CreateCommand();
+            deleteCmd.CommandText = $"""
+                DELETE FROM media_files
+                WHERE library_root_id = @rootId
+                AND full_path NOT IN (SELECT path FROM _keep_paths)
+                AND NOT {HasUserData};
+                UPDATE media_files SET missing_since = @now
+                WHERE library_root_id = @rootId AND missing_since IS NULL
+                AND full_path NOT IN (SELECT path FROM _keep_paths);
+                DROP TABLE _keep_paths
+                """;
+            deleteCmd.Parameters.AddWithValue("@rootId", rootId);
+            deleteCmd.Parameters.AddWithValue("@now", DateTime.UtcNow.ToString("o"));
+            await deleteCmd.ExecuteNonQueryAsync();
 
             await transaction.CommitAsync();
         }
@@ -314,6 +317,13 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                     || row.FileSize > 0 && scanned.FileSize == row.FileSize && LibraryIndexer.IsSameTime(scanned, row)))
             {
                 await MergeIntoAsync(id, scanned.Id);
+                if (File.Exists(newFullPath))
+                {
+                    await using var found = conn.CreateCommand();
+                    found.CommandText = "UPDATE media_files SET missing_since = NULL WHERE id = @id";
+                    found.Parameters.AddWithValue("@id", scanned.Id);
+                    await found.ExecuteNonQueryAsync();
+                }
                 return;
             }
         }
@@ -342,7 +352,8 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                 file_hash = NULL,
                 duration_ms = NULL,
                 file_size = @fileSize,
-                modified_at = @modifiedAt
+                modified_at = @modifiedAt,
+                missing_since = CASE WHEN @fileSize IS NULL THEN missing_since END
             WHERE id = @id
             """;
         cmd.Parameters.AddWithValue("@path", newFullPath);
@@ -381,7 +392,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             rename.CommandText = """
                 UPDATE media_files SET library_root_id = @root, full_path = @path, filename = @name, extension = @ext,
                     file_hash = CASE WHEN modified_at IS @time AND file_size IS @size THEN file_hash END,
-                    file_size = @size, modified_at = @time WHERE id = @id
+                    file_size = @size, modified_at = @time, missing_since = NULL WHERE id = @id
                 """;
             rename.Parameters.AddWithValue("@root", to.LibraryRootId);
             rename.Parameters.AddWithValue("@path", to.FullPath);
@@ -459,7 +470,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
     internal readonly record struct MediaItemOrdinals
     {
         public readonly int Id, LibraryRootId, FullPath, Filename, Extension,
-            FileSize, ModifiedAt, DurationMs, IsScript, CreatedAt, WatchedAt, LastPositionMs, FileHash;
+            FileSize, ModifiedAt, DurationMs, IsScript, CreatedAt, WatchedAt, LastPositionMs, FileHash, MissingSince;
 
         public MediaItemOrdinals(SqliteDataReader reader)
         {
@@ -476,6 +487,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             WatchedAt = reader.GetOrdinal("watched_at");
             LastPositionMs = reader.GetOrdinal("last_position_ms");
             FileHash = reader.GetOrdinal("file_hash");
+            MissingSince = reader.GetOrdinal("missing_since");
         }
     }
 
@@ -493,6 +505,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         CreatedAt = SqliteDateParser.Parse(reader.GetString(ord.CreatedAt)),
         WatchedAt = reader.IsDBNull(ord.WatchedAt) ? null : SqliteDateParser.Parse(reader.GetString(ord.WatchedAt)),
         LastPositionMs = reader.IsDBNull(ord.LastPositionMs) ? null : reader.GetInt64(ord.LastPositionMs),
-        FileHash = reader.IsDBNull(ord.FileHash) ? null : reader.GetString(ord.FileHash)
+        FileHash = reader.IsDBNull(ord.FileHash) ? null : reader.GetString(ord.FileHash),
+        MissingSince = reader.IsDBNull(ord.MissingSince) ? null : SqliteDateParser.Parse(reader.GetString(ord.MissingSince))
     };
 }

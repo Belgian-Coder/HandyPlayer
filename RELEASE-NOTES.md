@@ -1,3 +1,9 @@
+# HandyPlayer 1.1.24
+
+## New in 1.1.24
+
+- A scan keeps your saved place, watched marks, history, playlists, pairings and offsets when a file is gone. Such a file is listed under Fix Missing, and has its data again when it is back.
+
 # HandyPlayer 1.1.23
 
 Small fixes. No new dependencies.

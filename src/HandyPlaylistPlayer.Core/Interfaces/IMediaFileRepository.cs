@@ -14,6 +14,7 @@ public interface IMediaFileRepository
     Task<List<MediaItem>> FindByFilenameAsync(string filename, bool isScript);
     Task<int> UpsertAsync(MediaItem item);
     Task UpsertBatchAsync(IReadOnlyList<MediaItem> items);
+    /// <summary>For the rows whose file a scan did not find: one with data of the user is marked missing, the others are deleted.</summary>
     Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths);
     Task DeleteByIdAsync(int id);
     Task MarkWatchedAsync(int id, DateTime? watchedAt);

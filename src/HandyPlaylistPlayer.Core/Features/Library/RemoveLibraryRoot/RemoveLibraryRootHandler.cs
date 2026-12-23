@@ -28,7 +28,7 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
         var others = roots.Where(r => r.Id != rootId).ToList();
         if (others.Count == 0 || others.Count == roots.Count) return;
         var all = await media.GetAllAsync();
-        var elsewhere = all.Where(m => m.LibraryRootId != rootId && m.FileSize > 0)
+        var elsewhere = all.Where(m => m.LibraryRootId != rootId && m.FileSize > 0 && m.MissingSince == null)
             .ToLookup(m => (m.IsScript, m.FileSize, (m.Filename + m.Extension).ToLowerInvariant()));
         var moves = new List<(int Id, int TargetId)>();
         var renamed = new List<MediaItem>();
@@ -43,7 +43,7 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
         if (renamed.Count > 0)
         {
             var taken = moves.Select(m => m.TargetId).ToHashSet();
-            var videos = all.Where(m => m.LibraryRootId != rootId && !m.IsScript && !taken.Contains(m.Id)).ToList();
+            var videos = all.Where(m => m.LibraryRootId != rootId && !m.IsScript && m.MissingSince == null && !taken.Contains(m.Id)).ToList();
             var folder = roots.First(r => r.Id == rootId).Path;
             // Not on the UI thread: a network drive that is away takes long to answer.
             moves.AddRange(await Task.Run(() => Renamed(folder, renamed, videos)));

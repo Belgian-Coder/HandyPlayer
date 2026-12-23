@@ -1,0 +1,235 @@
+using System.IO.Abstractions;
+using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
+using HandyPlaylistPlayer.Core.Features.Library.GetMissingFiles;
+using HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot;
+using HandyPlaylistPlayer.Core.Features.Library.RemoveMediaFromLibrary;
+using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Services;
+using HandyPlaylistPlayer.Storage;
+using HandyPlaylistPlayer.Storage.Repositories;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace HandyPlaylistPlayer.Tests;
+
+/// <summary>A scan never deletes a row that carries the user's data: it marks it missing.</summary>
+public sealed class MissingRowTests : IAsyncLifetime
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("hp-missing-").FullName;
+    private DatabaseConfig _config = null!;
+    private LibraryRootRepository _roots = null!;
+    private MediaFileRepository _media = null!;
+    private PairingRepository _pairings = null!;
+    private PlaylistRepository _playlists = null!;
+    private int _root;
+
+    public async ValueTask InitializeAsync()
+    {
+        _config = new DatabaseConfig(Path.Combine(_dir, "library.db"));
+        await Migrate();
+        _roots = new LibraryRootRepository(_config);
+        _media = new MediaFileRepository(_config);
+        _pairings = new PairingRepository(_config);
+        _playlists = new PlaylistRepository(_config);
+        Write("lib", "stays.mp4", "a video that stays"); // an empty folder counts as a drive that is away
+        _root = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        SqliteConnection.ClearAllPools();
+        try { Directory.Delete(_dir, recursive: true); }
+        catch (IOException) { }
+        return ValueTask.CompletedTask;
+    }
+
+    private Task Migrate() => new DatabaseMigrator(_config, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
+
+    private string Write(string folder, string name, string content = "data")
+    {
+        var path = Path.Combine(_dir, folder, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    private Task Scan() =>
+        new LibraryIndexer(new FileSystem(), _roots, _media, NullLogger<LibraryIndexer>.Instance).ScanAllAsync();
+
+    private Task Pair() => new AutoPairingEngine(new FilenameNormalizer(), _media, _pairings,
+        NullLogger<AutoPairingEngine>.Instance).RunPairingAsync();
+
+    private async Task<MediaItem> Row(string path) => (await _media.GetByPathAsync(path))!;
+
+    private async Task<object?> Sql(string sql)
+    {
+        await using var conn = new SqliteConnection(_config.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        return await cmd.ExecuteScalarAsync();
+    }
+
+    private Task<object?> Marked(int id) => Sql($"SELECT missing_since IS NOT NULL FROM media_files WHERE id = {id}");
+
+    /// <summary>1.1.23 refuses a database with a higher schema version.</summary>
+    [Fact]
+    public async Task TheColumnIsAdded_AndTheSchemaVersionStaysWhatItWas()
+    {
+        await Migrate();
+        Assert.Equal(9L, await Sql("SELECT MAX(version) FROM schema_version"));
+        Assert.Equal(1L, await Sql("SELECT COUNT(*) FROM pragma_table_info('media_files') WHERE name = 'missing_since'"));
+    }
+
+    [Fact]
+    public async Task AScanMarksRowsWithData_AndDeletesTheOthers()
+    {
+        string[] names = ["place", "watched", "history", "listed", "manual", "offset", "plain"];
+        var paths = names.ToDictionary(n => n, n => Write("lib", n + ".mp4", n));
+        var manualScript = Write("lib", "chosen.funscript", "chosen");
+        var offsetScript = Write("lib", "offset.funscript", "offset script");
+        await Scan();
+        var ids = new Dictionary<string, int>();
+        foreach (var (name, path) in paths) ids[name] = (await Row(path)).Id;
+        await _media.SaveLastPositionAsync(ids["place"], 1000);
+        await _media.MarkWatchedAsync(ids["watched"], DateTime.UtcNow);
+        await Sql($"INSERT INTO playback_history (media_file_id, started_at) VALUES ({ids["history"]}, '2026-01-01')");
+        await _playlists.AddItemsBatchAsync(await _playlists.CreateAsync("p"), [ids["listed"]]);
+        await _pairings.UpsertAsync(ids["manual"], (await Row(manualScript)).Id, isManual: true);
+        await _pairings.UpsertAsync(ids["offset"], (await Row(offsetScript)).Id, isManual: false);
+        await _pairings.UpdateOffsetAsync(ids["offset"], (await Row(offsetScript)).Id, 50);
+        ids["chosen"] = (await Row(manualScript)).Id;
+        ids["offset script"] = (await Row(offsetScript)).Id;
+        foreach (var path in paths.Values.Append(manualScript).Append(offsetScript)) File.Delete(path);
+
+        await Scan();
+
+        Assert.Null(await _media.GetByIdAsync(ids["plain"]));
+        foreach (var (name, id) in ids.Where(p => p.Key != "plain"))
+            Assert.True(Equals(1L, await Marked(id)), name);
+    }
+
+    [Fact]
+    public async Task AMissingVideo_IsNotListedAsPresent_ButCanBeFixed()
+    {
+        var video = Write("lib", "clip.mp4", "clip");
+        var other = Write("lib", "other.mp4", "other video");
+        var script = Write("lib", "chosen.funscript", "chosen");
+        await Scan();
+        var id = (await Row(video)).Id;
+        var otherId = (await Row(other)).Id;
+        var list = await _playlists.CreateAsync("p");
+        await _playlists.AddItemsBatchAsync(list, [id]);
+        await _pairings.UpsertAsync(otherId, (await Row(script)).Id, isManual: true);
+        File.Delete(video);
+        File.Delete(script);
+
+        await Scan();
+
+        Assert.DoesNotContain(await _media.GetAllVideosAsync(), m => m.Id == id);
+        Assert.Empty(await _media.GetAllScriptsAsync());
+        Assert.Empty(await _media.GetByIdsAsync([id])); // the saved queue
+        Assert.Empty(await _playlists.GetItemsAsync(list));
+        Assert.False((await _playlists.GetItemCountsAsync()).ContainsKey(list));
+        Assert.DoesNotContain(await _playlists.GetFolderItemsAsync(Path.Combine(_dir, "lib")), m => m.Id == id);
+        Assert.DoesNotContain(await _playlists.GetSmartItemsAsync("{}"), m => m.Id == id);
+        Assert.Contains(await _playlists.GetSmartItemsAsync("""{"paired":"no"}"""), m => m.Id == otherId);
+        Assert.Null(await _pairings.GetForVideoAsync(otherId));
+        Assert.DoesNotContain(otherId, await _pairings.GetPairedVideoIdsAsync());
+        Assert.Empty(await new FindScriptsForVideosHandler(_pairings, _media)
+            .HandleAsync(new FindScriptsForVideosQuery([otherId]), TestContext.Current.CancellationToken));
+        var missing = await new GetMissingFilesHandler(_media, _roots).HandleAsync(new GetMissingFilesQuery(), TestContext.Current.CancellationToken);
+        Assert.Contains(missing, m => m.Id == id);
+    }
+
+    [Fact]
+    public async Task AFileThatIsBack_HasItsDataAgain_AlsoWithAMarkThatAnOlderVersionLeft()
+    {
+        var video = Write("lib", "clip.mp4", "clip");
+        await Scan();
+        var id = (await Row(video)).Id;
+        await _media.SaveLastPositionAsync(id, 1000);
+        var list = await _playlists.CreateAsync("p");
+        await _playlists.AddItemsBatchAsync(list, [id]);
+        var away = Path.Combine(_dir, "away.mp4");
+        File.Move(video, away);
+        await Scan();
+        Assert.Equal(1L, await Marked(id));
+
+        File.Move(away, video);
+        await Scan();
+
+        Assert.Equal(0L, await Marked(id));
+        Assert.Equal(1000, (await Row(video)).LastPositionMs);
+        Assert.Single(await _playlists.GetItemsAsync(list));
+
+        await Sql($"UPDATE media_files SET missing_since = '2026-01-01' WHERE id = {id}");
+        await Scan();
+        Assert.Equal(0L, await Marked(id));
+    }
+
+    [Theory]
+    [InlineData("moved", "clip.mp4")]
+    [InlineData("lib", "another name.mp4")]
+    public async Task AMissingVideo_ThatTurnsUpLater_LeavesNoSecondRow(string folder, string name)
+    {
+        var video = Write("lib", "clip.mp4", "clip");
+        await Scan();
+        await _media.SaveLastPositionAsync((await Row(video)).Id, 1000);
+        var time = File.GetLastWriteTimeUtc(video);
+        File.Delete(video);
+        await Scan();
+
+        var there = Write(folder, name, "clip");
+        File.SetLastWriteTimeUtc(there, time);
+        if (folder != "lib") await _roots.AddAsync(Path.Combine(_dir, folder));
+        await Scan();
+
+        var row = Assert.Single(await _media.GetAllAsync(), m => m.Filename != "stays");
+        Assert.Equal(there, row.FullPath);
+        Assert.Equal(1000, row.LastPositionMs);
+        Assert.Equal(0L, await Marked(row.Id));
+    }
+
+    [Fact]
+    public async Task PairingKeepsTheOffsetOfAMissingVideo()
+    {
+        var video = Write("lib", "clip.mp4", "clip");
+        var script = Write("lib", "clip.funscript", "script");
+        await Scan();
+        await Pair();
+        var id = (await Row(video)).Id;
+        await _pairings.UpdateOffsetAsync(id, (await Row(script)).Id, 50);
+        File.Delete(video);
+        await Scan();
+
+        await Pair();
+
+        Assert.Equal(50, (await _pairings.GetForVideoAsync(id))?.OffsetMs);
+    }
+
+    [Fact]
+    public async Task RemovingItOrItsFolder_StillDeletesAMissingRow()
+    {
+        var one = Write("lib", "one.mp4", "one");
+        var two = Write("lib", "two.mp4", "second");
+        await Scan();
+        var first = await Row(one);
+        var second = await Row(two);
+        await _media.SaveLastPositionAsync(first.Id, 1000);
+        await _media.SaveLastPositionAsync(second.Id, 1000);
+        File.Delete(one);
+        File.Delete(two);
+        await Scan();
+        Assert.Equal(1L, await Marked(first.Id));
+
+        await new RemoveMediaFromLibraryHandler(_media, _pairings, NullLogger<RemoveMediaFromLibraryHandler>.Instance)
+            .HandleAsync(new RemoveMediaFromLibraryCommand(first), TestContext.Current.CancellationToken);
+        Assert.Null(await _media.GetByIdAsync(first.Id));
+        using var watcher = new LibraryWatcher(_roots, NSubstitute.Substitute.For<HandyPlaylistPlayer.Core.Dispatching.IDispatcher>(), NullLogger<LibraryWatcher>.Instance);
+        await new RemoveLibraryRootHandler(_roots, watcher, _media, new LibraryScanLock())
+            .HandleAsync(new RemoveLibraryRootCommand(_root), TestContext.Current.CancellationToken);
+        Assert.Null(await _media.GetByIdAsync(second.Id));
+    }
+}

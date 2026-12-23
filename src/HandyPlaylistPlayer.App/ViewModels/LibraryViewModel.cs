@@ -259,7 +259,7 @@ public partial class LibraryViewModel : ObservableObject
                     pictures.Remove(video.Id, out var picture);
                     return new LibraryItemViewModel(video)
                     {
-                        IsPaired = pairing != null,
+                        IsPaired = pairing != null && scriptPaths.ContainsKey(pairing.ScriptFileId),
                         ScriptPath = pairing == null ? null : scriptPaths.GetValueOrDefault(pairing.ScriptFileId),
                         PairingConfidence = pairing?.Confidence ?? 0,
                         IsManualPairing = pairing?.IsManual ?? false,
@@ -668,7 +668,7 @@ public partial class LibraryViewModel : ObservableObject
 
             // Find the script in media_files by path
             var scriptFile = await Task.Run(() => _mediaFileRepo.GetByPathAsync(scriptPath));
-            if (scriptFile == null)
+            if (scriptFile is null or { MissingSince: not null })
             {
                 StatusText = "Script not in library — scan first or add the folder";
                 return;

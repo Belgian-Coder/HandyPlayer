@@ -17,7 +17,8 @@ public class GetMissingFilesHandler(IMediaFileRepository mediaRepo, ILibraryRoot
         foreach (var file in all)
         {
             ct.ThrowIfCancellationRequested();
-            if (!File.Exists(file.FullPath) && !drives.Hold(file))
+            // A scan that marked it has seen that it is gone: it must not be in no list at all.
+            if (!File.Exists(file.FullPath) && (file.MissingSince != null || !drives.Hold(file)))
                 missing.Add(file);
         }
         return missing;

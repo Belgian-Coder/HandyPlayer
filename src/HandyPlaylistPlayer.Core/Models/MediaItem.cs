@@ -15,4 +15,6 @@ public class MediaItem
     public DateTime? WatchedAt { get; set; }
     public long? LastPositionMs { get; set; }
     public string? FileHash { get; set; }
+    /// <summary>A scan did not find the file, and the row carries data of the user, so it stays.</summary>
+    public DateTime? MissingSince { get; set; }
 }

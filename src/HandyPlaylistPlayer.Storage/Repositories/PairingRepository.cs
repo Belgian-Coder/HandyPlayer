@@ -13,6 +13,7 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         cmd.CommandText = """
             SELECT id, video_file_id, script_file_id, is_manual, confidence, offset_ms
             FROM pairings WHERE video_file_id = @vid
+              AND script_file_id NOT IN (SELECT id FROM media_files WHERE missing_since IS NOT NULL)
             ORDER BY is_manual DESC, confidence DESC
             LIMIT 1
             """;
@@ -49,7 +50,7 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT DISTINCT video_file_id FROM pairings";
+        cmd.CommandText = "SELECT DISTINCT video_file_id FROM pairings WHERE script_file_id NOT IN (SELECT id FROM media_files WHERE missing_since IS NOT NULL)";
         await using var reader = await cmd.ExecuteReaderAsync();
         var ids = new HashSet<int>();
         while (await reader.ReadAsync())
@@ -64,7 +65,8 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, video_file_id, script_file_id, is_manual, confidence, offset_ms
-            FROM pairings ORDER BY is_manual DESC, confidence DESC
+            FROM pairings ORDER BY is_manual DESC,
+                script_file_id IN (SELECT id FROM media_files WHERE missing_since IS NOT NULL), confidence DESC
             """;
         await using var reader = await cmd.ExecuteReaderAsync();
         var result = new Dictionary<int, Pairing>();
