@@ -258,7 +258,7 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         File.Delete(At("one/a.mp4"));
         Write("one/" + added, content, minute);
         await Indexer.ScanAllAsync();
-        Assert.Null(await Row("one/a.mp4"));
+        Assert.NotNull((await Row("one/a.mp4"))!.MissingSince); // it keeps its data itself
         Assert.Null((await Row("one/" + added))!.LastPositionMs);
     }
 
