@@ -1482,6 +1482,8 @@ public partial class PlayerViewModel : ObservableObject
         catch when (load == _loadVersion)
         {
             ForgetScriptAndTracks();
+            SeekMaximum = 100; // the length of the video before would stay
+            TimeDisplay = "00:00 / 00:00";
             throw;
         }
         finally

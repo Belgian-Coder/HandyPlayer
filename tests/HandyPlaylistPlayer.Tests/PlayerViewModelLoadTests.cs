@@ -915,6 +915,31 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A video that cannot be opened showed the length of the one before.</summary>
+    [Fact]
+    public async Task AFailedLoad_ShowsNoLengthOfTheVideoBefore()
+    {
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        var second = HoldLoad(2);
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(1), Item(2)]);
+            queue.JumpTo(0);
+        });
+        await Pump();
+        _coordinator.DurationMs.Returns(600_000);
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 60_000L);
+        await Pump();
+        avalonia.RunOnUiThread(() => queue.JumpTo(1));
+        await Pump();
+
+        second.SetException(new InvalidOperationException("broken file"));
+        await Until(() => _player.ErrorText.Length > 0, "the error");
+
+        Assert.Equal("00:00 / 00:00", _player.TimeDisplay);
+    }
+
     [Fact]
     public async Task SavingAnEmptyQueue_SaysSo()
     {

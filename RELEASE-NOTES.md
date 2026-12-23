@@ -1,3 +1,11 @@
+# HandyPlayer 1.1.22
+
+Small fixes. No new dependencies.
+
+## New in 1.1.22
+
+- A video that cannot be opened no longer shows the length of the one before.
+
 # HandyPlayer 1.1.21
 
 Small fixes. No new dependencies.
