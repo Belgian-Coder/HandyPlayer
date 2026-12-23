@@ -1284,6 +1284,28 @@ public class DeviceSafetyTests
         await client.DisconnectAsync();
     }
 
+    /// <summary>With HSSP, the way down did not count: Escape on another page did nothing while the device moved.</summary>
+    [Theory]
+    [InlineData("mode:2")] // the switch before the move
+    [InlineData("xpt")]
+    public async Task Hssp_TheWayDown_IsAMovement_AlsoWhileItIsPending(string held)
+    {
+        var hold = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var api = new FakeApi(command => command == held ? hold.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        Assert.False(client.IsDeviceMoving);
+
+        var move = client.SendPositionAsync(0, 500, Ct);
+        await WaitFor(() => api.Count(held) == 1, "the held command");
+        Assert.True(client.IsDeviceMoving);
+
+        hold.SetResult(Ok);
+        await move;
+        Assert.False(client.IsDeviceMoving);
+        await client.DisconnectAsync();
+    }
+
     /// <summary>The stop waited for an older move, and the failed one was sent again in that time: the device went up after a pause.</summary>
     [Fact]
     public async Task Hdsp_AFailedMove_IsNotSentAgain_AfterAStop()

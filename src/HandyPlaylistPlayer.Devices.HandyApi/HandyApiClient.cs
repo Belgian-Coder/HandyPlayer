@@ -449,7 +449,9 @@ public class HandyApiClient : IDeviceBackend
     }
 
     /// <summary>As far as the app knows, also on the way down after a pause.</summary>
-    public bool IsDeviceMoving => IsStopMissing || (_protocol == HandyProtocol.HDSP && IsStrokeRunning);
+    public bool IsDeviceMoving => IsStopMissing || Volatile.Read(ref _hsspMovesPending) > 0
+        || (_protocol == HandyProtocol.HDSP && IsStrokeRunning);
+    private int _hsspMovesPending; // direct moves with HSSP, from the first switch of the mode until they are done
     private volatile int _reconnectsForStop; // slows down when the server keeps refusing only the stop
     private const int StopAttempts = 3;
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(4); // per attempt; a stalled stop or mode switch is sent again
@@ -968,8 +970,13 @@ public class HandyApiClient : IDeviceBackend
         using var motion = CancellationTokenSource.CreateLinkedTokenSource(ct, Volatile.Read(ref _motionCts).Token);
         var switched = false;
         var restoreAttempts = 1;
+        Interlocked.Increment(ref _hsspMovesPending);
         try { await _hsspModeLock.WaitAsync(motion.Token); }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException)
+        {
+            Interlocked.Decrement(ref _hsspMovesPending);
+            return;
+        }
         try
         {
             var client = _httpClient;
@@ -1013,6 +1020,7 @@ public class HandyApiClient : IDeviceBackend
         finally
         {
             _hsspModeLock.Release();
+            Interlocked.Decrement(ref _hsspMovesPending);
         }
     }
 
