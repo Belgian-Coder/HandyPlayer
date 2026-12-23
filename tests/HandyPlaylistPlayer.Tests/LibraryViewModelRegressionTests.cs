@@ -1352,6 +1352,32 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         });
     }
 
+    /// <summary>A share whose clock is behind: the scan takes a deleted video for one of a drive that is away.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void DeletingAVideoThatIsNotThere_InAFolderThatIs_CanRemoveItFromTheLibrary(bool hasFolder, bool agrees) => _avalonia.RunOnUiThread(() =>
+    {
+        var folder = Directory.CreateTempSubdirectory("hp-gone-").FullName;
+        try
+        {
+            var video = new MediaItem { Id = 1, FullPath = Path.Combine(folder, hasFolder ? "" : "away", "a.mp4"), Filename = "a", Extension = ".mp4" };
+            var (vm, dispatcher, _, _) = CreateLibraryVm([video]);
+            dispatcher.SendAsync(Arg.Any<DeleteMediaFilesCommand>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlySet<int>>(new HashSet<int>()));
+            var questions = 0;
+            vm.ConfirmAction = _ => Task.FromResult(++questions == 1 || agrees); // the first one is "Delete from disk?"
+
+            WaitFor(vm.DeleteItemCommand.ExecuteAsync(vm.Items[0]));
+
+            var isRemoved = hasFolder && agrees;
+            Assert.Equal(hasFolder ? 2 : 1, questions);
+            dispatcher.Received(isRemoved ? 1 : 0).SendAsync(Arg.Any<RemoveMediaFromLibraryCommand>(), Arg.Any<CancellationToken>());
+            Assert.Equal(isRemoved ? 0 : 1, vm.Items.Count);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    });
+
     [Fact]
     public void PlaylistList_SlowLoadOfA_DoesNotOverwriteSelectedPlaylistB()
     {

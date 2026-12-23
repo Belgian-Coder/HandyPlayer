@@ -516,12 +516,29 @@ public partial class LibraryViewModel : ObservableObject
             else
             {
                 StatusText = "Could not delete. The file is in use, or its drive is not connected.";
+                await OfferToRemoveAsync(item);
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to delete item");
         }
+    }
+
+    /// <summary>
+    /// A share whose clock is behind makes a deleted video look like one of a drive that is away, and the scan keeps it.
+    /// Only the user knows which it is.
+    /// </summary>
+    private async Task OfferToRemoveAsync(LibraryItemViewModel item)
+    {
+        var path = item.MediaItem.FullPath;
+        if (ConfirmAction == null || !await Task.Run(() => !File.Exists(path) && Directory.Exists(Path.GetDirectoryName(path)))) return;
+        if (!await ConfirmAction($"'{item.DisplayName}' is not there, but its folder is.\n\nRemove it from the library only? Its history and its places in playlists are removed too. Choose Cancel if it is on a drive that is not connected."))
+            return;
+        await _dispatcher.SendAsync(new RemoveMediaFromLibraryCommand(item.MediaItem));
+        RemoveFromList([item.MediaItem.Id]);
+        _thumbnailService.DeleteThumbnail(item.MediaItem.Id);
+        StatusText = $"Removed '{item.DisplayName}' from library";
     }
 
     [RelayCommand]
