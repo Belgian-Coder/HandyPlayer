@@ -910,4 +910,30 @@ public sealed class WindowKeysTests(UiFixture ui)
             overrides.RangeMax = range;
         }
     });
+
+    /// <summary>The click on the video waits for a second one: it still paused or played after the page was left.</summary>
+    [Fact]
+    public Task AClickOnTheVideo_DoesNothingAfterThePageWasLeft() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        await PlayAsync(d, ui);
+        try
+        {
+            var video = d.FindByName<Panel>("VideoContainer");
+            var place = video.TranslatePoint(new(video.Bounds.Width / 2, video.Bounds.Height / 2), d.Window)!.Value;
+            d.Window.MouseDown(place, MouseButton.Left);
+            d.Window.MouseUp(place, MouseButton.Left);
+            d.Main.SelectedNavIndex = 1;
+            await Task.Delay(700); // longer than the wait for a second click
+            UiDriver.Pump();
+
+            Assert.Empty(ui.Device.Calls);
+            Assert.True(d.Main.Player.IsPlaying);
+        }
+        finally
+        {
+            await d.ClickAsync("Nav.NowPlaying");
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+        }
+    });
 }

@@ -488,7 +488,8 @@ public partial class PlayerView : UserControl
             await Task.Delay(300, ct);
             // No double-tap arrived — treat as single tap: play/pause
             // Not after a stop or emergency stop in that time: it would play again.
-            if (DataContext is PlayerViewModel vm && vm.StopCount == stops)
+            // Nor after the page was left: nobody sees the video then.
+            if (DataContext is PlayerViewModel { IsVideoVisible: true } vm && vm.StopCount == stops)
                 vm.PlayPauseCommand.Execute(null);
         }
         catch (TaskCanceledException)
