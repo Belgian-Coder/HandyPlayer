@@ -883,4 +883,80 @@ public sealed class WindowKeysTests(UiFixture ui)
             folder.Delete(true);
         }
     });
+
+    /// <summary>The closed panel was only out of view: its slider kept the focus, and arrow keys changed the device range.</summary>
+    [Fact]
+    public Task ASliderOfTheClosedScriptSettings_DoesNotTakeTheArrowKeys() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        var overrides = d.Main.Player.OverrideControls;
+        var range = overrides.RangeMax;
+        overrides.IsPanelVisible = true;
+        try
+        {
+            UiDriver.Pump();
+            var slider = d.Window.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Highest position");
+            Assert.True(slider.Focus(NavigationMethod.Pointer));
+
+            overrides.IsPanelVisible = false;
+            UiDriver.Pump();
+            d.Press(Key.Left, PhysicalKey.ArrowLeft);
+
+            Assert.Equal(range, overrides.RangeMax);
+        }
+        finally
+        {
+            overrides.IsPanelVisible = false;
+            overrides.RangeMax = range;
+        }
+    });
+
+    /// <summary>The click on the video waits for a second one: it still paused or played after the page was left.</summary>
+    [Fact]
+    public Task AClickOnTheVideo_DoesNothingAfterThePageWasLeft() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        await PlayAsync(d, ui);
+        try
+        {
+            var video = d.FindByName<Panel>("VideoContainer");
+            var place = video.TranslatePoint(new(video.Bounds.Width / 2, video.Bounds.Height / 2), d.Window)!.Value;
+            d.Window.MouseDown(place, MouseButton.Left);
+            d.Window.MouseUp(place, MouseButton.Left);
+            d.Main.SelectedNavIndex = 1;
+            await Task.Delay(700); // longer than the wait for a second click
+            UiDriver.Pump();
+
+            Assert.Empty(ui.Device.Calls);
+            Assert.True(d.Main.Player.IsPlaying);
+        }
+        finally
+        {
+            await d.ClickAsync("Nav.NowPlaying");
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+        }
+    });
+
+    /// <summary>Up and Down in the history of the statistics changed the volume instead of the selected row.</summary>
+    [Fact]
+    public Task ArrowKeys_InTheHistoryGrid_MoveTheSelection() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Statistics");
+        var stats = (StatsViewModel)d.Main.OverlayPage!;
+        await d.WaitUntilAsync(() => stats.HasHistory || stats.HasNoHistory, "the statistics");
+        stats.RecentHistory.Clear();
+        foreach (var name in (string[])["a", "b", "c"]) stats.RecentHistory.Add(new PlaybackHistoryEntry { Filename = name });
+        (stats.HasHistory, stats.HasNoHistory) = (true, false);
+        UiDriver.Pump();
+        var grid = d.Window.GetVisualDescendants().OfType<DataGrid>().First(g => g.IsEffectivelyVisible);
+        grid.SelectedIndex = 0;
+        Assert.True(grid.Focus());
+        var volume = d.Main.Player.Volume;
+
+        d.Press(Key.Down, PhysicalKey.ArrowDown);
+
+        Assert.Equal(volume, d.Main.Player.Volume);
+        Assert.Equal(1, grid.SelectedIndex);
+        await d.ClickAsync("Nav.NowPlaying");
+    });
 }

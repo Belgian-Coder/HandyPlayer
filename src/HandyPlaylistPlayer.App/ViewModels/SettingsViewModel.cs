@@ -1521,6 +1521,7 @@ public partial class SettingsViewModel : ObservableObject
         var playlists = await _playlistRepo.GetAllAsync();
         var presets   = await _presetRepo.GetAllAsync();
         var libraryRoots = await _dispatcher.QueryAsync(new GetLibraryRootsQuery());
+        var scriptSettings = await ScriptSettingsToExportAsync();
 
         // Helper to read a setting with fallback
         async Task<string> Get(string key, string fallback = "") =>
@@ -1587,6 +1588,7 @@ public partial class SettingsViewModel : ObservableObject
                 Protocol = await Get(SettingKeys.HandyProtocol, "HDSP"),
             },
             Keybindings = await Get(SettingKeys.Keybindings, new KeybindingMap().ToJson()),
+            ScriptSettings = scriptSettings,
             LibraryRoots = libraryRoots.Select(r => r.Path),
             Playlists = playlists.Select(p => new
             {
@@ -1602,6 +1604,53 @@ public partial class SettingsViewModel : ObservableObject
         };
 
         return JsonSerializer.Serialize(export, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>The stored range, speed limit and so on, in the units of a preset. A speed of 0 is off.</summary>
+    private sealed record ScriptValues(int RangeMin, int RangeMax, double? SpeedLimit, double? Intensity, bool Invert,
+        double? EdgeThreshold, double? EdgeReduction);
+
+    private sealed record StoredScriptSettings(ScriptValues? Now, ScriptValues? BeforePlaylist, ScriptValues? OfPlaylist);
+
+    /// <summary>The settings of the user, or null when none were ever saved or they cannot be read.</summary>
+    private async Task<ScriptValues?> ScriptSettingsToExportAsync()
+    {
+        await _playerViewModel.OverrideControls.SaveSettingsAsync();
+        var json = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.ScriptSettings));
+        if (string.IsNullOrEmpty(json)) return null;
+        StoredScriptSettings? stored;
+        try { stored = JsonSerializer.Deserialize<StoredScriptSettings>(json); }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "The script settings could not be read for the export");
+            return null;
+        }
+        if (stored is not { Now: { } now, BeforePlaylist: { } before, OfPlaylist: { } of }) return stored?.Now;
+
+        // The preset of a playlist is in use: what it set does not count, what the user changed since does.
+        T Own<T>(Func<ScriptValues, T> value) => Equals(value(now), value(of)) ? value(before) : value(now);
+        var (min, max) = (Own(v => v.RangeMin), Own(v => v.RangeMax));
+        if (min > max) (min, max) = (now.RangeMin, now.RangeMax);
+        return new ScriptValues(min, max, Own(v => v.SpeedLimit), Own(v => v.Intensity), Own(v => v.Invert),
+            Own(v => v.EdgeThreshold), Own(v => v.EdgeReduction));
+    }
+
+    private async Task ApplyImportedScriptSettingsAsync(ScriptValues values)
+    {
+        var overrides = _playerViewModel.OverrideControls;
+        await overrides.SettingsRestored; // or the old ones could arrive after these
+        overrides.ApplyPlaylistPreset(null); // or the settings from before it would come back over these later
+        // The limits of the sliders
+        var min = Math.Clamp(Math.Min(values.RangeMin, values.RangeMax), 0, 100);
+        var max = Math.Clamp(Math.Max(values.RangeMin, values.RangeMax), 0, 100);
+        overrides.RangeMin = min;
+        overrides.RangeMax = max;
+        overrides.SpeedLimit = Math.Clamp(values.SpeedLimit ?? 0, 0, 500);
+        overrides.Intensity = Math.Clamp((values.Intensity ?? 1) * 100, 10, 200);
+        overrides.Invert = values.Invert;
+        overrides.EdgeThreshold = Math.Clamp(values.EdgeThreshold ?? 0, 0, 500);
+        overrides.EdgeReduction = Math.Clamp((values.EdgeReduction ?? 0.5) * 100, 10, 90);
+        await overrides.SaveSettingsAsync();
     }
 
     /// <summary>Shows the file picker and returns the text of the chosen file, or null. Replaceable in tests.</summary>
@@ -1889,6 +1938,16 @@ public partial class SettingsViewModel : ObservableObject
                     return _presetRepo.CreateAsync(preset);
                 });
             }
+        }
+
+        // ── Script settings ──────────────────────────────────────────────
+        if (root.TryGetProperty("ScriptSettings", out var script) && script.ValueKind == JsonValueKind.Object)
+        {
+            // Without a range the file is damaged: guessing 0 to 100 would widen it.
+            script.GetProperty("RangeMin").GetInt32();
+            script.GetProperty("RangeMax").GetInt32();
+            var values = script.Deserialize<ScriptValues>()!;
+            steps.Add(() => ApplyImportedScriptSettingsAsync(values));
         }
 
         if (steps.Count == 0 && !root.TryGetProperty("Version", out _)) throw new JsonException("Not an export of HandyPlayer");

@@ -314,4 +314,67 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         Assert.Equal("Escape", KeybindingMap.FromJson(root.GetProperty("Keybindings").GetString()!).Escape);
         Assert.NotEqual("", root.GetProperty("Keybindings").GetString());
     }
+
+    /// <summary>The export left out the range and the speed limit: a new PC played the full range without a limit.</summary>
+    [Fact]
+    public async Task ScriptSettings_GoAlongWithTheExport()
+    {
+        const string stored = """{"Now":{"RangeMin":20,"RangeMax":70,"SpeedLimit":150,"Intensity":0.8,"Invert":true,"EdgeThreshold":100,"EdgeReduction":0.4}}""";
+        _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.ScriptSettings)).Returns(stored);
+        _dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+        var json = await Create().BuildExportJsonAsync();
+
+        var saved = await ImportScriptSettings(json);
+
+        Assert.Equal((20, 70, 150d, 0.8, true, 100d, 0.4), saved);
+    }
+
+    /// <summary>A preset of a playlist was in use: the settings of the user go into the file, not those of the preset.</summary>
+    [Fact]
+    public async Task Export_WhileAPlaylistPresetPlays_WritesTheSettingsOfTheUser()
+    {
+        const string stored = """
+        {"Now":{"RangeMin":0,"RangeMax":100,"SpeedLimit":0,"Intensity":1,"EdgeReduction":0.5},
+         "BeforePlaylist":{"RangeMin":20,"RangeMax":70,"SpeedLimit":150,"Intensity":1,"EdgeReduction":0.5},
+         "OfPlaylist":{"RangeMin":0,"RangeMax":100,"SpeedLimit":0,"Intensity":1,"EdgeReduction":0.5}}
+        """;
+        _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.ScriptSettings)).Returns(stored);
+        _dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+
+        using var doc = JsonDocument.Parse(await Create().BuildExportJsonAsync());
+
+        var settings = doc.RootElement.GetProperty("ScriptSettings");
+        Assert.Equal((20, 70, 150d), (settings.GetProperty("RangeMin").GetInt32(), settings.GetProperty("RangeMax").GetInt32(),
+            settings.GetProperty("SpeedLimit").GetDouble()));
+    }
+
+    [Fact]
+    public async Task ImportedScriptSettings_StayInTheirLimits()
+    {
+        var saved = await ImportScriptSettings("""
+            {"Version":3,"ScriptSettings":{"RangeMin":400,"RangeMax":-5,"SpeedLimit":-1,"Intensity":9,"EdgeThreshold":900,"EdgeReduction":0}}
+            """);
+
+        Assert.Equal((0, 100, 0d, 2d, false, 500d, 0.1), saved);
+    }
+
+    private async Task<(int, int, double, double, bool, double, double)> ImportScriptSettings(string json)
+    {
+        var vm = Create();
+        string? written = null;
+        _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.ScriptSettings)).Returns((string?)null);
+        _dispatcher.SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>())
+            .Returns(call => { written = ((SaveSettingCommand)call[0]).Value; return Task.CompletedTask; });
+
+        var import = vm.ImportJsonAsync(json);
+        Waits.Block(() => import.IsCompleted, "the import",
+            () => avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs()));
+        await import;
+
+        Assert.NotNull(written);
+        var now = JsonDocument.Parse(written).RootElement.GetProperty("Now");
+        double Number(string name) => now.GetProperty(name).GetDouble();
+        return ((int)Number("RangeMin"), (int)Number("RangeMax"), Number("SpeedLimit"), Number("Intensity"),
+            now.GetProperty("Invert").GetBoolean(), Number("EdgeThreshold"), Number("EdgeReduction"));
+    }
 }

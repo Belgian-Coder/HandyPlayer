@@ -49,12 +49,15 @@
             <Setter Property="Opacity" Value="0" />
             <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
             <Setter Property="IsHitTestVisible" Value="False" />
+            <!-- Only out of view: a slider in it kept the focus and took the arrow keys -->
+            <Setter Property="IsEnabled" Value="False" />
         </Style>
         <Style Selector="Border.panel-slide.open">
             <Setter Property="MaxHeight" Value="480" />
             <Setter Property="Opacity" Value="1" />
             <Setter Property="KeyboardNavigation.TabNavigation" Value="Continue" />
             <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsEnabled" Value="True" />
         </Style>
 
         <!-- Error bar slide-down animation -->
