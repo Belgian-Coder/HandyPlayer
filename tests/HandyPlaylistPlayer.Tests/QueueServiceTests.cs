@@ -259,6 +259,19 @@ public class QueueServiceTests
         Assert.Equal(1, firedItem!.Video.Id);
     }
 
+    /// <summary>A double click on the playing video made Previous play that one once more.</summary>
+    [Fact]
+    public void JumpToTheCurrentVideo_DoesNotPutItInTheHistory()
+    {
+        var svc = new QueueService();
+        svc.Enqueue([MakeItem(1, "a"), MakeItem(2, "b")]);
+        svc.JumpTo(0);
+        svc.JumpTo(1);
+        svc.JumpTo(1);
+
+        Assert.Equal(1, svc.Previous()!.Video.Id);
+    }
+
     [Fact]
     public void Shuffle_PreservesCurrentItem()
     {

@@ -164,7 +164,7 @@ public class QueueService : IQueueService
     public QueueItem? JumpTo(int index)
     {
         if (index < 0 || index >= Items.Count) return null;
-        if (CurrentIndex >= 0)
+        if (CurrentIndex >= 0 && CurrentIndex != index)
             _history.Add(CurrentIndex);
         SetCurrent(index);
         return CurrentItem;

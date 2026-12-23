@@ -61,6 +61,45 @@ public sealed class WindowKeysTests(UiFixture ui)
         static QueueItem Item(string name) => new() { Video = new MediaItem { Filename = name, FullPath = $"/none/{name}.mp4", Extension = ".mp4" } };
     });
 
+    /// <summary>The list of shortcuts covers the video: a key tried there started it, and the device.</summary>
+    [Fact]
+    public Task UnderTheShortcutHelp_AKeyDoesNotStartAVideo() => ui.RunAsync(async d =>
+    {
+        var queue = d.Service<IQueueService>();
+        queue.Clear();
+        queue.Enqueue([new() { Video = new MediaItem { Filename = "a", FullPath = "/none/a.mp4", Extension = ".mp4" } }]);
+        await d.ClickAsync("Nav.NowPlaying");
+        Assert.True(d.Find("Player.PlayPause").Focus());
+        d.Main.ShowShortcutHelp = true;
+        try
+        {
+            d.Press(Key.N, PhysicalKey.N);
+            d.Press(Key.Space, PhysicalKey.Space);
+            await Task.Delay(100);
+            UiDriver.Pump();
+            Assert.Equal(-1, queue.CurrentIndex);
+            Assert.False(d.Main.Player.IsPlaying);
+        }
+        finally
+        {
+            d.Main.ShowShortcutHelp = false;
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+            queue.Clear();
+        }
+    });
+
+    /// <summary>"-" typed on the library moved the script, unseen.</summary>
+    [Fact]
+    public Task OnAnotherPage_TheOffsetKeysDoNothing() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Settings");
+        Assert.True(d.Window.GetVisualDescendants().OfType<SettingsView>().Last().GetVisualDescendants().OfType<TabItem>().First(t => t.IsEffectivelyVisible).Focus());
+        var offset = d.Main.Player.OverrideControls.OffsetMs;
+        d.Press(Key.OemPlus, PhysicalKey.Equal);
+        Assert.Equal(offset, d.Main.Player.OverrideControls.OffsetMs);
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
     /// <summary>On another page nobody sees the video: N started the next one, and with it the device.</summary>
     [Fact]
     public Task OnAnotherPage_AKeyDoesNotStartAVideo() => ui.RunAsync(async d =>

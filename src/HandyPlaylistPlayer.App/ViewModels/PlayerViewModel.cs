@@ -1603,7 +1603,8 @@ public partial class PlayerViewModel : ObservableObject
         return SeekStepAsync(from => Math.Min(from + _seekStepMs, Math.Max(0, duration - Math.Min(500, duration))));
     }
 
-    public Task HandleSeekBackward() => SeekStepAsync(from => Math.Max(0, from - _seekStepMs));
+    public Task HandleSeekBackward() => _coordinator.DurationMs <= 0 ? Task.CompletedTask // as forward
+        : SeekStepAsync(from => Math.Max(0, from - _seekStepMs));
 
     private async Task SeekStepAsync(Func<long, long> step)
     {

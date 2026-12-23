@@ -82,6 +82,13 @@ public partial class MainWindow : Window
             }
         }
         var action = ActionOf(e.Key, mainVm);
+        // Under the list of shortcuts the focus stays on a hidden button, often Play: Space and Enter must not press it.
+        if (mainVm.ShowShortcutHelp && e.Key is Key.Space or Key.Enter && action != nameof(KeybindingMap.Escape)
+            && !(action == nameof(KeybindingMap.PlayPause) && player.IsPlaying) && !IsStopButton(e.Source))
+        {
+            e.Handled = true;
+            return;
+        }
         if (action == null) return;
         // Ctrl, Alt and Meta combinations are not shortcuts. Emergency Stop always works, and so does a modifier key
         // that an earlier version saved as a shortcut of its own.
@@ -96,16 +103,17 @@ public partial class MainWindow : Window
             && action != nameof(KeybindingMap.Escape)) return;
 
         // The button that stops the device must never start it: Space plays on this page.
-        if (e.Source is Button button && e.Key is (Key.Space or Key.Enter)
-            && AutomationProperties.GetAutomationId(button)?.EndsWith("EmergencyStop", StringComparison.Ordinal) == true) return;
+        if (e.Key is (Key.Space or Key.Enter) && IsStopButton(e.Source)) return;
 
         // Space is the only key for a check box. After a click it keeps the focus, but then Space plays or pauses.
         if (e.Source is CheckBox box && e.Key == Key.Space && box.Classes.Contains(":focus-visible") && action != nameof(KeybindingMap.Escape)) return;
 
-        // On the other pages nobody sees the video: a key must not start or move it, only pause it.
-        if (mainVm.OverlayPage != null && (action is nameof(KeybindingMap.NextTrack) or nameof(KeybindingMap.PrevTrack)
+        // On the other pages, and under the list of shortcuts, nobody sees the video: a key must not start or move it,
+        // only pause it.
+        if ((mainVm.OverlayPage != null || mainVm.ShowShortcutHelp) && (action is nameof(KeybindingMap.NextTrack) or nameof(KeybindingMap.PrevTrack)
                 or nameof(KeybindingMap.SeekForward) or nameof(KeybindingMap.SeekBackward)
                 or nameof(KeybindingMap.SetLoopA) or nameof(KeybindingMap.SetLoopB) or nameof(KeybindingMap.ClearLoop)
+                or nameof(KeybindingMap.NudgePlus) or nameof(KeybindingMap.NudgeMinus) or nameof(KeybindingMap.ToggleOverrides)
             || (action == nameof(KeybindingMap.PlayPause) && !player.IsPlaying))) return;
 
         // Don't intercept keys when focus is in input controls or interactive widgets.
@@ -224,6 +232,9 @@ public partial class MainWindow : Window
 
     private static bool IsMoving(MainViewModel vm) =>
         vm.IsStartingAVideo || vm.Player.IsPlaying || vm.Player.IsLoading || vm.Player.IsDeviceMoving || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+
+    private static bool IsStopButton(object? source) => source is Button button
+        && AutomationProperties.GetAutomationId(button)?.EndsWith("EmergencyStop", StringComparison.Ordinal) == true;
 
     private static bool IsListKey(Key key, bool onPlayerPage) => key switch
     {

@@ -10,6 +10,10 @@ Small follow-ups. No new dependencies.
 - A pattern that ends because the connection is lost says so.
 - A library sorted by length keeps the selected video while the lengths are being read.
 - A scan of a library with videos no longer shows grey placeholder bars behind them.
+- While the list of shortcuts is open, a key can pause the video but not start or move it.
+- The offset and Script settings keys work only on Now Playing.
+- Previous after a replay of the same video goes to the video before it.
+- A step back after a stop keeps your place in the video.
 
 # HandyPlayer 1.1.17
 

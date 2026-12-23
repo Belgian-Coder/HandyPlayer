@@ -192,6 +192,17 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>After a stop: a step back made the place 0, and Play began again.</summary>
+    [Fact]
+    public async Task SeekBackward_AfterAStop_KeepsThePlace()
+    {
+        await PlayFromAQueue();
+        _coordinator.DurationMs.Returns(0);
+        avalonia.RunOnUiThread(() => _ = _player.HandleSeekBackward());
+        await Pump();
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>The folder with its script was removed from the library: the device still played that script.</summary>
     [Theory]
     [InlineData(true)]
