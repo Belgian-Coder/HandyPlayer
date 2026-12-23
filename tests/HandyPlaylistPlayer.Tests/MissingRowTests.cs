@@ -378,6 +378,30 @@ public sealed class MissingRowTests : IAsyncLifetime
         Assert.Null(await _media.GetByPathAsync(b));
     }
 
+    /// <summary>"Relocate" or removing a folder dropped every other missing video from the queue.</summary>
+    [Fact]
+    public async Task UpdatingTheQueue_KeepsMissingVideos_AndDropsRemovedOnes()
+    {
+        var missing = Write("lib", "missing.mp4", "missing");
+        var removed = Write("lib", "removed.mp4", "removed video");
+        await Scan();
+        var queue = new HandyPlaylistPlayer.Core.Runtime.QueueService();
+        foreach (var path in new[] { missing, removed })
+        {
+            var row = await Row(path);
+            await _media.SaveLastPositionAsync(row.Id, 1000);
+            queue.Enqueue([new QueueItem { Video = row }]);
+        }
+        var kept = queue.Items[0].Video.Id;
+        File.Delete(missing);
+        await Scan();
+        await _media.DeleteByIdAsync(queue.Items[1].Video.Id);
+
+        await HandyPlaylistPlayer.Core.Runtime.QueueExtensions.RemoveGoneAsync(queue, _media);
+
+        Assert.Equal(kept, Assert.Single(queue.Items).Video.Id);
+    }
+
     /// <summary>A library of 1.1.23: the version is the newest one already, and the column is not there.</summary>
     [Fact]
     public async Task TheColumnIsAddedToALibraryOfTheSameSchemaVersion()

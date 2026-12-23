@@ -38,7 +38,11 @@ public static class QueueExtensions
                     && LibraryIndexer.IsSameTime(movedScript, script)) item.Script = movedScript;
             }
         var gone = queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToHashSet();
-        if (gone.Count > 0 && !keepGone) queue.Remove(gone);
+        if (keepGone) return;
+        // A video that is only marked missing can still be relocated: it goes only with its row.
+        foreach (var item in gone.ToList())
+            if (await library.GetByIdAsync(item.Video.Id) is { MissingSince: not null }) gone.Remove(item);
+        if (gone.Count > 0) queue.Remove(gone);
 
         // The size and the name or time too: SQLite can give the number of a removed row to another file.
         MediaItem? Renamed(MediaItem file) =>
