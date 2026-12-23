@@ -68,6 +68,7 @@ try {
     $problems = Get-ChildItem "$data/logs" -Filter *.log | Select-String '\[(WRN|ERR|FTL)\]' | ForEach-Object Line
     if ($problems) { 'Warnings and errors in the log:'; $problems | Select-Object -First 20 }
     if ($problems -match '\[(ERR|FTL)\]') { throw 'The app logged an error' }
+    if ([version]($built -split '[+-]')[0] -gt [version]'1.1.15' -and $problems -match 'Shutdown:') { throw 'Closing the app did not end in time' }
     'PASS'
 }
 finally {

@@ -585,6 +585,21 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         });
     }
 
+    /// <summary>Closing waits on the UI thread: the save waited for that thread too, so every close took 2 seconds more.</summary>
+    [Fact]
+    public void TheScriptSettings_AreSavedWhileTheUiThreadWaits()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var settings = new OverrideControlsViewModel(Substitute.For<IPlaybackCoordinator>(),
+                ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>()), NullLogger<OverrideControlsViewModel>.Instance);
+            WaitFor(settings.SettingsRestored);
+            settings.OffsetMs = 50;
+            settings.RangeMin = 20;
+            Assert.True(settings.SaveSettingsAsync().Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        });
+    }
+
     /// <summary>After a restart the device moved over its whole range without a speed limit.</summary>
     [Theory]
     [InlineData(false)]

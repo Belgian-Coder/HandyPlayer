@@ -131,7 +131,8 @@ public partial class OverrideControlsViewModel : ObservableObject
         if (!_isRestored || SettingsJson() is var json && json == _savedJson) return;
         var before = _savedJson;
         _savedJson = json;
-        try { await Task.Run(() => _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ScriptSettings, json))); }
+        // Closing the app waits for this on the UI thread, so the rest must not need that thread.
+        try { await Task.Run(() => _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ScriptSettings, json))).ConfigureAwait(false); }
         catch (Exception ex)
         {
             _savedJson = before; // tried again at the next change
