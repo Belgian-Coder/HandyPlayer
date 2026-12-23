@@ -1049,6 +1049,22 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await LoadSent();
     }
 
+    /// <summary>The device still moves on a bad network: a second press on Pause must not start the video again.</summary>
+    [Fact]
+    public async Task PlayPause_WhileTheDeviceHasNotTakenTheStop_PausesAgain()
+    {
+        await PlayFromAQueue();
+        _coordinator.State.Returns(PlaybackState.Paused);
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.IsStopWarningShown = true;
+            _player.PlayPauseCommand.Execute(null);
+        });
+        await Pump();
+
+        await _dispatcher.Received(1).SendAsync(Arg.Is<PlayPauseCommand>(c => c.IsCurrentlyPlaying), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task SavingAnEmptyQueue_SaysSo()
     {

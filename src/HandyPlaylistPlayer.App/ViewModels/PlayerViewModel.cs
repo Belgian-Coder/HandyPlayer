@@ -939,7 +939,9 @@ public partial class PlayerViewModel : ObservableObject
                 _queue.JumpTo(_queue.CurrentIndex);
                 return;
             }
-            await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
+            // The device has not taken the last stop and may still move: a press is meant to stop it, not to play again.
+            var pauseAgain = !isCurrentlyPlaying && IsStopWarningShown;
+            await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying || pauseAgain));
 
             // Sync button state with actual coordinator state after command completes,
             // in case the async Post() from PlaybackStateChanged hasn't arrived yet

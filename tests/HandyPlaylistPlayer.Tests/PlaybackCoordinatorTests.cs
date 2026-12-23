@@ -226,6 +226,23 @@ public class PlaybackCoordinatorTests
         Assert.Equal(PlaybackState.Playing, _coordinator.State);
     }
 
+    /// <summary>The time on screen must not wait for the pause's answer.</summary>
+    [Fact]
+    public async Task Seek_JustAfterPause_DoesNotWaitForTheDevice()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        var answer = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(answer.Task);
+        var pausing = _coordinator.PauseAsync();
+
+        var seeking = _coordinator.SeekAsync(1000);
+
+        Assert.True(seeking.IsCompleted);
+        answer.SetResult();
+        await pausing;
+    }
+
     /// <summary>The computer must not sleep while the stop of a pause is still on its way.</summary>
     [Fact]
     public async Task PauseForSleep_WaitsForAStopThatIsStillOnItsWay()

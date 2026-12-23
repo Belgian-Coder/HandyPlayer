@@ -664,7 +664,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 await _mediaPlayer.SeekAsync(positionMs);
             }
 
-            if (seek == Volatile.Read(ref _seekNumber)) await DeviceStopped(); // a late stop would end the new start
+            // Only before a start: while paused, the time on screen must not wait for the device.
+            if (DeviceShouldPlay && seek == Volatile.Read(ref _seekNumber)) await DeviceStopped(); // a late stop would end the new start
         }
         catch (Exception ex)
         {
