@@ -1,3 +1,4 @@
+using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
@@ -195,6 +196,52 @@ public class PlaybackCoordinatorTests
         await _coordinator.PlayAsync();
 
         await _backend.Received(1).StartPlaybackAsync(500L);
+    }
+
+    /// <summary>
+    /// Until the device answered the stop, the player still said "playing": Play counted as one more Pause.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Play_JustAfterPauseOrStop_Plays_AfterTheDeviceTookTheStop(bool stop)
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        var answer = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(answer.Task);
+        var starts = () => _backend.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IDeviceBackend.StartPlaybackAsync));
+        var before = starts();
+
+        var stopping = stop ? _coordinator.StopAsync() : _coordinator.PauseAsync();
+        var running = _coordinator.State is PlaybackState.Playing or PlaybackState.Buffering; // as the play button asks
+        var playing = new PlayPauseHandler(_coordinator).HandleAsync(new PlayPauseCommand(running), TestContext.Current.CancellationToken);
+
+        Assert.False(running);
+        Assert.Equal(before, starts()); // not before the stop: the server could take that one last
+        answer.SetResult();
+        await stopping;
+        await playing;
+        Assert.Equal(before + 1, starts());
+        Assert.Equal(PlaybackState.Playing, _coordinator.State);
+    }
+
+    /// <summary>The computer must not sleep while the stop of a pause is still on its way.</summary>
+    [Fact]
+    public async Task PauseForSleep_WaitsForAStopThatIsStillOnItsWay()
+    {
+        await LoadScriptAsync();
+        await _coordinator.PlayAsync();
+        var answer = new TaskCompletionSource();
+        _backend.StopPlaybackAsync(Arg.Any<CancellationToken>()).Returns(answer.Task);
+        var pausing = _coordinator.PauseAsync();
+
+        var sleeping = _coordinator.PauseForSleepAsync(isBusy: false);
+
+        Assert.False(sleeping.IsCompleted);
+        answer.SetResult();
+        await pausing;
+        await sleeping;
     }
 
     [Fact]

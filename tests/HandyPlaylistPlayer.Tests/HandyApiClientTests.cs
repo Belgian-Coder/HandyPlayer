@@ -179,6 +179,39 @@ public class HandyApiClientTests
         Assert.Equal(1, syncs);
     }
 
+    /// <summary>The second change counted the time before the first one at the new speed: the script jumped ahead.</summary>
+    [Fact]
+    public async Task TwoQuickSpeedChanges_DoNotMoveTheScriptAhead()
+    {
+        var reply = new TaskCompletionSource();
+        var plays = new ConcurrentQueue<string>();
+        var http = new ScriptedHandler(async (request, ct) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/hssp/play", StringComparison.Ordinal))
+            {
+                plays.Enqueue(await request.Content!.ReadAsStringAsync(ct));
+                if (plays.Count > 1) await reply.Task;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"result":0}""") };
+        });
+        var client = new HandyApiClient(Substitute.For<IScriptHostingService>(), new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+        await client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+        await Task.Delay(600, TestContext.Current.CancellationToken); // an elapsed time under test: played at the old speed
+
+        var first = client.SetPlaybackRateAsync(4); // its play is not answered yet
+        var second = client.SetPlaybackRateAsync(2);
+        reply.SetResult();
+        await first;
+        await second;
+
+        var last = JsonDocument.Parse(plays.Last()).RootElement;
+        Assert.Equal(2, last.GetProperty("playbackRate").GetDouble());
+        Assert.InRange(last.GetProperty("startTime").GetInt64(), 600, 1800); // at 4x from the start it were 2400 and more
+    }
+
     [Fact]
     public async Task Resync_SmallDriftWithinInterval_SendsNothing()
     {

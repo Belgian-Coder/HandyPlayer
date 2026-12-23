@@ -97,8 +97,16 @@ public class HandyApiClient : IDeviceBackend
     /// </summary>
     public async Task SetPlaybackRateAsync(double rate)
     {
-        var positionMs = EstimateHsspPositionMs();
-        _playbackRate = rate;
+        long positionMs;
+        lock (_hsspStateLock)
+        {
+            // The estimate goes on from here at the new speed: the time until now passed at the old one.
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            positionMs = EstimateHsspPositionMs();
+            Interlocked.Exchange(ref _hsspLastKnownTimeMs, positionMs);
+            Interlocked.Exchange(ref _hsspLastUpdateTicks, now);
+            _playbackRate = rate;
+        }
         if (_protocol != HandyProtocol.HSSP || !_hsspPlaying || _httpClient == null) return;
 
         _logger.LogInformation("HSSP: updating playback rate to {Rate}x at position {Pos}ms", rate, positionMs);

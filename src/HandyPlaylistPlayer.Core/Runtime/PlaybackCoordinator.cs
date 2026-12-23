@@ -457,12 +457,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         });
 
         await StopStreamingEngineAsync();
+        // Before the device answers: until then the button would still say "playing", and Play would pause once more.
+        if (IsLatest(intent)) SetState(PlaybackState.Paused);
 
         if (IsConnectedForStop()) // with HDSP too: a move that failed must not be sent again now
         {
             try
             {
-                await _deviceBackend!.StopPlaybackAsync();
+                await StopDeviceBeforeTheNextStartAsync();
             }
             catch (Exception ex)
             {
@@ -470,12 +472,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
-        if (IsLatest(intent))
-        {
-            SetState(PlaybackState.Paused);
-            // Not awaited: with HSSP it takes a moment, and the pause is done.
-            if (_deviceBackend?.ConnectionState == DeviceConnectionState.Connected) _moveDown = LogAsync(MoveToBottomAsync(intent));
-        }
+        // Not awaited: with HSSP it takes a moment, and the pause is done.
+        if (IsLatest(intent) && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
+            _moveDown = LogAsync(MoveToBottomAsync(intent));
         mediaError?.Throw();
     }
 
@@ -490,7 +489,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public async Task PauseForSleepAsync(bool isBusy)
     {
         // A play that still waits for its video or script counts too: else it starts when the computer is awake again.
-        if (!isBusy && !_playRequested && State is not (PlaybackState.Playing or PlaybackState.Buffering))
+        if (!isBusy && !_playRequested && State is not (PlaybackState.Playing or PlaybackState.Buffering)
+            && DeviceStopped().IsCompleted)
         {
             Interlocked.Increment(ref _stopCount); // whatever still opens stays paused; the device does not move for it
             return;
@@ -544,12 +544,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         });
 
         await StopStreamingEngineAsync();
+        if (IsLatest(intent)) SetState(PlaybackState.Stopped); // before the device answers, as at a pause
 
         if (IsConnectedForStop())
         {
             try
             {
-                await _deviceBackend!.StopPlaybackAsync();
+                await StopDeviceBeforeTheNextStartAsync();
                 // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
                 await MoveToBottomAsync(intent);
             }
@@ -559,11 +560,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
-        if (IsLatest(intent))
-        {
-            _pipeline.Reset();
-            SetState(PlaybackState.Stopped);
-        }
+        if (IsLatest(intent)) _pipeline.Reset();
         mediaError?.Throw();
     }
 
@@ -702,8 +699,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private void StopDeviceUntilTheVideoGoesOn(int? playThatWaits = null)
     {
         if (playThatWaits != null) Interlocked.Exchange(ref _startAfterWait, -1);
-        var done = new TaskCompletionSource();
-        lock (_deviceStopLock) _deviceStop = _deviceStop.IsCompleted ? done.Task : Task.WhenAll(_deviceStop, done.Task);
+        var done = AnnounceDeviceStop();
         if (playThatWaits is { } play) Interlocked.Exchange(ref _startAfterWait, play);
         _ = SendAsync();
 
@@ -712,6 +708,21 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await CatchAsync(() => _deviceBackend!.StopPlaybackAsync());
             done.SetResult();
         }
+    }
+
+    private TaskCompletionSource AnnounceDeviceStop()
+    {
+        var done = new TaskCompletionSource();
+        lock (_deviceStopLock) _deviceStop = _deviceStop.IsCompleted ? done.Task : Task.WhenAll(_deviceStop, done.Task);
+        return done;
+    }
+
+    /// <summary>The stop of a pause or stop: a Play that follows it must not reach the server first.</summary>
+    private async Task StopDeviceBeforeTheNextStartAsync()
+    {
+        var done = AnnounceDeviceStop();
+        try { await _deviceBackend!.StopPlaybackAsync(); }
+        finally { done.SetResult(); }
     }
 
     private Task DeviceStopped()
