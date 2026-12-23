@@ -101,7 +101,11 @@ public class DeviceStaysStillTests
         _device.SetupScriptAsync(default!, default).ReturnsForAnyArgs(call =>
             Interlocked.Increment(ref setups) == 1 ? Task.Delay(20_000, call.Arg<CancellationToken>()) : Task.CompletedTask); // a slow upload
         var first = _coordinator.LoadAsync("1.mp4", "1.funscript", Ct);
-        if (anotherVideo) await _coordinator.LoadAsync("2.mp4", "2.funscript", Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        if (anotherVideo)
+        {
+            await Waits.Until(() => Volatile.Read(ref setups) == 1, "the upload of the first script");
+            await _coordinator.LoadAsync("2.mp4", "2.funscript", Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        }
         await first.WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await _coordinator.PlayAsync().WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await _player.Received().PlayAsync();

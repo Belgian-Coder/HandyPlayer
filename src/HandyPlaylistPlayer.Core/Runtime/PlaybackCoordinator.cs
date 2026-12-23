@@ -183,19 +183,15 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             {
                 try
                 {
-                    // Use pre-parsed script if it matches (gapless transition)
-                    if (_preparedScriptPath == scriptPath && _preparedScript != null && _preparedFile == FileState(scriptPath))
-                    {
-                        _videoScript = _preparedScript;
-                        _logger.LogInformation("Using pre-parsed script ({Count} actions) for gapless transition",
-                            _videoScript.Actions.Count);
-                    }
-                    else
-                    {
-                        _videoScript = await _parser.ParseFileAsync(scriptPath, ct);
-                        _logger.LogInformation("Loaded script with {Count} actions, deviceConnected={Conn}",
-                            _videoScript.Actions.Count, _deviceBackend?.ConnectionState);
-                    }
+                    var script = await ReadScriptInLoadAsync(scriptPath, () => load != Volatile.Read(ref _loads), ct);
+                    if (load != Volatile.Read(ref _loads)) return; // the newer load has its own
+                    _videoScript = script;
+                    _logger.LogInformation("Loaded script with {Count} actions, deviceConnected={Conn}",
+                        _videoScript?.Actions.Count, _deviceBackend?.ConnectionState);
+                }
+                catch (OperationCanceledException) when (load != Volatile.Read(ref _loads) && !ct.IsCancellationRequested)
+                {
+                    return; // a newer load did not wait for this file
                 }
                 catch (Exception ex)
                 {
@@ -222,13 +218,32 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     }
 
     /// <summary>
+    /// The script, or the one prepared for it (gapless). The file is looked at and read beside the caller: a slow disk
+    /// must hold up no playback event and no emergency stop. A newer load cancels the wait, not the read.
+    /// </summary>
+    private async Task<FunscriptDocument?> ReadScriptInLoadAsync(string path, Func<bool> isOvertaken, CancellationToken ct)
+    {
+        var (prepared, preparedFile) = (_preparedScriptPath == path ? _preparedScript : null, _preparedFile);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Volatile.Write(ref _waitInLoad, wait);
+        try
+        {
+            if (isOvertaken()) return null;
+            var read = Task.Run(async () => prepared != null && preparedFile == FileState(path)
+                ? prepared : await _parser.ParseFileAsync(path, ct), ct);
+            return await read.WaitAsync(wait.Token);
+        }
+        finally { Volatile.Write(ref _waitInLoad, null); }
+    }
+
+    /// <summary>
     /// A slow upload of the script must hold up neither this video nor the next one: after a moment the video goes on, and
     /// the device follows when it has its script.
     /// </summary>
     private async Task SetUpScriptInLoadAsync(FunscriptDocument script, Func<bool> isOvertaken, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Volatile.Write(ref _setUpInLoad, limit);
+        Volatile.Write(ref _waitInLoad, limit);
         try
         {
             limit.CancelAfter(SetUpInLoadLimit);
@@ -241,10 +256,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _logger.LogWarning("The device does not have its script yet; the video goes on without it");
             _ = StartDeviceSync(CancellationToken.None); // begins when this load is done
         }
-        finally { Volatile.Write(ref _setUpInLoad, null); }
+        finally { Volatile.Write(ref _waitInLoad, null); }
     }
 
-    private CancellationTokenSource? _setUpInLoad;
+    private CancellationTokenSource? _waitInLoad; // for the script file or its upload
     internal TimeSpan SetUpInLoadLimit { get; set; } = TimeSpan.FromSeconds(5);
 
     private int _loads;   // number of the newest load
@@ -254,7 +269,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private async Task<int> OvertakeLoadAsync()
     {
         var load = Interlocked.Increment(ref _loads);
-        Cancel(Volatile.Read(ref _setUpInLoad));
+        Cancel(Volatile.Read(ref _waitInLoad));
         if (Volatile.Read(ref _opening) == 1 && _mediaPlayer is { } player)
         {
             if (await CatchAsync(player.StopAsync) is { } error)
@@ -271,8 +286,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             // Parse outside the lock (IO-bound work)
             _logger.LogInformation("Pre-parsing next script: {Path}", scriptPath);
-            var file = FileState(scriptPath);
-            var script = await _parser.ParseFileAsync(scriptPath, ct);
+            // Beside the caller, as in LoadAsync: a slow disk must hold up no playback event.
+            var (file, script) = await Task.Run(async () => (FileState(scriptPath), await _parser.ParseFileAsync(scriptPath, ct)), ct);
             _logger.LogInformation("Pre-parsed next script: {Count} actions ready", script.Actions.Count);
 
             // Atomically set both fields under the load lock to prevent races with LoadAsync

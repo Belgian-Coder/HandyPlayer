@@ -332,6 +332,38 @@ public class PlaybackCoordinatorTests
         await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>()); // once is enough
     }
 
+    /// <summary>A script on a slow disk was read on the caller's thread: no events and no Emergency Stop until it was done.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASlowScriptFile_DoesNotHoldTheCaller_AndTheNewerVideoWins(bool isPrepared)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var older = new FunscriptDocument { Actions = [new(0, 0)] };
+        var newer = new FunscriptDocument { Actions = [new(0, 100)] };
+        using var disk = new ManualResetEventSlim();
+        _parser.ParseFileAsync("slow", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            disk.Wait(TimeSpan.FromSeconds(30)); // as a read that does not return
+            return Task.FromResult(older);
+        });
+        _parser.ParseFileAsync("new", Arg.Any<CancellationToken>()).Returns(newer);
+        _coordinator.SetMediaPlayer(_player);
+
+        try
+        {
+            var call = Task.Factory.StartNew(() => isPrepared ? _coordinator.PrepareNextAsync("slow", cancel)
+                : _coordinator.LoadAsync("old.mp4", "slow", cancel), cancel, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var slow = await call.WaitAsync(TimeSpan.FromSeconds(10), cancel);
+            await _coordinator.LoadAsync("new.mp4", "new", cancel).WaitAsync(TimeSpan.FromSeconds(10), cancel);
+            disk.Set();
+            await slow;
+
+            Assert.Same(newer, _coordinator.CurrentScript);
+        }
+        finally { disk.Set(); }
+    }
+
     [Fact]
     public async Task EmergencyStop_MediaPlayerThrows_StillStopsDevice()
     {
