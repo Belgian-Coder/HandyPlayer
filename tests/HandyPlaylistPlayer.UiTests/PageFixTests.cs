@@ -240,6 +240,38 @@ public sealed class PageFixTests(UiFixture ui)
         await d.ClickAsync("Nav.NowPlaying");
     });
 
+    /// <summary>In full screen the bar faded away under a pointer that rested on it, so a click there did nothing.</summary>
+    [Fact]
+    public Task FullScreenControls_StayUnderTheRestingPointer() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        var view = d.Window.GetVisualDescendants().OfType<HandyPlaylistPlayer.App.Views.PlayerView>().First();
+        var bar = view.GetVisualDescendants().OfType<Control>().First(x => x.Name == "TransportControls");
+        var tick = typeof(HandyPlaylistPlayer.App.Views.PlayerView).GetMethod("OnAutoHideTimerTick",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var player = d.Service<PlayerViewModel>();
+        try
+        {
+            player.IsFullscreen = true;
+            UiDriver.Pump();
+            var button = d.Find("Player.PlayPause");
+            d.Window.MouseMove(button.TranslatePoint(new(button.Bounds.Width / 2, button.Bounds.Height / 2), d.Window)!.Value);
+            UiDriver.Pump();
+            tick.Invoke(view, [null, EventArgs.Empty]);
+            Assert.True(bar.IsHitTestVisible);
+
+            d.Window.MouseMove(new Point(d.Window.Width / 2, 40));
+            UiDriver.Pump();
+            tick.Invoke(view, [null, EventArgs.Empty]);
+            Assert.False(bar.IsHitTestVisible);
+        }
+        finally
+        {
+            player.IsFullscreen = false;
+            UiDriver.Pump();
+        }
+    });
+
     private static void DoubleClick(UiDriver d, Point point)
     {
         for (var i = 0; i < 2; i++)

@@ -1,3 +1,5 @@
+using System.Globalization;
+using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Avalonia.Controls;
@@ -295,6 +297,7 @@ public partial class PlayerViewModel : ObservableObject
 
         // Sync initial volume to the backend so UI slider and output match from startup
         _mpvAdapter.Volume = _volume;
+        _ = RestoreVolumeAsync();
 
         // Load player UI visibility preferences
         SafeFireAndForget(LoadPlayerUiSettingsAsync());
@@ -498,6 +501,11 @@ public partial class PlayerViewModel : ObservableObject
                         await LoadAndPlayItem(item);
                     });
                     skipCount = 0; // Reset on successful load
+                    if (_skipped is { } skipped && ReferenceEquals(_queue.CurrentItem, item))
+                    {
+                        _skipped = null;
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() => ErrorText = $"Not found, so skipped: {skipped}");
+                    }
                 }
                 catch (Exception ex) when (!ReferenceEquals(_queue.CurrentItem, item))
                 {
@@ -514,6 +522,7 @@ public partial class PlayerViewModel : ObservableObject
                     if (isMissing && skipCount < _queue.Items.Count)
                     {
                         skipCount++;
+                        _skipped = item.Video.Filename;
                         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                             StatusText = "File not found — skipping");
                         // A session that was closed paused, or a stop meanwhile, must not start the next video by itself.
@@ -1128,6 +1137,7 @@ public partial class PlayerViewModel : ObservableObject
             throw;
         }
         if (load != _loadVersion || _coordinator.IsPatternMode) return; // a pattern was started meanwhile
+        RefreshTracks(); // the load chose the usual audio and subtitles again
         CurrentScript = _coordinator.CurrentScript;
         IsScriptUnreadable = CurrentScript == null;
         // Stopped meanwhile: stay at the start. Paused meanwhile: go back to the place, but do not play.
@@ -1269,6 +1279,34 @@ public partial class PlayerViewModel : ObservableObject
     {
         if (_mpvAdapter != null)
             _mpvAdapter.Volume = value;
+        if (_volumeRestored) _ = SaveVolumeSoonAsync();
+    }
+
+    private bool _volumeRestored;
+    private int _volumeChanges;
+
+    /// <summary>Every start set the volume back to 80%.</summary>
+    private async Task RestoreVolumeAsync()
+    {
+        var before = Volume;
+        try
+        {
+            var saved = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.Volume));
+            // The user can be faster than this
+            if (Volume == before && double.TryParse(saved, CultureInfo.InvariantCulture, out var volume) && volume is >= 0 and <= 1)
+                Volume = volume;
+        }
+        catch (Exception ex) { _logger.LogWarning(ex, "The volume of last time could not be read"); }
+        _volumeRestored = true;
+    }
+
+    private async Task SaveVolumeSoonAsync()
+    {
+        var change = ++_volumeChanges;
+        await Task.Delay(500); // a slider gives many values
+        if (change != _volumeChanges) return;
+        try { await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.Volume, Volume.ToString("0.###", CultureInfo.InvariantCulture))); }
+        catch (Exception ex) { _logger.LogWarning(ex, "The volume could not be saved"); }
     }
 
     private async Task PrepareNextQueueItemAsync()
@@ -1293,6 +1331,7 @@ public partial class PlayerViewModel : ObservableObject
 
     /// <summary>The next queue item is loaded but waits for Play. Used when the last session was not playing.</summary>
     public bool LoadNextItemPaused { get; set; }
+    private string? _skipped; // a missing file that was left out, to be named once the next one is there
 
     private (QueueItem Item, bool Paused, int Stops)? _opening; // the video that the player is opening now
 

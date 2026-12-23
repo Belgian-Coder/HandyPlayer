@@ -479,6 +479,37 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         finally { File.Delete(copy); }
     }
 
+    /// <summary>Every start set the volume back to 80%.</summary>
+    [Fact]
+    public async Task TheVolume_IsThatOfLastTime_AndAChangeIsSaved()
+    {
+        _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == "player_volume"), Arg.Any<CancellationToken>()).Returns("0.3");
+        CreateViewModel();
+        await Pump();
+        Assert.Equal(0.3, _player.Volume, 3);
+
+        avalonia.RunOnUiThread(() => _player.Volume = 0.6);
+        await Task.Delay(1200, TestContext.Current.CancellationToken);
+        await Pump();
+
+        await _dispatcher.Received(1).SendAsync(new SaveSettingCommand("player_volume", "0.6"), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The next video started and nothing said that one was left out.</summary>
+    [Fact]
+    public async Task AMissingQueuedFile_ThatIsSkipped_IsNamed()
+    {
+        _dispatcher.SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == "/v/1.mp4"), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<HandyPlaylistPlayer.Core.Dispatching.Unit>(new FileNotFoundException("gone")));
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        avalonia.RunOnUiThread(() => { queue.Enqueue([Item(1), Item(2)]); queue.JumpTo(0); });
+        for (var i = 0; i < 20 && !_player.ErrorText.Contains("skipped"); i++) await Pump();
+
+        Assert.Equal(2, queue.CurrentItem?.Video.Id);
+        Assert.Contains("skipped", _player.ErrorText);
+    }
+
     /// <summary>The range and the speed limit were not read: the defaults must not be saved over them.</summary>
     [Fact]
     public async Task ScriptSettingsThatCannotBeRead_AreNotOverwritten_AndItIsSaid()

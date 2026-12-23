@@ -7,6 +7,7 @@ public static class SettingKeys
 {
     // Device connection
     public const string ConnectionKey = "connection_key";
+    public const string Volume = "player_volume";
     public const string IntifaceUrl = "intiface_url";
     public const string Backend = "backend";
     public const string HandyProtocol = "handy_protocol";

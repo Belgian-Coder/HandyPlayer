@@ -1,3 +1,15 @@
+# HandyPlayer 1.1.20
+
+Small fixes. No new dependencies.
+
+## New in 1.1.20
+
+- The volume is that of the last time.
+- In full screen the controls no longer fade away while the mouse rests on them.
+- A queued file that is not found is named when the next one starts.
+- Opening another script shows the right audio and subtitle choice.
+- Dropping a queue row where no line shows no longer moves it.
+
 # HandyPlayer 1.1.19
 
 Small fixes. No new dependencies.

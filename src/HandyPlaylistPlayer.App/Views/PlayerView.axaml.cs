@@ -462,8 +462,8 @@ public partial class PlayerView : UserControl
 
     private void OnAutoHideTimerTick(object? sender, EventArgs e)
     {
-        // Not while the user holds the seek bar or has a list open
-        if (_isDragging || _isClickSeeking
+        // Not while the user holds the seek bar or has a list open, or the pointer rests on the bar
+        if (_isDragging || _isClickSeeking || TransportControls.IsPointerOver
             || TransportControls.GetVisualDescendants().OfType<ComboBox>().Any(box => box.IsDropDownOpen)) return;
         _autoHideTimer.Stop();
         if (DataContext is PlayerViewModel vm && vm.IsFullscreen)

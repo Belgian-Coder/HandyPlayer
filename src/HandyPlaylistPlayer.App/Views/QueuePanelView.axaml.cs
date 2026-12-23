@@ -254,14 +254,14 @@ public partial class QueuePanelView : UserControl
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
+        var target = _dropInsertIndex;
         HideDragVisuals();
         if (!e.DataTransfer.Contains(DragFormat)) return;
         if (DataContext is not QueuePanelViewModel vm) return;
         if (!int.TryParse(e.DataTransfer.TryGetValue(DragFormat), out var oldIndex)) return;
-        if (_dropInsertIndex < 0) return;
+        if (target < 0) return;
 
-        vm.MoveItem(oldIndex, _dropInsertIndex);
-        _dropInsertIndex = -1;
+        vm.MoveItem(oldIndex, target);
     }
 
     private void HideDragVisuals()
@@ -272,6 +272,7 @@ public partial class QueuePanelView : UserControl
 
     private void HideDropIndicator()
     {
+        _dropInsertIndex = -1; // no line, so a drop here moves nothing
         DropIndicator.IsVisible = false;
     }
 
