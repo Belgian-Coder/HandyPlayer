@@ -388,38 +388,6 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await cmd.ExecuteNonQueryAsync();
     }
 
-    public async Task RepathAsync(IReadOnlyCollection<(int Id, string Path)> moves, IReadOnlyCollection<int> parked)
-    {
-        await using var conn = new SqliteConnection(config.ConnectionString);
-        await conn.OpenAsync();
-        await using var transaction = conn.BeginTransaction(deferred: false);
-        // A path is unique: every row that is part of this first gives its path up.
-        await using var free = conn.CreateCommand();
-        free.Transaction = transaction;
-        free.CommandText = """
-            UPDATE media_files SET full_path = full_path || char(31) || id WHERE id IN (SELECT value FROM json_each(@ids));
-            UPDATE media_files SET missing_since = COALESCE(missing_since, @now) WHERE id IN (SELECT value FROM json_each(@parked))
-            """;
-        free.Parameters.AddWithValue("@ids", $"[{string.Join(',', moves.Select(m => m.Id).Concat(parked))}]");
-        free.Parameters.AddWithValue("@parked", $"[{string.Join(',', parked)}]");
-        free.Parameters.AddWithValue("@now", DateTime.UtcNow.ToString("o"));
-        await free.ExecuteNonQueryAsync();
-        foreach (var (id, path) in moves)
-        {
-            await using var cmd = conn.CreateCommand();
-            cmd.Transaction = transaction;
-            cmd.CommandText = """
-                UPDATE media_files SET full_path = @path, filename = @name, extension = @ext, missing_since = NULL WHERE id = @id
-                """;
-            cmd.Parameters.AddWithValue("@path", path);
-            cmd.Parameters.AddWithValue("@name", Path.GetFileNameWithoutExtension(path));
-            cmd.Parameters.AddWithValue("@ext", Path.GetExtension(path).ToLowerInvariant());
-            cmd.Parameters.AddWithValue("@id", id);
-            await cmd.ExecuteNonQueryAsync();
-        }
-        await transaction.CommitAsync();
-    }
-
     public Task MergeIntoAsync(int id, int targetId) => MoveAsync([], [(id, targetId)]);
 
     public async Task MoveAsync(IReadOnlyCollection<(int Id, MediaItem To)> renamed, IReadOnlyCollection<(int Id, int TargetId)> merged)

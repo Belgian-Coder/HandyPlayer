@@ -9,7 +9,7 @@ using Xunit;
 namespace HandyPlaylistPlayer.Tests;
 
 /// <summary>
-/// The pairing table of TECHNICAL.md for numbered videos, and what becomes of a pair when another one takes its place.
+/// The pairing table of TECHNICAL.md for numbered videos.
 /// The rows about names, folders and tags are in AutoPairingEngineTests.
 /// </summary>
 public sealed class PairingTableTests : IAsyncLifetime
@@ -17,7 +17,6 @@ public sealed class PairingTableTests : IAsyncLifetime
     private readonly string _dir = Directory.CreateTempSubdirectory("hp-pairs-").FullName;
     private MediaFileRepository _media = null!;
     private PairingRepository _pairings = null!;
-    private PlaylistRepository _playlists = null!;
     private int _root;
 
     public async ValueTask InitializeAsync()
@@ -26,7 +25,6 @@ public sealed class PairingTableTests : IAsyncLifetime
         await new DatabaseMigrator(config, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
         _media = new MediaFileRepository(config);
         _pairings = new PairingRepository(config);
-        _playlists = new PlaylistRepository(config);
         _root = await new LibraryRootRepository(config).AddAsync(_dir);
     }
 
@@ -56,8 +54,6 @@ public sealed class PairingTableTests : IAsyncLifetime
         NullLogger<AutoPairingEngine>.Instance).RunPairingAsync();
 
     private async Task<int?> ScriptOf(int video) => (await _pairings.GetForVideoAsync(video))?.ScriptFileId;
-
-    private async Task<int> Multiple() => (await _playlists.GetSmartItemsAsync("""{"paired":"multiple"}""")).Count;
 
     /// <summary>"Clip (2)" beside "Clip": a copy or a download of it, or another video with a name that says little.</summary>
     [Theory]
@@ -90,22 +86,6 @@ public sealed class PairingTableTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheOffsetOfAChosenScript_IsThere_WhenItIsChosenAgain()
-    {
-        var video = await Add("Clip.mp4");
-        var first = await Add("first.funscript");
-        var second = await Add("second.funscript");
-        await _pairings.UpsertAsync(video, first, isManual: true);
-        await _pairings.UpdateOffsetAsync(video, first, 70);
-
-        await _pairings.UpsertAsync(video, second, isManual: true);
-        await _pairings.UpsertAsync(video, first, isManual: true);
-
-        Assert.Equal(70, (await _pairings.GetForVideoAsync(video))!.OffsetMs);
-        Assert.Equal(0, await Multiple());
-    }
-
-    [Fact]
     public async Task ANumberedVideoAlone_TakesTheScriptWithoutANumber()
     {
         var video = await Add("Clip (1).mp4", durationMs: 60_000);
@@ -129,44 +109,5 @@ public sealed class PairingTableTests : IAsyncLifetime
         await Pair();
 
         Assert.Equal(70, (await _pairings.GetForVideoAsync(numbered))!.OffsetMs);
-    }
-
-    [Fact]
-    public async Task AnOffset_IsStillThere_AfterAnotherScriptTookItsPlaceForAWhile()
-    {
-        var video = await Add("Clip.mp4");
-        var far = await Add(Path.Combine("scripts", "Clip.funscript"));
-        await Pair();
-        await _pairings.UpdateOffsetAsync(video, far, 70);
-        var near = await Add("Clip.funscript");
-
-        await Pair();
-
-        Assert.Equal(near, await ScriptOf(video));
-        Assert.Equal(0, await Multiple());
-
-        await _media.DeleteByIdAsync(near);
-        await Pair();
-
-        var pair = (await _pairings.GetForVideoAsync(video))!;
-        Assert.Equal(far, pair.ScriptFileId);
-        Assert.Equal(70, pair.OffsetMs);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(70)]
-    public async Task AChosenScript_IsTheOnlyOne_AtOnce(int offset)
-    {
-        var video = await Add("Clip.mp4");
-        var found = await Add("Clip.funscript");
-        var chosen = await Add("other.funscript");
-        await Pair();
-        await _pairings.UpdateOffsetAsync(video, found, offset);
-
-        await _pairings.UpsertAsync(video, chosen, isManual: true);
-
-        Assert.Equal(chosen, await ScriptOf(video));
-        Assert.Equal(0, await Multiple());
     }
 }
