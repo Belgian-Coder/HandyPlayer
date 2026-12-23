@@ -33,6 +33,8 @@ public partial class AutoPairingEngine(
                     savedOffsets[(pairing.VideoFileId, pairing.ScriptFileId)] = pairing.OffsetMs;
             }
 
+            // Pairs with these stay stored, but count for nothing until the file is back.
+            var missing = (await mediaRepo.GetAllAsync() ?? []).Where(m => m.MissingSince != null).Select(m => m.Id).ToHashSet();
             var videos = await mediaRepo.GetAllVideosAsync();
             var scripts = await mediaRepo.GetAllScriptsAsync();
 
@@ -48,7 +50,7 @@ public partial class AutoPairingEngine(
             {
                 ct.ThrowIfCancellationRequested();
 
-                if (existingPairings.TryGetValue(video.Id, out var existing) && existing.IsManual)
+                if (existingPairings.TryGetValue(video.Id, out var existing) && existing.IsManual && !missing.Contains(existing.ScriptFileId))
                     continue;
 
                 var match = FindBestScriptMatch(video, scriptIndex, videoNames, videosNamed);
@@ -65,14 +67,13 @@ public partial class AutoPairingEngine(
                     });
                 }
                 // A pair with an offset that the user saved stays when no rule finds it (any more): else the offset is lost.
-                else if (existing is { OffsetMs: not 0 })
+                else if (existing is { IsManual: false, OffsetMs: not 0 })
                 {
                     newPairings.Add(existing);
                 }
             }
 
             // The offset of a pair with a missing video or script must still be there when the file is back.
-            var missing = (await mediaRepo.GetAllAsync() ?? []).Where(m => m.MissingSince != null).Select(m => m.Id).ToHashSet();
             newPairings.AddRange(existingPairings.Values.Where(p => !p.IsManual && p.OffsetMs != 0
                 && (missing.Contains(p.VideoFileId) || missing.Contains(p.ScriptFileId))
                 && !newPairings.Any(n => n.VideoFileId == p.VideoFileId && n.ScriptFileId == p.ScriptFileId)));

@@ -266,4 +266,31 @@ public sealed class MissingRowTests : IAsyncLifetime
         var missing = await new GetMissingFilesHandler(_media, _roots).HandleAsync(new GetMissingFilesQuery(), TestContext.Current.CancellationToken);
         Assert.Equal(first, Assert.Single(missing).Id);
     }
+
+    [Fact]
+    public async Task AManualPairWithAMissingScript_DoesNotBlockAnotherScript_AndWinsAgainLater()
+    {
+        var video = Write("lib", "clip.mp4", "clip");
+        var chosen = Write("lib", "chosen.funscript", "chosen");
+        await Scan();
+        var id = (await Row(video)).Id;
+        var chosenId = (await Row(chosen)).Id;
+        await _pairings.UpsertAsync(id, chosenId, isManual: true);
+        var away = Path.Combine(_dir, "away.funscript");
+        File.Move(chosen, away);
+        var beside = Write("lib", "clip.funscript", "the other script");
+
+        await Scan();
+        await Pair();
+        await Pair();
+
+        var other = (await Row(beside)).Id;
+        Assert.Equal(other, (await _pairings.GetForVideoAsync(id))?.ScriptFileId);
+        Assert.Equal(other, (await _pairings.GetAllPairingsAsync())[id].ScriptFileId);
+
+        File.Move(away, chosen);
+        await Scan();
+        await Pair();
+        Assert.Equal(chosenId, (await _pairings.GetForVideoAsync(id))?.ScriptFileId);
+    }
 }

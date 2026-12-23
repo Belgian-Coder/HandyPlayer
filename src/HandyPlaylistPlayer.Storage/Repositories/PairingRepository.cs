@@ -65,8 +65,8 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT id, video_file_id, script_file_id, is_manual, confidence, offset_ms
-            FROM pairings ORDER BY is_manual DESC,
-                script_file_id IN (SELECT id FROM media_files WHERE missing_since IS NOT NULL), confidence DESC
+            FROM pairings ORDER BY script_file_id IN (SELECT id FROM media_files WHERE missing_since IS NOT NULL),
+                is_manual DESC, confidence DESC
             """;
         await using var reader = await cmd.ExecuteReaderAsync();
         var result = new Dictionary<int, Pairing>();
@@ -179,7 +179,8 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
                     SELECT @vid, @sid, 0, @conf, @offset
                     WHERE EXISTS (SELECT 1 FROM media_files WHERE id = @vid)
                       AND EXISTS (SELECT 1 FROM media_files WHERE id = @sid)
-                      AND NOT EXISTS (SELECT 1 FROM pairings WHERE video_file_id = @vid AND is_manual = 1)
+                      AND NOT EXISTS (SELECT 1 FROM pairings p JOIN media_files s ON s.id = p.script_file_id
+                          WHERE p.video_file_id = @vid AND p.is_manual = 1 AND s.missing_since IS NULL)
                     ON CONFLICT(video_file_id, script_file_id) DO UPDATE SET
                         confidence = excluded.confidence,
                         offset_ms = excluded.offset_ms
