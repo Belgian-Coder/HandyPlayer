@@ -438,6 +438,14 @@ public class PlaybackCoordinatorTests
 
         Assert.Equal(5, tries);
         Assert.Equal([true, false], reports);
+
+        tries = -100;
+        reports.Clear();
+        await _coordinator.StopAsync();
+        await _coordinator.PlayAsync();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await _coordinator.StopAsync(); // nothing is tried any more, so nothing says so
+        Assert.Equal([true, false], reports);
     }
 
     [Fact]

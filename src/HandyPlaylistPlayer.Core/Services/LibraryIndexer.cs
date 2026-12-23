@@ -39,7 +39,9 @@ public class LibraryIndexer(
             foreach (var other in others)
                 if (await ReadRootAsync(other, roots, before, null, ct) is { } read) elsewhere.AddRange(read.Held);
         // What stays held in the other folders can be a new name of a file there. Their own scan finds out.
-        if (await CleanUpRootAsync(scanned, before, [.. scanned.Held, .. elsewhere], ct)) await AddAsync(scanned.Held);
+        List<MediaItem> held = [.. scanned.Held, .. elsewhere];
+        var isCleanedUp = await CleanUpRootAsync(scanned, before, held, ct);
+        await AddRestAsync(held.Intersect(scanned.Held), isCleanedUp ? [] : [scanned]);
     }
 
     public async Task ScanAllAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
@@ -56,14 +58,21 @@ public class LibraryIndexer(
 
         // Only when every folder is read: a video can have moved from one library folder to another.
         var held = scanned.SelectMany(r => r.Held).ToList();
+        var failed = new List<ScannedRoot>();
         foreach (var read in scanned.OrderBy(r => r.Root.Id))
-            if (!await CleanUpRootAsync(read, before, held, ct))
-            {
-                // Its rows did not give their data away yet, so the next scan must still see these files as new ones.
-                var rows = (await mediaRepo.GetByLibraryRootAsync(read.Root.Id)).Where(r => !read.Found.Contains(r.FullPath)).Select(KeyOf).ToHashSet();
-                held.RemoveAll(h => rows.Contains(KeyOf(h)));
-            }
-        await AddAsync(held);
+            if (!await CleanUpRootAsync(read, before, held, ct)) failed.Add(read);
+        await AddRestAsync(held, failed);
+    }
+
+    /// <summary>The new files that are no moved ones.</summary>
+    /// <param name="failed">Rows of these did not give their data away yet, so the next scan must still see the files that
+    /// can be theirs as new ones.</param>
+    private async Task AddRestAsync(IEnumerable<MediaItem> held, List<ScannedRoot> failed)
+    {
+        var waiting = new HashSet<(bool, long, string)>();
+        foreach (var read in failed)
+            waiting.UnionWith((await mediaRepo.GetByLibraryRootAsync(read.Root.Id)).Where(r => !read.Found.Contains(r.FullPath)).Select(KeyOf));
+        foreach (var batch in held.Where(h => !waiting.Contains(KeyOf(h))).Chunk(50)) await mediaRepo.UpsertBatchAsync(batch);
     }
 
     /// <summary>The library as it was before the scan.</summary>
@@ -79,14 +88,9 @@ public class LibraryIndexer(
 
     private static (bool, long, string) KeyOf(MediaItem file) => (file.IsScript, file.FileSize ?? 0, file.Extension.ToLowerInvariant());
 
-    private async Task AddAsync(IEnumerable<MediaItem> files)
-    {
-        foreach (var batch in files.Chunk(50)) await mediaRepo.UpsertBatchAsync(batch.ToList());
-    }
-
     /// <summary>What a scan read of one library folder. The rows of files that it did not find still have to go.</summary>
-    /// <param name="Held">New files that can be a file of the library with another name or folder. They go in the library together
-    /// with the data of that one: a scan that breaks off before must not leave them there as files that are known.</param>
+    /// <param name="Held">New files that can be a file of the library with another name or folder. Such a row
+    /// gets the new path. Until then they stay out of the library: a scan that breaks off must not leave them there as known files.</param>
     private sealed record ScannedRoot(LibraryRoot Root, DateTime Started, HashSet<string> Found, List<string> UnreadableDirs,
         List<(string Dir, string ReadAs)> RepeatedDirs, HashSet<string> InUse, List<MediaItem> Held);
 
@@ -215,7 +219,7 @@ public class LibraryIndexer(
         await rootRepo.UpdateStatusAsync(root.Id, "error");
     }
 
-    /// <param name="held">Of all folders that were read. What this adds to the library is no longer in it afterwards.</param>
+    /// <param name="held">Of all folders that were read. What turns out to be a moved file is no longer in it afterwards.</param>
     /// <returns>False when it failed.</returns>
     private async Task<bool> CleanUpRootAsync(ScannedRoot scanned, LibraryBefore before, List<MediaItem> held, CancellationToken ct)
     {
@@ -301,7 +305,13 @@ public class LibraryIndexer(
 
             if (foundAnyCase[path].FirstOrDefault() is { } samePath)
             {
-                if (await AddHeldAsync(h => h.FullPath == samePath)) ids = null;
+                if (held.Find(h => h.FullPath == samePath) is { } there)
+                {
+                    await mediaRepo.MoveAsync([(row.Id, there)], []);
+                    held.Remove(there);
+                    ids = null;
+                    continue;
+                }
                 ids ??= (await mediaRepo.GetAllAsync()).ToDictionary(m => m.FullPath, m => m.Id);
                 if (ids.TryGetValue(samePath, out var id)) await mediaRepo.MergeIntoAsync(row.Id, id);
                 else found.Add(row.FullPath); // the file could not be read this time, so this row is all there is
@@ -318,20 +328,10 @@ public class LibraryIndexer(
                 else missing.Add(row);
             }
         }
-        var keys = missing.Select(KeyOf).ToHashSet();
-        await AddHeldAsync(h => keys.Contains(KeyOf(h)));
-        await KeepDataOfMovedFilesAsync(missing, known);
+        await KeepDataOfMovedFilesAsync(missing, known, held);
         foreach (var folder in gone.Where(g => g.Value))
             logger.LogWarning("Its drive seems to be gone, its videos stay in the library: {Dir}", folder.Key);
         return gone.ContainsValue(true);
-
-        async Task<bool> AddHeldAsync(Predicate<MediaItem> which)
-        {
-            if (held.FindAll(which) is not { Count: > 0 } files) return false;
-            await AddAsync(files);
-            held.RemoveAll(which);
-            return true;
-        }
 
         bool FolderExists(string file)
         {
@@ -342,14 +342,15 @@ public class LibraryIndexer(
     }
 
     /// <summary>
-    /// A file that got another name or folder is a new file for the scan. Its data goes to the new row: the pairing,
-    /// offset, history, saved place and playlists. The same size with the same name, or with the same time, is the same file.
+    /// A file that got another name or folder is a new file for the scan. Its row gets the new path, or its data (pairing,
+    /// offset, history, saved place and playlists) goes to the row that is there. The same size with the same name, or with the same time, is the same file.
     /// </summary>
-    private async Task KeepDataOfMovedFilesAsync(List<MediaItem> missing, HashSet<string> known)
+    private async Task KeepDataOfMovedFilesAsync(List<MediaItem> missing, HashSet<string> known, List<MediaItem> held)
     {
         if (missing.Count == 0) return;
         var ids = missing.Select(m => m.Id).ToHashSet();
-        var bySize = (await mediaRepo.GetAllAsync()).Where(m => m.FileSize > 0 && !ids.Contains(m.Id))
+        for (var i = 0; i < held.Count; i++) held[i].Id = -1 - i; // not in the library yet
+        var bySize = (await mediaRepo.GetAllAsync()).Concat(held).Where(m => m.FileSize > 0 && !ids.Contains(m.Id))
             .ToLookup(m => (m.IsScript, m.FileSize, m.Extension.ToLowerInvariant()));
         var moves = new List<(int Id, int TargetId)>();
         var renamed = new List<MediaItem>();
@@ -374,7 +375,10 @@ public class LibraryIndexer(
                     moves.Add((row.Id, one.Id));
         }
         if (moves.Count == 0) return;
-        await mediaRepo.MergeIntoAsync(moves);
+        var renames = moves.Where(m => m.TargetId < 0).DistinctBy(m => m.TargetId).ToDictionary(m => m.TargetId, m => m.Id);
+        await mediaRepo.MoveAsync([.. renames.Select(m => (m.Value, held[-1 - m.Key]))],
+            [.. moves.Where(m => !renames.ContainsValue(m.Id)).Select(m => (m.Id, renames.GetValueOrDefault(m.TargetId, m.TargetId)))]);
+        held.RemoveAll(h => renames.ContainsKey(h.Id));
         logger.LogInformation("{Count} files have another name or folder; their data went with them", moves.Count);
     }
 

@@ -362,7 +362,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             await _deviceBackend!.SetupScriptAsync(script, ct);
             _deviceScript = script;
-            ScriptSetupFailed = _startRefused;
+            ScriptSetupFailed = _startRefused && DeviceShouldPlay && !IsStreamingMode;
             _logger.LogInformation("Script setup on device completed");
             return true;
         }
@@ -621,6 +621,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     private int NewIntent(bool play)
     {
+        if (!play && _startRefused) ScriptSetupFailed = _startRefused = false; // nothing is asked of the device any more
         _playRequested = play;
         return Interlocked.Increment(ref _intent);
     }
@@ -847,6 +848,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             {
                 _logger.LogInformation("Starting streaming tick engine (HDSP mode)");
                 StartStreamingEngine(intent);
+                ScriptSetupFailed = _startRefused = false;
                 return true;
             }
 

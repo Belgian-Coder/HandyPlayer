@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using HandyPlaylistPlayer.App;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.App.Views;
 using HandyPlaylistPlayer.Core.Models;
@@ -280,6 +281,20 @@ public sealed class WindowKeysTests(UiFixture ui)
         other.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         UiDriver.Pump();
         Assert.DoesNotContain("EmergencyStop", ui.Device.Calls); // nothing moved: Escape only closes the question
+    });
+
+    [Fact]
+    public Task EmergencyStop_WorksWhileADatabaseErrorIsShown() => ui.RunAsync(async d =>
+    {
+        await PlayAsync(d, ui);
+        StartupProblem.ShowDatabaseError(d.Window, new Microsoft.Data.Sqlite.SqliteException("database or disk is full", 13), "data");
+        UiDriver.Pump();
+        var message = Assert.Single(d.Window.OwnedWindows);
+
+        message.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+
+        await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+        await d.WaitUntilAsync(() => d.Window.OwnedWindows.Count == 0, "the message closes");
     });
 
     /// <summary>After a click in the sidebar its row keeps the focus, and no shortcut worked any more.</summary>

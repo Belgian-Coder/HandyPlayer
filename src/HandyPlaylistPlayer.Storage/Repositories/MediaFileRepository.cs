@@ -365,13 +365,30 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await cmd.ExecuteNonQueryAsync();
     }
 
-    public Task MergeIntoAsync(int id, int targetId) => MergeIntoAsync([(id, targetId)]);
+    public Task MergeIntoAsync(int id, int targetId) => MoveAsync([], [(id, targetId)]);
 
-    public async Task MergeIntoAsync(IReadOnlyCollection<(int Id, int TargetId)> rows)
+    public async Task MoveAsync(IReadOnlyCollection<(int Id, MediaItem To)> renamed, IReadOnlyCollection<(int Id, int TargetId)> merged)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var transaction = conn.BeginTransaction(deferred: false);
+        foreach (var (id, to) in renamed)
+        {
+            await using var rename = conn.CreateCommand();
+            rename.Transaction = transaction;
+            rename.CommandText = """
+                UPDATE media_files SET library_root_id = @root, full_path = @path, filename = @name, extension = @ext,
+                    file_size = @size, modified_at = @time WHERE id = @id
+                """;
+            rename.Parameters.AddWithValue("@root", to.LibraryRootId);
+            rename.Parameters.AddWithValue("@path", to.FullPath);
+            rename.Parameters.AddWithValue("@name", to.Filename);
+            rename.Parameters.AddWithValue("@ext", to.Extension);
+            rename.Parameters.AddWithValue("@size", (object?)to.FileSize ?? DBNull.Value);
+            rename.Parameters.AddWithValue("@time", (object?)to.ModifiedAt?.ToString("o") ?? DBNull.Value);
+            rename.Parameters.AddWithValue("@id", id);
+            await rename.ExecuteNonQueryAsync();
+        }
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = transaction;
         cmd.CommandText = """
@@ -404,7 +421,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             """;
         var pId = cmd.Parameters.Add("@id", SqliteType.Integer);
         var pTarget = cmd.Parameters.Add("@target", SqliteType.Integer);
-        foreach (var (id, targetId) in rows)
+        foreach (var (id, targetId) in merged)
         {
             if (id == targetId) continue;
             (pId.Value, pTarget.Value) = (id, targetId);

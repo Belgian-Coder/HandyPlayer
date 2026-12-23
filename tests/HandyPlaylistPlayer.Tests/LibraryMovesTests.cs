@@ -100,6 +100,8 @@ public sealed class LibraryMovesTests : IAsyncLifetime
     [InlineData("one/a.mp4", "one/b.mp4", "broken off, away")] // and then the drive was not connected for a while
     [InlineData("one/a.mp4", "one/b.mp4", "broken off, copy")] // and there is another copy of the same file
     [InlineData("two/a.mp4", "two/b.mp4", "one folder")]       // the user scans another folder, that lost a file too
+    [InlineData("one/a.mp4", "one/b.mp4", "failed at the move")]
+    [InlineData("two/a.mp4", "two/b.mp4", "failed")]           // that of the other folder, which lost a file of the same size
     [InlineData("one/a.mp4", "one/b.mp4", "failed")]           // the database failed during the clean-up
     [InlineData("one/a.mp4", "one/sub/a.mp4", "time")]     // by a program that gives it a new time
     public async Task AMovedVideo_KeepsItsData(string from, string to, string how = "")
@@ -110,6 +112,7 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         Write("one/other.mp4", "another video", 5);
         Write("two/more.mp4", "one more video", 6);
         Write("one/chosen.funscript", "{}");
+        if (how == "failed") Write("one/lost.mp4", "a video", 9);
         if (how.EndsWith("copy", StringComparison.Ordinal)) Write("one/copy.mp4"); // the same size and time
         await Indexer.ScanAllAsync();
         await GiveData(from, "one/chosen.funscript");
@@ -136,12 +139,16 @@ public sealed class LibraryMovesTests : IAsyncLifetime
             using var closing = new CancellationTokenSource();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Indexer.ScanAllAsync(new AtOnce(closing.Cancel), closing.Token));
         }
-        if (how == "failed")
+        if (how.StartsWith("failed", StringComparison.Ordinal))
         {
+            File.Delete(At("one/lost.mp4"));
+            Write("one/new.mp4", "a new video of another size", 10);
             var media = System.Reflection.DispatchProxy.Create<IMediaFileRepository, FailsOnce>();
             ((FailsOnce)media).Inner = _media;
+            ((FailsOnce)media).Method = how == "failed" ? nameof(IMediaFileRepository.GetByLibraryRootAsync) : nameof(IMediaFileRepository.MoveAsync);
             await new LibraryIndexer(new FileSystem(), _roots, media, NullLogger<LibraryIndexer>.Instance).ScanAllAsync();
             Assert.Equal("error", (await _roots.GetAllAsync()).Single(r => r.Id == rootId).Status);
+            Assert.NotNull(await Row("one/new.mp4")); // it can be no other file
         }
         if (how.EndsWith("away", StringComparison.Ordinal))
         {
@@ -158,15 +165,16 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         Assert.Null((await Row("one/other.mp4"))!.LastPositionMs);
     }
 
-    /// <summary>The clean-up of the first folder cannot read its rows.</summary>
+    /// <summary>The clean-up of the first folder fails.</summary>
     public class FailsOnce : System.Reflection.DispatchProxy
     {
         public IMediaFileRepository Inner { get; set; } = null!;
+        public string Method { get; set; } = "";
         private bool _failed;
 
         protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
         {
-            if (method!.Name != nameof(IMediaFileRepository.GetByLibraryRootAsync) || _failed) return method.Invoke(Inner, args);
+            if (method!.Name != Method || _failed) return method.Invoke(Inner, args);
             _failed = true;
             throw new IOException("The database is busy");
         }

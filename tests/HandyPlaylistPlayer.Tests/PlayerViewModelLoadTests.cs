@@ -344,6 +344,18 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _media.GetByIdsAsync(default!).ReturnsForAnyArgs([Item(2).Video]);
         await queue.RemoveGoneAsync(_media);
         Assert.Equal([2, 0], queue.Items.Select(q => q.Video.Id));
+
+        // The drive got another letter, and the folder of the old one was removed: the same video has another number.
+        var file = Path.GetTempFileName();
+        try
+        {
+            queue.Items[0].Video.FileSize = 5;
+            _media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
+            _media.FindByFilenameAsync("2.mp4", false).Returns([new MediaItem { Id = 9, FullPath = file, Filename = "2.mp4", Extension = ".mp4", FileSize = 5 }]);
+            await queue.RemoveGoneAsync(_media);
+            Assert.Equal([9, 0], queue.Items.Select(q => q.Video.Id));
+        }
+        finally { File.Delete(file); }
     }
 
     /// <summary>The load looked for its saved position in that moment, and then played the pattern.</summary>

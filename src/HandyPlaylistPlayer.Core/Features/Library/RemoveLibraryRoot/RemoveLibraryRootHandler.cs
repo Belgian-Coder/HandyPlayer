@@ -36,6 +36,6 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
                 .Where(m => !file.IsScript || LibraryIndexer.IsSameTime(m, file)).OrderBy(m => !LibraryIndexer.IsSameTime(m, file)).Take(2).ToList();
             if (same.Count == 1 || (same.Count > 1 && LibraryIndexer.IsSameTime(same[0], file))) moves.Add((file.Id, same[0].Id));
         }
-        if (moves.Count > 0) await media.MergeIntoAsync(moves);
+        if (moves.Count > 0) await media.MoveAsync([], moves);
     }
 }

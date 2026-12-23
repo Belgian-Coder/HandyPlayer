@@ -142,7 +142,7 @@ public partial class OptimizationEquivalenceTests
         public Task RelocateAsync(int id, string newFullPath) => throw new NotSupportedException();
         public Task RenamePathAsync(int id, string newFullPath, int rootId) => throw new NotSupportedException();
         public Task MergeIntoAsync(int id, int targetId) => throw new NotSupportedException();
-        public Task MergeIntoAsync(IReadOnlyCollection<(int Id, int TargetId)> rows) => throw new NotSupportedException();
+        public Task MoveAsync(IReadOnlyCollection<(int Id, MediaItem To)> renamed, IReadOnlyCollection<(int Id, int TargetId)> merged) => throw new NotSupportedException();
     }
 
     [Fact]

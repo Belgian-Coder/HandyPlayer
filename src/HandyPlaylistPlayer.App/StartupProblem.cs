@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Microsoft.Data.Sqlite;
@@ -41,7 +43,7 @@ internal static class StartupProblem
     public static Window CreateWindow(Exception error, string dataDir) => CreateWindow("HandyPlayer cannot start", Describe(error, dataDir), error);
 
     /// <summary>
-    /// A button that could not use the database ended the app. The database is as it was before the click, so the app can go on.
+    /// A button that could not use the database ended the app. The database keeps what was there, so the app can go on.
     /// Every other error still ends it: nobody knows in what state it is then.
     /// </summary>
     public static void KeepRunningWithoutTheDatabase(Avalonia.Threading.Dispatcher dispatcher, Action<SqliteException> show) =>
@@ -58,9 +60,11 @@ internal static class StartupProblem
     public static void ShowDatabaseError(Window owner, SqliteException error, string dataDir)
     {
         if (_shown != null || !owner.IsVisible) return; // one is enough
-        _shown = CreateWindow("HandyPlayer", "That did not work: HandyPlayer could not use its database. Nothing was changed.\n\n"
+        _shown = CreateWindow("HandyPlayer", "That did not work: HandyPlayer could not use its database.\n\n"
             + "Try it again. If it keeps happening, check that the disk is not full and that no other program uses this file:\n"
             + Path.Combine(dataDir, "handy.db"), error);
+        // This window has the keyboard, and the emergency stop must work there too.
+        _shown.AddHandler(InputElement.KeyDownEvent, (_, e) => (owner as Views.MainWindow)?.OnKeyInDialog(e), RoutingStrategies.Tunnel);
         _shown.Closed += (_, _) => _shown = null;
         _shown.Show(owner);
     }
