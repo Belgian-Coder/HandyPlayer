@@ -392,6 +392,18 @@ Migration system: `DatabaseMigrator` reads `schema_version` table, applies pendi
 
 **Migrations** (9 total): 001 initial schema, 002 watched tracking, 003 last position, 004 playback history, 005 preset intensity, 006 file hash, 007 missing indexes, 008 pairing offset, 009 preset edging.
 
+**Missing files (since 1.1.24):** a scan never deletes a row that holds user data (saved place, watched mark, history, playlist place, manual pairing or offset). It sets `media_files.missing_since`; the file is listed under Fix Missing and skipped in playback, pairing and upload. The column is added without raising the schema version, so 1.1.23 still opens the database.
+
+**File identity, not built yet.** Target rule: a file is its kind, size and modified time (2 s); the path only says where it was last seen, and when unsure nothing moves. Remaining steps, each shippable alone:
+
+1. Spelling: exact path first; ignore case only for a single match with the same size and time.
+2. One pure matcher that makes a plan, applied in one transaction; it replaces the case-rename, held-file and moved-file passes and only moves to free paths.
+3. Occupied paths: two files swapping names, or one renamed over another.
+4. The same matcher for Remove folder and for the search for a moved queued video.
+5. Folder playlists. 6. Volume id, only if still wanted.
+
+A different video that replaces one at the same path before a scan sees it gone looks like an edit and takes its data; this stays unsolved.
+
 **Indexes** (migrations 006-007):
 
 | Table | Index | Purpose |
