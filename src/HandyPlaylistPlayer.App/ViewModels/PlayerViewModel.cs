@@ -1052,6 +1052,17 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>A pattern that starts now would leave the video half opened.</summary>
     public bool IsOpeningVideoOrScript => IsLoading || _scriptsOpening > 0;
 
+    /// <summary>
+    /// Connect on a page that hides the video: a device that connects would join it unseen. So the video is paused
+    /// first, also one that is still opening. Not beside a connect that runs, which would lose its connection.
+    /// </summary>
+    public async Task ConnectBehindPageAsync(IPlaybackCoordinator coordinator)
+    {
+        if (coordinator.State is PlaybackState.Playing or PlaybackState.Buffering || IsOpeningVideoOrScript)
+            await coordinator.PauseAsync();
+        if (!ConnectDeviceCommand.IsRunning) await ConnectDeviceCommand.ExecuteAsync(null);
+    }
+
     private async Task UseScriptCoreAsync(string scriptPath)
     {
         if (string.IsNullOrEmpty(CurrentVideoPath))

@@ -79,16 +79,7 @@ public partial class SettingsViewModel : ObservableObject
     public PlayerViewModel Player => _playerViewModel;
 
     [RelayCommand]
-    private async Task ConnectForCalibration()
-    {
-        // Calibration needs a paused video, and a device that connects joins one that plays behind this page.
-        if (_coordinator.State is Core.Models.PlaybackState.Playing or Core.Models.PlaybackState.Buffering
-            || _playerViewModel.IsOpeningVideoOrScript) // that one would play, with the device, once it is open
-            await _coordinator.PauseAsync();
-        // A second connect takes the connection away under the one that runs, for example from Now Playing.
-        if (!_playerViewModel.ConnectDeviceCommand.IsRunning)
-            await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
-    }
+    private Task ConnectForCalibration() => _playerViewModel.ConnectBehindPageAsync(_coordinator);
 
     partial void OnIsDeviceConnectedChanged(bool value)
     {

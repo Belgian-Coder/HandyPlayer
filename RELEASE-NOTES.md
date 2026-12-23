@@ -1,3 +1,14 @@
+# HandyPlayer 1.1.18
+
+Small follow-ups. No new dependencies.
+
+## New in 1.1.18
+
+- A video that you move and rename keeps its pair, history and places in playlists also when you then remove
+  its old, emptied folder.
+- Connect on the Patterns page pauses a video that plays behind it.
+- A pattern that ends because the connection is lost says so.
+
 # HandyPlayer 1.1.17
 
 Stopping the device is more certain. No new dependencies.

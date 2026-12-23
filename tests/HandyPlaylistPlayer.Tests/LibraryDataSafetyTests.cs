@@ -113,6 +113,26 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Equal(2, (await _media.GetAllAsync()).Count);
     }
 
+    /// <summary>The emptied folder looks like a drive that is away, and removing it matched the renamed file by no name.</summary>
+    [Fact]
+    public async Task RemovingTheEmptiedFolder_AfterAMoveAndARename_KeepsTheData()
+    {
+        var oldPath = FilePath("a", "clip.mp4");
+        var a = await _roots.AddAsync(Path.Combine(_dir, "a"));
+        await Scan(a);
+        await _media.SaveLastPositionAsync((await _media.GetByPathAsync(oldPath))!.Id, 90_000);
+        var newPath = Path.Combine(_dir, "b", "other name.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(newPath)!);
+        File.Move(oldPath, newPath);
+        await Scan(await _roots.AddAsync(Path.Combine(_dir, "b")));
+        using var watcher = Watcher(Substitute.For<IDispatcher>());
+
+        await new RemoveLibraryRootHandler(_roots, watcher, _media, new LibraryScanLock()).HandleAsync(new RemoveLibraryRootCommand(a));
+
+        var row = Assert.Single(await _media.GetAllAsync());
+        Assert.Equal((newPath, 90_000), (row.FullPath, row.LastPositionMs));
+    }
+
     [Theory]
     [InlineData("Show.01.funscript", "Show.02.mp4")]
     [InlineData("[Other].funscript", "[Studio].mp4")]

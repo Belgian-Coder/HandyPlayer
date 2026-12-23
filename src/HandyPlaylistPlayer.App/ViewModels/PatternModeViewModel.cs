@@ -57,13 +57,18 @@ public partial class PatternModeViewModel : ObservableObject
         });
     }
 
+    [RelayCommand]
+    private Task Connect() => Player.ConnectBehindPageAsync(_coordinator);
+
     private bool IsPatternPlaying =>
         _coordinator.State is PlaybackState.Playing or PlaybackState.Paused && ReferenceEquals(_coordinator.CurrentScript, _pattern);
 
     private void ShowState()
     {
         IsPlaying = IsPatternPlaying;
-        StatusText = IsPlaying ? _coordinator.State == PlaybackState.Paused ? "Pattern paused" : _playingText : "Pattern stopped";
+        StatusText = IsPlaying ? _coordinator.State == PlaybackState.Paused ? "Pattern paused" : _playingText
+            : _coordinator.DeviceState == DeviceConnectionState.Connected ? "Pattern stopped"
+            : "Pattern stopped: the connection to the device was lost.";
     }
 
     [RelayCommand]

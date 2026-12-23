@@ -11,7 +11,7 @@
                 <TextBlock Text="Device:" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Player.DeviceStatus}" VerticalAlignment="Center" FontWeight="SemiBold"
                            AutomationProperties.AutomationId="Pattern.DeviceStatus" />
-                <Button Content="Connect" Command="{Binding Player.ConnectDeviceCommand}"
+                <Button Content="Connect" Command="{Binding ConnectCommand}"
                         AutomationProperties.AutomationId="Pattern.Connect"
                         Classes="btn-primary"
                         IsVisible="{Binding !Player.IsDeviceConnected}"

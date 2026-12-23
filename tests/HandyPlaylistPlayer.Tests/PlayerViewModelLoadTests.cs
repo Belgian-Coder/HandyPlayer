@@ -320,6 +320,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         var script = new FunscriptDocument();
         _dispatcher.SendAsync(Arg.Any<GeneratePatternCommand>(), Arg.Any<CancellationToken>()).Returns(script);
         _coordinator.CurrentScript.Returns(script);
+        _coordinator.DeviceState.Returns(DeviceConnectionState.Connected);
         PatternModeViewModel patterns = null!;
         avalonia.RunOnUiThread(() => patterns = new PatternModeViewModel(_dispatcher, _coordinator, _player, NullLogger<PatternModeViewModel>.Instance));
         _coordinator.State.Returns(PlaybackState.Playing);
@@ -333,6 +334,43 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             Assert.StartsWith(text, patterns.StatusText);
             Assert.Equal(canStop, patterns.IsPlaying);
         }
+    }
+
+    /// <summary>The video is hidden behind the page: a device that connected joined it unseen.</summary>
+    [Fact]
+    public async Task Patterns_Connect_PausesAPlayingVideoFirst()
+    {
+        CreateViewModel();
+        PatternModeViewModel patterns = null!;
+        avalonia.RunOnUiThread(() => patterns = new PatternModeViewModel(_dispatcher, _coordinator, _player, NullLogger<PatternModeViewModel>.Instance));
+        _coordinator.State.Returns(PlaybackState.Playing);
+
+        avalonia.RunOnUiThread(() => patterns.ConnectCommand.Execute(null));
+        await Pump();
+
+        await _coordinator.Received(1).PauseAsync();
+    }
+
+    /// <summary>A lost connection ends the pattern, and the page only said "Pattern stopped" beside "Connected".</summary>
+    [Fact]
+    public async Task APattern_ThatEndsWithoutTheDevice_SaysWhy()
+    {
+        CreateViewModel();
+        var script = new FunscriptDocument();
+        _dispatcher.SendAsync(Arg.Any<GeneratePatternCommand>(), Arg.Any<CancellationToken>()).Returns(script);
+        _coordinator.CurrentScript.Returns(script);
+        PatternModeViewModel patterns = null!;
+        avalonia.RunOnUiThread(() => patterns = new PatternModeViewModel(_dispatcher, _coordinator, _player, NullLogger<PatternModeViewModel>.Instance));
+        _coordinator.State.Returns(PlaybackState.Playing);
+        avalonia.RunOnUiThread(() => patterns.PlayPatternCommand.Execute(null));
+        await Pump();
+
+        _coordinator.DeviceState.Returns(DeviceConnectionState.Connecting);
+        _coordinator.State.Returns(PlaybackState.Stopped);
+        _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Stopped);
+        await Pump();
+
+        Assert.Equal("Pattern stopped: the connection to the device was lost.", patterns.StatusText);
     }
 
     /// <summary>The library was emptied or lost a folder: its videos stayed in the queue, with numbers that no longer exist.</summary>
