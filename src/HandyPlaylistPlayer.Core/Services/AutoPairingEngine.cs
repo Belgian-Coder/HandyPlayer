@@ -251,14 +251,16 @@ public partial class AutoPairingEngine(
             && scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename) is { } numbered && NumberOf(numbered.Filename) == number)
             return (numbered, 0.7);
         // Nor does "Scene (2)" take the script of another video "Scene". A second download of one file has its size.
-        var ofAnother = sameFolderNorm != null && NumberOf(video.Filename) != null && NumberOf(sameFolderNorm.Filename) == null
-            && videoSizes.TryGetValue((videoDir, sameFolderNorm.Filename), out var size) && size != video.FileSize;
+        // A number of one or two digits: "[180]" or "(720)" says what kind of video it is.
+        bool IsOfAnotherFile(MediaItem script) => NumberOf(video.Filename) is { Length: <= 2 } && NumberOf(script.Filename) == null
+            && videoSizes.TryGetValue((videoDir, script.Filename), out var size) && size != video.FileSize;
+        var ofAnother = sameFolderNorm != null && IsOfAnotherFile(sameFolderNorm);
         if (sameFolderNorm != null && !ofAnother)
             return (sameFolderNorm, 0.9);
 
         // Rule 3: Cross-folder, normalized
         var crossFolder = elsewhere && !ofAnother ? scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename) : null;
-        if (crossFolder != null)
+        if (crossFolder != null && !IsOfAnotherFile(crossFolder))
             return (crossFolder, 0.7);
 
         return null;

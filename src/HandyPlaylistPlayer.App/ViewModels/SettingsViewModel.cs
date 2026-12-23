@@ -1169,7 +1169,8 @@ public partial class SettingsViewModel : ObservableObject
             _calibrationTimer = null;
         }
 
-        _calibrationHalfCycleMs = Math.Max(1500, _coordinator.TransformSettings?.MoveToBottomMs ?? 0);
+        // Not MoveToBottomMs: it ends at 10 seconds, which is faster than a limit below 10 a second.
+        _calibrationHalfCycleMs = Math.Max(1500, _coordinator.TransformSettings?.SpeedLimit is > 0 and var limit ? (int)(100_000 / limit) : 0);
         _calibrationGoingUp = true;
         _calibrationStopCount = _coordinator.StopCount;
         _calibrationStopwatch = Stopwatch.StartNew();

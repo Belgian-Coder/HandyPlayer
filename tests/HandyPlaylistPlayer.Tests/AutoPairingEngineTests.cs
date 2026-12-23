@@ -137,12 +137,15 @@ public class AutoPairingEngineTests
     [InlineData(20, false, "Scene")]
     [InlineData(10, true, "Scene")]
     [InlineData(20, false, "Scene.mp4")] // "Scene.mp4.funscript"
-    public async Task ANumberedVideo_SharesTheScriptOfTheOtherOne_OnlyWhenTheyAreOfOneSize(long size, bool shares, string script)
+    [InlineData(20, false, "Scene", "/scripts")]
+    [InlineData(20, true, "Scene", "/videos", "Scene [180]")] // a format, not a second file of that name
+    public async Task ANumberedVideo_SharesTheScriptOfTheOtherOne_OnlyWhenTheyAreOfOneSize(long size, bool shares, string script,
+        string scripts = "/videos", string other = "Scene (2)")
     {
-        var videos = new[] { MakeVideo(1, "/videos", "Scene"), MakeVideo(2, "/videos", "Scene (2)") };
+        var videos = new[] { MakeVideo(1, "/videos", "Scene"), MakeVideo(2, "/videos", other) };
         (videos[0].FileSize, videos[1].FileSize) = (10, size);
         _mediaRepo.GetAllVideosAsync().Returns([.. videos]);
-        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/videos", script)]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, scripts, script)]);
         List<(int, int)> pairs = [];
         await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
         await _engine.RunPairingAsync();

@@ -1382,6 +1382,31 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("position").GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture))));
     }
 
+    /// <summary>A limit below 10 a second: the strokes were capped at 10 seconds, faster than chosen.</summary>
+    [Fact]
+    public async Task Calibration_IsNoFasterThanAVeryLowSpeedLimit()
+    {
+        CreateViewModel();
+        _dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+        _coordinator.TransformSettings.Returns(new TransformSettings { SpeedLimit = 2 });
+        var api = new MovementCounter();
+        var handy = CreateRecordingHandy(api);
+        Assert.True(await handy.ConnectAsync(TestContext.Current.CancellationToken));
+        SettingsViewModel settings = null!;
+        avalonia.RunOnUiThread(() =>
+        {
+            settings = new SettingsViewModel(_dispatcher, handy, _player, Substitute.For<IVideoPlayer>(),
+                new DatabaseConfig(":memory:"), Substitute.For<IPlaylistRepository>(), Substitute.For<IPresetRepository>(),
+                _coordinator, NullLogger<SettingsViewModel>.Instance);
+            settings.StartCalibrationCommand.Execute(null);
+        });
+        await Pump();
+        avalonia.RunOnUiThread(() => settings.EndCalibration(moveToBottom: false));
+
+        Assert.True(api.Moves.TryPeek(out var body));
+        Assert.Equal(50_000, System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("duration").GetInt32());
+    }
+
     /// <summary>Only Emergency Stop said that a stop did not arrive. After Pause the device played on without a word.</summary>
     [Fact]
     public async Task AStopThatDoesNotArrive_IsSaid_AlsoAfterPause()
@@ -1403,6 +1428,17 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             await Task.Delay(700, TestContext.Current.CancellationToken);
             await Pump();
             Assert.Equal(PlayerViewModel.StopMissingText, _player.ErrorText);
+
+            // Another error stays readable, and Dismiss stays dismissed, also when the Handy never answers again.
+            avalonia.RunOnUiThread(() => _player.ErrorText = "Failed to open video");
+            await Task.Delay(300, TestContext.Current.CancellationToken);
+            await Pump();
+            Assert.Equal("Failed to open video", _player.ErrorText);
+            avalonia.RunOnUiThread(() => _player.ErrorText = PlayerViewModel.StopMissingText);
+            avalonia.RunOnUiThread(() => _player.DismissErrorCommand.Execute(null));
+            await Task.Delay(300, TestContext.Current.CancellationToken);
+            await Pump();
+            Assert.Equal("", _player.ErrorText);
 
             answer.SetResult();
             await stop;

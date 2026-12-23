@@ -932,17 +932,23 @@ public partial class PlayerViewModel : ObservableObject
             {
                 missing.Start();
                 if (missing.Elapsed < StopWarningDelay) continue;
-                if (ErrorText != StopMissingText) ShowDeviceProblem(StopMissingText); // more important than "connection lost"
+                // Over nothing and over another device text ("connection lost" counts less). Another error stays readable,
+                // and after Dismiss it stays away: a Handy that is switched off never answers.
+                if (!_isStopWarningDismissed && ErrorText != StopMissingText
+                    && (!isShown || ErrorText == ScriptSettingsWarning || ErrorText == _deviceProblem))
+                    ShowDeviceProblem(StopMissingText);
                 isShown = true;
             }
             else
             {
                 missing.Reset();
-                if (isShown) ShowDeviceProblem(null);
-                isShown = false;
+                if (isShown && _deviceProblem == StopMissingText) ShowDeviceProblem(null);
+                isShown = _isStopWarningDismissed = false;
             }
         }
     }
+
+    private bool _isStopWarningDismissed;
 
     internal static TimeSpan StopWarningDelay { get; set; } = TimeSpan.FromSeconds(1.5);
 
@@ -1216,6 +1222,7 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     private void DismissError()
     {
+        if (ErrorText == StopMissingText) _isStopWarningDismissed = true;
         _deviceProblem = null;
         ErrorText = string.Empty;
     }
