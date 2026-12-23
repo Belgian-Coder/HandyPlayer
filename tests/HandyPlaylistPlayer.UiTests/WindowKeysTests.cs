@@ -883,4 +883,31 @@ public sealed class WindowKeysTests(UiFixture ui)
             folder.Delete(true);
         }
     });
+
+    /// <summary>The closed panel was only out of view: its slider kept the focus, and arrow keys changed the device range.</summary>
+    [Fact]
+    public Task ASliderOfTheClosedScriptSettings_DoesNotTakeTheArrowKeys() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        var overrides = d.Main.Player.OverrideControls;
+        var range = overrides.RangeMax;
+        overrides.IsPanelVisible = true;
+        try
+        {
+            UiDriver.Pump();
+            var slider = d.Window.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Highest position");
+            Assert.True(slider.Focus(NavigationMethod.Pointer));
+
+            overrides.IsPanelVisible = false;
+            UiDriver.Pump();
+            d.Press(Key.Left, PhysicalKey.ArrowLeft);
+
+            Assert.Equal(range, overrides.RangeMax);
+        }
+        finally
+        {
+            overrides.IsPanelVisible = false;
+            overrides.RangeMax = range;
+        }
+    });
 }

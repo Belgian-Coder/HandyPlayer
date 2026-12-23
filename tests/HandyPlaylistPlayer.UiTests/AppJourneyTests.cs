@@ -200,7 +200,7 @@ public sealed class AppJourneyTests(UiFixture ui)
         ui.Device.Calls.Clear();
         Control target = focus == "list"
             ? d.Window.GetVisualDescendants().OfType<ListBoxItem>().First(i => i.IsEffectivelyVisible)
-            : d.Window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible);
+            : d.Window.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible && t.IsEffectivelyEnabled);
         Assert.True(target.Focus());
 
         d.Press(Key.Escape, PhysicalKey.Escape);
