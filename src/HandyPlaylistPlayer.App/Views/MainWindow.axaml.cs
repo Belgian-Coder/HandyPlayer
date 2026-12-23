@@ -70,7 +70,11 @@ public partial class MainWindow : Window
     private async void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel mainVm) return;
-        var repeated = !_heldKeys.Add(e.Key); // a key that is held down arrives again and again
+        var withModifiers = e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
+            && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0;
+        // A key that is held down arrives again and again. A combination is not counted: the system can take it
+        // (Alt+Space) and keep its release, and the next press would be lost.
+        var repeated = !withModifiers && !_heldKeys.Add(e.Key);
         // Enter held on a button would press it again and again: Play, Next.
         if (repeated && e.Key == Key.Enter && e.Source is Button and not RepeatButton)
         {
@@ -118,10 +122,7 @@ public partial class MainWindow : Window
         if (action == null) return;
         // Ctrl, Alt and Meta combinations are not shortcuts. Emergency Stop always works, and so does a modifier key
         // that an earlier version saved as a shortcut of its own.
-        if (action != nameof(KeybindingMap.Escape)
-            && e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
-            && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0)
-            return;
+        if (action != nameof(KeybindingMap.Escape) && withModifiers) return;
 
         // On the other pages Space and Enter press the button that has the focus. On the player page the last clicked
         // button keeps the focus, and Space must play or pause.
