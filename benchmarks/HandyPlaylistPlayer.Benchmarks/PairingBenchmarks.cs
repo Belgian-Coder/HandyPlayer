@@ -83,6 +83,7 @@ public class AutoPairingBenchmarks
         public Task<List<MediaItem>> FindByFilenameAsync(string filename, bool isScript) => throw new NotSupportedException();
         public Task<int> UpsertAsync(MediaItem item) => throw new NotSupportedException();
         public Task UpsertBatchAsync(IReadOnlyList<MediaItem> items) => throw new NotSupportedException();
+        public Task ParkAsync(int id) => throw new NotSupportedException();
         public Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths) => throw new NotSupportedException();
         public Task DeleteByIdAsync(int id) => throw new NotSupportedException();
         public Task MarkWatchedAsync(int id, DateTime? watchedAt) => throw new NotSupportedException();
