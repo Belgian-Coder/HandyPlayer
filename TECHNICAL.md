@@ -394,15 +394,9 @@ Migration system: `DatabaseMigrator` reads `schema_version` table, applies pendi
 
 **Missing files (since 1.1.24):** a scan never deletes a row that holds user data (saved place, watched mark, history, playlist place, manual pairing or offset). It sets `media_files.missing_since`; the file is listed under Fix Missing and skipped in playback, pairing and upload. The column is added without raising the schema version, so 1.1.23 still opens the database.
 
-**File identity, not built yet.** Target rule: a file is its kind, size and modified time (2 s); the path only says where it was last seen, and when unsure nothing moves. Remaining steps, each shippable alone:
+**File identity.** A file is its kind, size and modified time (2 s); the path only says where it was last seen, and when unsure nothing moves. When another file sits at a known path, `LibraryIndexer.FollowChangedPlacesAsync` gives the row the path of its file (swapped names, renamed over another, renamed with a new file under the old name). A script follows only together with its video, because a script is often edited. A renamed or moved file may also get another extension. `FileIdentityTests`, `MissingRowTests` and `LibraryMovesTests` hold the case table.
 
-1. Spelling: exact path first; ignore case only for a single match with the same size and time.
-2. One pure matcher that makes a plan, applied in one transaction; it replaces the case-rename, held-file and moved-file passes and only moves to free paths.
-3. Occupied paths: two files swapping names, or one renamed over another.
-4. The same matcher for Remove folder and for the search for a moved queued video.
-5. Folder playlists. 6. Volume id, only if still wanted.
-
-A different video that replaces one at the same path before a scan sees it gone looks like an edit and takes its data; this stays unsolved.
+Not built: one matcher for all of these (also for Remove folder and the search for a moved queued video), folder playlists, volume id. A different video that replaces one at the same path looks like an edit and takes its data.
 
 **Indexes** (migrations 006-007):
 

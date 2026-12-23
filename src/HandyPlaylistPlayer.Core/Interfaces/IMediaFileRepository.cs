@@ -15,6 +15,9 @@ public interface IMediaFileRepository
     Task<int> UpsertAsync(MediaItem item);
     /// <summary>Another file has the path of this missing row: it makes room, and its path stays readable.</summary>
     Task ParkAsync(int id);
+    /// <summary>Gives rows the path of their file, also when two swap, in one transaction. A parked row loses its path
+    /// and is marked missing.</summary>
+    Task RepathAsync(IReadOnlyCollection<(int Id, string Path)> moves, IReadOnlyCollection<int> parked);
     Task UpsertBatchAsync(IReadOnlyList<MediaItem> items);
     /// <summary>For the rows whose file a scan did not find: one with data of the user is marked missing, the others are deleted.</summary>
     Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths);
