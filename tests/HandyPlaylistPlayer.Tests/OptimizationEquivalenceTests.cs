@@ -126,13 +126,13 @@ public partial class OptimizationEquivalenceTests
         public Task<List<MediaItem>> GetAllScriptsAsync() => Task.FromResult(scripts);
         public Task<MediaItem?> GetByIdAsync(int id) => throw new NotSupportedException();
         public Task<List<MediaItem>> GetByIdsAsync(IEnumerable<int> ids) => throw new NotSupportedException();
-        public Task<List<MediaItem>> GetAllAsync() => throw new NotSupportedException();
+        public Task<List<MediaItem>> GetAllAsync() => Task.FromResult(videos.Concat(scripts).ToList());
         public Task<List<MediaItem>> GetByLibraryRootAsync(int rootId) => throw new NotSupportedException();
         public Task<MediaItem?> GetByPathAsync(string fullPath) => throw new NotSupportedException();
         public Task<List<MediaItem>> FindByFilenameAsync(string filename, bool isScript) => throw new NotSupportedException();
         public Task<int> UpsertAsync(MediaItem item) => throw new NotSupportedException();
         public Task UpsertBatchAsync(IReadOnlyList<MediaItem> items) => throw new NotSupportedException();
-        public Task ParkAsync(int id) => throw new NotImplementedException();
+        public Task ParkAsync(int id) => throw new NotSupportedException();
         public Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths) => throw new NotSupportedException();
         public Task DeleteByIdAsync(int id) => throw new NotSupportedException();
         public Task MarkWatchedAsync(int id, DateTime? watchedAt) => throw new NotSupportedException();
