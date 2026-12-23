@@ -490,4 +490,21 @@ public sealed class MissingRowTests : IAsyncLifetime
         Assert.Equal(isTheSecond ? 2000L : null, (await Row(there)).LastPositionMs);
         if (!removeFolder) Assert.Equal(1000, (await _media.GetByIdAsync(first))?.LastPositionMs);
     }
+
+    [Fact]
+    public async Task DeletingAnOldQueueItem_WhoseRowIsGone_LeavesTheNewFileAtItsPath()
+    {
+        var video = Write("lib", "clip.mp4", "clip");
+        await Scan();
+        var queued = await Row(video);
+        await _media.DeleteByIdAsync(queued.Id);
+        Write("lib", "clip.mp4", "another video");
+
+        var gone = await new HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles.DeleteMediaFilesHandler(_media, _pairings, _roots,
+                NullLogger<HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles.DeleteMediaFilesHandler>.Instance)
+            .HandleAsync(new HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles.DeleteMediaFilesCommand([queued]), TestContext.Current.CancellationToken);
+
+        Assert.Empty(gone);
+        Assert.True(File.Exists(video));
+    }
 }

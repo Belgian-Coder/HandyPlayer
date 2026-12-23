@@ -113,7 +113,8 @@ public class DeleteMediaFilesHandler(
 
     /// <summary>The queue can have a video that was moved since, and another one can have its old path now.</summary>
     private async Task<bool> IsAnotherFileNowAsync(Models.MediaItem item) =>
-        (await mediaRepo.GetByIdAsync(item.Id) is { } now && now.FullPath != item.FullPath)
+        // Without its row nothing tells that the file at the path is still the same one.
+        (await mediaRepo.GetByIdAsync(item.Id) is { } now ? now.FullPath != item.FullPath : File.Exists(item.FullPath))
         || (await mediaRepo.GetByPathAsync(item.FullPath) is { } there && there.Id != item.Id);
 
     /// <summary>Two spellings of one file have the same times and size. True when both are gone.</summary>

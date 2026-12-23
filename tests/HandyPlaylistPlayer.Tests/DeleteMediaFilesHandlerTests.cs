@@ -130,6 +130,7 @@ public class DeleteMediaFilesHandlerTests
         {
             var video = new MediaItem { Id = 1, FullPath = videoPath, IsScript = false };
             var script = new MediaItem { Id = 2, FullPath = scriptPath, IsScript = true };
+            _mediaRepo.GetByIdAsync(1).Returns(video); // so that the lock is what keeps it
             _pairingRepo.GetVideoIdsForScriptAsync(2).Returns(pairStored ? [1] : []);
 
             using (new Undeletable(videoPath))
@@ -162,6 +163,7 @@ public class DeleteMediaFilesHandlerTests
         {
             var video = new MediaItem { Id = 1, FullPath = videoPath, IsScript = false };
             var script = new MediaItem { Id = 2, FullPath = scriptPath, IsScript = true };
+            _mediaRepo.GetByIdAsync(1).Returns(video); // it is in the library
             _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([1, 99]);
 
             await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
@@ -194,6 +196,8 @@ public class DeleteMediaFilesHandlerTests
             var video1 = new MediaItem { Id = 1, FullPath = video1Path, IsScript = false };
             var video2 = new MediaItem { Id = 2, FullPath = video2Path, IsScript = false };
             var script = new MediaItem { Id = 3, FullPath = scriptPath, IsScript = true };
+            _mediaRepo.GetByIdAsync(1).Returns(video1);
+            _mediaRepo.GetByIdAsync(2).Returns(video2);
             _pairingRepo.GetVideoIdsForScriptAsync(3).Returns([1, 2]);
 
             using (new Undeletable(video2Path))
@@ -227,6 +231,8 @@ public class DeleteMediaFilesHandlerTests
         {
             var video = new MediaItem { Id = 1, FullPath = videoPath, IsScript = false };
             var script = new MediaItem { Id = 2, FullPath = scriptPath, IsScript = true };
+            _mediaRepo.GetByIdAsync(1).Returns(video); // both are in the library
+            _mediaRepo.GetByIdAsync(2).Returns(script);
             _pairingRepo.GetVideoIdsForScriptAsync(2).Returns([1]);
 
             await _handler.HandleAsync(new DeleteMediaFilesCommand([video, script]));
