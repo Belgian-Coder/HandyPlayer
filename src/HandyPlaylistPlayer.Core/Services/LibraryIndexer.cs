@@ -32,6 +32,13 @@ public class LibraryIndexer(
 
         var before = await ReadLibraryAsync();
         if (await ReadRootAsync(root, roots, before, progress, ct) is not { } scanned) return;
+        // A file of another folder that is now here: only the scan of everything can give its data to it. Without that
+        // it would be a known file from now on, and that scan would remove its old row.
+        if (root.IsEnabled && await IsFromAnotherFolderAsync(root, scanned.Held))
+        {
+            await ScanAllAsync(progress, ct);
+            return;
+        }
         // A file that is gone here can have been moved to another library folder: that one must have it first.
         var elsewhere = new List<MediaItem>();
         var others = roots.Where(r => r.IsEnabled && r.Id != root.Id).ToList();
@@ -42,6 +49,14 @@ public class LibraryIndexer(
         List<MediaItem> held = [.. scanned.Held, .. elsewhere];
         var isCleanedUp = await CleanUpRootAsync(scanned, before, held, ct);
         await AddRestAsync(held.Intersect(scanned.Held), isCleanedUp ? [] : [scanned]);
+    }
+
+    /// <summary>The same kind, size and time as a row of another folder whose file is gone.</summary>
+    private async Task<bool> IsFromAnotherFolderAsync(LibraryRoot root, List<MediaItem> held)
+    {
+        if (held.Count == 0) return false;
+        var others = (await mediaRepo.GetAllAsync()).Where(r => r.LibraryRootId != root.Id && r.FileSize > 0).ToLookup(KeyOf);
+        return held.Any(h => others[KeyOf(h)].Any(r => IsSameTime(r, h) && !fileSystem.File.Exists(r.FullPath)));
     }
 
     public async Task ScanAllAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default)

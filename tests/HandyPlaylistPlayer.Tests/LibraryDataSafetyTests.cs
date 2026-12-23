@@ -93,6 +93,26 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Equal(90_000, (await _media.GetByPathAsync(newPath))!.LastPositionMs);
     }
 
+    /// <summary>The new folder alone made it a known file, and the next scan of everything removed the old row with its data.</summary>
+    [Fact]
+    public async Task AddingTheFolder_ThatAVideoWasMovedAndRenamedTo_KeepsItsData()
+    {
+        var oldPath = FilePath("a", "clip.mp4");
+        File.WriteAllText(FilePath("a", "stays.mp4"), "something longer"); // an empty folder counts as a drive that is away
+        var a = await _roots.AddAsync(Path.Combine(_dir, "a"));
+        await Scan(a);
+        await _media.SaveLastPositionAsync((await _media.GetByPathAsync(oldPath))!.Id, 90_000);
+        var newPath = Path.Combine(_dir, "b", "other name.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(newPath)!);
+        File.Move(oldPath, newPath);
+
+        await Scan(await _roots.AddAsync(Path.Combine(_dir, "b")));
+
+        var row = Assert.Single(await _media.GetAllAsync(), m => m.LastPositionMs == 90_000);
+        Assert.Equal(newPath, row.FullPath);
+        Assert.Equal(2, (await _media.GetAllAsync()).Count);
+    }
+
     [Theory]
     [InlineData("Show.01.funscript", "Show.02.mp4")]
     [InlineData("[Other].funscript", "[Studio].mp4")]
