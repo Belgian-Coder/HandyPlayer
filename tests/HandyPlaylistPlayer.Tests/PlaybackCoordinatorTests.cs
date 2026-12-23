@@ -311,6 +311,27 @@ public class PlaybackCoordinatorTests
         await _backend.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
     }
 
+    /// <summary>On a network folder that hangs, the video does not pause, and the device went on until it did.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APauseOrStop_StopsTheDevice_BeforeTheVideoAnswers(bool stops)
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.PlayAsync();
+        var video = new TaskCompletionSource();
+        _player.PauseAsync().Returns(video.Task);
+
+        var pause = stops ? _coordinator.StopAsync() : _coordinator.PauseAsync();
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        Assert.False(pause.IsCompleted);
+        video.SetResult();
+        await pause;
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>()); // once is enough
+    }
+
     [Fact]
     public async Task EmergencyStop_MediaPlayerThrows_StillStopsDevice()
     {

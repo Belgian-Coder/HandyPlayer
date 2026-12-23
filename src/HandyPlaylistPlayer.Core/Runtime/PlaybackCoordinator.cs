@@ -452,6 +452,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogInformation("PauseAsync called: isStreaming={IsStream}", IsStreamingMode);
         Interlocked.Increment(ref _stopCount);
         var intent = NewIntent(play: false);
+        var streams = IsStreamingMode;
+        var early = StopScriptDeviceAtOnce(streams);
 
         var mediaError = await CatchAsync(async () =>
         {
@@ -467,11 +469,12 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         // Before the device answers: until then the button would still say "playing", and Play would pause once more.
         if (IsLatest(intent)) SetState(PlaybackState.Paused);
 
-        if (IsConnectedForStop()) // with HDSP too: a move that failed must not be sent again now
+        // With HDSP too: a move that failed must not be sent again now.
+        if ((streams && IsConnectedForStop() ? StopDeviceBeforeTheNextStartAsync() : early) is { } deviceStop)
         {
             try
             {
-                await StopDeviceBeforeTheNextStartAsync();
+                await deviceStop;
             }
             catch (Exception ex)
             {
@@ -523,6 +526,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         return false;
     }
 
+    /// <summary>
+    /// HSSP: the device plays by itself, so its stop goes out before the player is asked. A video on a network folder
+    /// that hangs answers late or never. Null with HDSP, where the engine stops first, and without a connection.
+    /// </summary>
+    private Task? StopScriptDeviceAtOnce(bool streams) =>
+        !streams && IsConnectedForStop() ? StopDeviceBeforeTheNextStartAsync() : null;
+
     public Task StopAsync()
     {
         Interlocked.Increment(ref _stopCount);
@@ -534,6 +544,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _logger.LogInformation("StopAsync called: isStreaming={IsStream}", IsStreamingMode);
         var intent = NewIntent(play: false);
         var pattern = LeavePattern(); // at once: a play that comes now is for the video
+        var streams = IsStreamingMode;
+        var early = StopScriptDeviceAtOnce(streams);
 
         // Pause + seek to 0 instead of stop — keeps the first frame visible instead of going to black
         var mediaError = await CatchAsync(async () =>
@@ -553,13 +565,14 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         await StopStreamingEngineAsync();
         if (IsLatest(intent)) SetState(PlaybackState.Stopped); // before the device answers, as at a pause
 
-        if (IsConnectedForStop())
+        if ((streams && IsConnectedForStop() ? StopDeviceBeforeTheNextStartAsync() : early) is { } deviceStop)
         {
+            var isConnected = _deviceBackend?.ConnectionState == DeviceConnectionState.Connected;
             try
             {
-                await StopDeviceBeforeTheNextStartAsync();
+                await deviceStop;
                 // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
-                await MoveToBottomAsync(intent);
+                if (isConnected) await MoveToBottomAsync(intent);
             }
             catch (Exception ex)
             {
