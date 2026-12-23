@@ -936,4 +936,27 @@ public sealed class WindowKeysTests(UiFixture ui)
             await d.Service<IPlaybackCoordinator>().StopAsync();
         }
     });
+
+    /// <summary>Up and Down in the history of the statistics changed the volume instead of the selected row.</summary>
+    [Fact]
+    public Task ArrowKeys_InTheHistoryGrid_MoveTheSelection() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Statistics");
+        var stats = (StatsViewModel)d.Main.OverlayPage!;
+        await d.WaitUntilAsync(() => stats.HasHistory || stats.HasNoHistory, "the statistics");
+        stats.RecentHistory.Clear();
+        foreach (var name in (string[])["a", "b", "c"]) stats.RecentHistory.Add(new PlaybackHistoryEntry { Filename = name });
+        (stats.HasHistory, stats.HasNoHistory) = (true, false);
+        UiDriver.Pump();
+        var grid = d.Window.GetVisualDescendants().OfType<DataGrid>().First(g => g.IsEffectivelyVisible);
+        grid.SelectedIndex = 0;
+        Assert.True(grid.Focus());
+        var volume = d.Main.Player.Volume;
+
+        d.Press(Key.Down, PhysicalKey.ArrowDown);
+
+        Assert.Equal(volume, d.Main.Player.Volume);
+        Assert.Equal(1, grid.SelectedIndex);
+        await d.ClickAsync("Nav.NowPlaying");
+    });
 }

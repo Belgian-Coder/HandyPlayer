@@ -154,6 +154,8 @@ public partial class MainWindow : Window
                 || (e.Key == Key.Space && list.Classes.Contains(":focus-visible")),
             Slider => e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown,
             ListBoxItem => IsListKey(e.Key, mainVm.OverlayPage == null),
+            // The history of the statistics: the arrows move its selection. Space still pauses.
+            Visual cell when cell.FindAncestorOfType<DataGrid>(includeSelf: true) != null => e.Key != Key.Space && IsListKey(e.Key, false),
             _ => false,
         };
         if (keeps)
