@@ -257,6 +257,27 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
     });
 
+    /// <summary>While another script was being loaded nothing counted as moving: Escape was ignored on another page.</summary>
+    [Fact]
+    public Task Escape_OnAnotherPage_StopsWhileAScriptIsOpening() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Library");
+        var opening = typeof(PlayerViewModel).GetField("_scriptsOpening", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        try
+        {
+            opening.SetValue(d.Main.Player, 1);
+            ui.Device.Calls.Clear();
+            d.Press(Key.Escape, PhysicalKey.Escape);
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+        }
+        finally
+        {
+            opening.SetValue(d.Main.Player, 0);
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    });
+
     /// <summary>The video was still opening: Space was ignored, and it then played with the device, unseen.</summary>
     [Fact]
     public Task Space_UnderTheHelp_HoldsBackAVideoThatIsStillOpening() => ui.RunAsync(async d =>

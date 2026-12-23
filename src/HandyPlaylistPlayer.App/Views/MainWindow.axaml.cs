@@ -101,7 +101,7 @@ public partial class MainWindow : Window
             else if (action == nameof(KeybindingMap.VolumeUp)) player.HandleVolumeUp();
             else if (action == nameof(KeybindingMap.VolumeDown)) player.HandleVolumeDown();
             else if (action == nameof(KeybindingMap.ToggleMute)) player.HandleToggleMute();
-            else if (action == nameof(KeybindingMap.PlayPause) && (player.IsPlaying || player.IsOpeningVideoOrScript)) await player.PauseUnseenAsync();
+            else if (action == nameof(KeybindingMap.PlayPause) && IsAboutToMove(mainVm)) await player.PauseUnseenAsync();
             return;
         }
         if (action == null) return;
@@ -128,7 +128,7 @@ public partial class MainWindow : Window
                 or nameof(KeybindingMap.SeekForward) or nameof(KeybindingMap.SeekBackward)
                 or nameof(KeybindingMap.SetLoopA) or nameof(KeybindingMap.SetLoopB) or nameof(KeybindingMap.ClearLoop)
                 or nameof(KeybindingMap.NudgePlus) or nameof(KeybindingMap.NudgeMinus) or nameof(KeybindingMap.ToggleOverrides)
-            || (action == nameof(KeybindingMap.PlayPause) && !player.IsPlaying && !player.IsOpeningVideoOrScript))) return;
+            || (action == nameof(KeybindingMap.PlayPause) && !IsAboutToMove(mainVm)))) return;
 
         // Don't intercept keys when focus is in input controls or interactive widgets.
         // A list keeps the keys that it uses itself: after a click in the sidebar or the queue the other shortcuts must work.
@@ -251,7 +251,11 @@ public partial class MainWindow : Window
     }
 
     private static bool IsMoving(MainViewModel vm) =>
-        vm.IsStartingAVideo || vm.Player.IsPlaying || vm.Player.IsLoading || vm.Player.IsDeviceMoving || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+        vm.IsStartingAVideo || vm.Player.IsPlaying || vm.Player.IsOpeningVideoOrScript || vm.Player.IsDeviceMoving || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
+
+    /// <summary>A video that plays, or that is on its way: a pause key must hold that one back too.</summary>
+    private static bool IsAboutToMove(MainViewModel vm) =>
+        vm.Player.IsPlaying || vm.Player.IsOpeningVideoOrScript || vm.IsStartingAVideo;
 
     private static bool IsStopButton(object? source) => source is Button button
         && AutomationProperties.GetAutomationId(button)?.EndsWith("EmergencyStop", StringComparison.Ordinal) == true;
