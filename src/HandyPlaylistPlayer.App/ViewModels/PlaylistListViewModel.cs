@@ -190,9 +190,13 @@ public partial class PlaylistListViewModel : ObservableObject
 
     private bool _reloading;
 
+    /// <summary>Stays true while a reload clears the list: a box that is disabled for a moment loses the keyboard.</summary>
+    [ObservableProperty] private bool _hasSelectedPlaylist;
+
     partial void OnSelectedPlaylistChanged(Playlist? value)
     {
         if (_reloading) return;
+        HasSelectedPlaylist = value != null;
         IsRenaming = false; // the name in the box belongs to the playlist before
         PlaylistItemFilter = string.Empty;
         // At once: until the new list is there, the buttons would act on the videos of the other playlist.

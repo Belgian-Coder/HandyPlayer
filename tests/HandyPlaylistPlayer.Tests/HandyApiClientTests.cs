@@ -151,6 +151,33 @@ public class HandyApiClientTests
     }
 
     [Fact]
+    public async Task AScriptTheDeviceTakesAfterRefusingIt_EndsTheWarning()
+    {
+        var refuses = true;
+        var http = new ScriptedHandler((request, _) =>
+        {
+            var setup = request.RequestUri!.AbsolutePath.EndsWith("/hssp/setup", StringComparison.Ordinal);
+            var body = setup && refuses ? """{"error":{"code":1003,"name":"MethodNotFound","connected":true}}""" : """{"result":0}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        });
+        var hosting = Substitute.For<IScriptHostingService>();
+        hosting.UploadScriptAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(("https://example.test/s.csv", "abc"));
+        var client = new HandyApiClient(hosting, new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+        var script = new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] };
+
+        for (var i = 0; i < 2; i++)
+            await Assert.ThrowsAnyAsync<Exception>(() => client.SetupScriptAsync(script, TestContext.Current.CancellationToken));
+        Assert.True(client.IsScriptRefused);
+
+        refuses = false;
+        await client.SetupScriptAsync(script, TestContext.Current.CancellationToken);
+        Assert.False(client.IsScriptRefused);
+    }
+
+    [Fact]
     public async Task ASpeedAndOffset_ChosenWhilePlayIsOnItsWay_ReachTheDevice()
     {
         var reply = new TaskCompletionSource();

@@ -385,7 +385,7 @@ public partial class LibraryViewModel : ObservableObject
         var result = missed.Count == 0 ? "Scan complete" : $"Scan complete, but not all folders could be read: {string.Join(", ", missed)}";
         if (skippedFiles is not { Count: > 0 }) return result;
         var more = skippedFiles.Count > 5 ? $" (+{skippedFiles.Count - 5} more)" : "";
-        return $"{result}. {skippedFiles.Count} files skipped (in use or not readable): {string.Join(", ", skippedFiles.Take(5))}{more}";
+        return $"{result}. {Plural.Of(skippedFiles.Count, "file")} skipped (in use or not readable): {string.Join(", ", skippedFiles.Take(5))}{more}";
     }
 
     /// <summary>
@@ -743,7 +743,7 @@ public partial class LibraryViewModel : ObservableObject
                 }
 
                 DuplicateStatus = groups.Count > 0
-                    ? $"Found {groups.Count} duplicate groups ({groups.Sum(g => g.Items.Count)} files)"
+                    ? $"Found {Plural.Of(groups.Count, "duplicate group")} ({Plural.Of(groups.Sum(g => g.Items.Count), "file")})"
                     : "No duplicates found";
             });
         }

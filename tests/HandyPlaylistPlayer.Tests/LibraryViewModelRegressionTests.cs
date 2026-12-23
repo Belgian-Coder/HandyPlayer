@@ -161,6 +161,24 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         return created;
     }
 
+    [Fact]
+    public void ReloadingThePlaylists_NeverDisablesTheSearchForAMoment()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, _, _) = SelectPlaylist(PlaylistTypes.Static);
+            Assert.True(vm.HasSelectedPlaylist);
+            var changes = new List<bool>();
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.HasSelectedPlaylist)) changes.Add(vm.HasSelectedPlaylist); };
+
+            WaitFor(vm.ReloadAsync());
+            Settle();
+
+            Assert.Empty(changes);
+            Assert.True(vm.HasSelectedPlaylist);
+        });
+    }
+
     /// <summary>"Play All" and "Delete Selected" acted on the videos of the playlist before.</summary>
     [Fact]
     public void AnotherPlaylist_ShowsNoVideosOfTheOneBefore_AlsoWhenItCannotBeLoaded()

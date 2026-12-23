@@ -25,7 +25,7 @@ public partial class StatsViewModel : ObservableObject
     [ObservableProperty] private int _totalPlays;
     [ObservableProperty] private string _totalWatchTime = FormatDuration(0);
     [ObservableProperty] private string _totalLibrarySize = FormatSize(0);
-    [ObservableProperty] private string _totalLibraryDuration = FormatDuration(0);
+    [ObservableProperty] private string _totalLibraryDuration = "Not known yet";
     /// <summary>Says how many videos the duration counts when not every length is known.</summary>
     [ObservableProperty] private string _libraryDurationLabel = "Library Duration";
     [ObservableProperty] private string? _errorText;

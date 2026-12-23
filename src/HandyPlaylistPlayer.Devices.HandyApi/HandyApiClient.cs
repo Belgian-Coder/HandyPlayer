@@ -394,6 +394,7 @@ public class HandyApiClient : IDeviceBackend
                 }
 
                 _uploadedAgainSha256 = null;
+                ClearRefusals(); // the device took a script: earlier refusals say nothing anymore
                 _logger.LogInformation("HSSP script setup complete");
                 return;
             }
