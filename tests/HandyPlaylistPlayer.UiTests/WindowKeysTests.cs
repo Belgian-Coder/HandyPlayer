@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -125,6 +126,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
         finally
         {
+            if (settings != null) settings.ConfirmAction = _ => Task.FromResult(true);
             settings?.ResetKeybindingsCommand.Execute(null);
             await d.Service<IPlaybackCoordinator>().StopAsync();
             await d.ClickAsync("Nav.NowPlaying");
@@ -506,6 +508,17 @@ public sealed class WindowKeysTests(UiFixture ui)
             }));
             UiDriver.Pump();
             var list = d.FindByName<ListBox>("QueueList");
+            // The menu takes the video under the pointer, not the first of the selected ones.
+            var third = (ListBoxItem)list.ContainerFromIndex(2)!;
+            list.SelectAll();
+            var place = third.TranslatePoint(new(third.Bounds.Width / 2, third.Bounds.Height / 2), d.Window)!.Value;
+            d.Window.MouseDown(place, MouseButton.Right);
+            d.Window.MouseUp(place, MouseButton.Right);
+            UiDriver.Pump();
+            Assert.Equal(9103, d.Service<QueuePanelViewModel>().MenuItem?.QueueItem.Video.Id);
+            list.ContextMenu!.Close();
+            list.UnselectAll();
+            UiDriver.Pump();
             Assert.True(list.ContainerFromIndex(2)!.Focus());
 
             d.Press(Key.Enter, PhysicalKey.Enter);

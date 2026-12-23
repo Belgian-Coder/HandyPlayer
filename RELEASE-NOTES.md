@@ -19,6 +19,9 @@ no new dependencies.
 - The app says so when The Handy refuses to start a script, and a full disk or a busy database no longer
   closes the app.
 - The question before you delete a video says that its history and its places in playlists go too.
+- The menu of the queue acts on the video you click on, also when you selected several.
+- Removing a preset and resetting the shortcuts ask first. A preset you save is chosen right away.
+- Duplicates have "Show in Library", and the Script column names the script file when you point at it.
 - Closing the app is up to 2 seconds faster.
 
 # HandyPlayer 1.1.15

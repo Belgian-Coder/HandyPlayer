@@ -415,10 +415,16 @@
                                             <ItemsControl ItemsSource="{Binding Items}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="vm:LibraryItemViewModel">
-                                                        <TextBlock Text="{Binding MediaItem.FullPath}"
-                                                                   FontSize="{StaticResource FontSizeSmall}"
-                                                                   TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding MediaItem.FullPath}"
-                                                                   Margin="8,1,0,1" Opacity="0.85" />
+                                                        <Grid ColumnDefinitions="*,Auto" Margin="8,1,0,1">
+                                                            <TextBlock Text="{Binding MediaItem.FullPath}" VerticalAlignment="Center"
+                                                                       FontSize="{StaticResource FontSizeSmall}"
+                                                                       TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding MediaItem.FullPath}"
+                                                                       Opacity="0.85" />
+                                                            <Button Grid.Column="1" Content="Show in Library" Padding="8,2" Margin="8,0,0,0"
+                                                                    FontSize="{StaticResource FontSizeSmall}"
+                                                                    Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).ShowInLibraryCommand}"
+                                                                    CommandParameter="{Binding}" />
+                                                        </Grid>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>

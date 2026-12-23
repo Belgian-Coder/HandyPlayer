@@ -22,6 +22,8 @@ public partial class QueuePanelViewModel : ObservableObject
     [ObservableProperty] private bool _isVisible;
     [ObservableProperty] private bool _isRightPosition = true;
     [ObservableProperty] private QueueItemViewModel? _selectedItem;
+    /// <summary>The row whose menu is open. With more than one selected, the selected one is only the first of them.</summary>
+    [ObservableProperty] private QueueItemViewModel? _menuItem;
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(JumpToNextUnwatchedCommand))]
     private int _currentIndex = -1;

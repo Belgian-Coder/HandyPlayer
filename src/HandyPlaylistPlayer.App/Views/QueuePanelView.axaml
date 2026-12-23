@@ -93,17 +93,17 @@
                         <ContextMenu>
                             <MenuItem Header="Play Next"
                                       Command="{Binding PlayNextCommand}"
-                                      CommandParameter="{Binding SelectedItem}" />
+                                      CommandParameter="{Binding MenuItem}" />
                             <MenuItem Header="Remove from Queue"
                                       Command="{Binding RemoveItemCommand}"
-                                      CommandParameter="{Binding SelectedItem}" />
+                                      CommandParameter="{Binding MenuItem}" />
                             <MenuItem Header="Remove Selected"
                                       Command="{Binding RemoveSelectedCommand}"
                                       CommandParameter="{Binding #QueueList.SelectedItems}" />
                             <Separator />
                             <MenuItem Header="Delete from Hard Drive"
                                       Command="{Binding DeleteFromDiskCommand}"
-                                      CommandParameter="{Binding SelectedItem}" />
+                                      CommandParameter="{Binding MenuItem}" />
                         </ContextMenu>
                     </ListBox.ContextMenu>
                     <ListBox.Styles>

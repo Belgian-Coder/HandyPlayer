@@ -220,6 +220,7 @@ public partial class LibraryViewModel : ObservableObject
             var videos = await Task.Run(() => _dispatcher.QueryAsync(new GetLibraryItemsQuery()));
             var roots = await Task.Run(() => _dispatcher.QueryAsync(new GetLibraryRootsQuery()));
             var pairings = await Task.Run(() => _pairingRepo.GetAllPairingsAsync());
+            var scriptPaths = (await Task.Run(() => _mediaFileRepo.GetAllScriptsAsync()) ?? []).ToDictionary(m => m.Id, m => m.FullPath);
             var playlists = await Task.Run(() => _playlistRepo.GetAllAsync());
 
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
@@ -244,6 +245,7 @@ public partial class LibraryViewModel : ObservableObject
                     return new LibraryItemViewModel(video)
                     {
                         IsPaired = pairing != null,
+                        ScriptPath = pairing == null ? null : scriptPaths.GetValueOrDefault(pairing.ScriptFileId),
                         PairingConfidence = pairing?.Confidence ?? 0,
                         IsManualPairing = pairing?.IsManual ?? false,
                         IsWatched = video.WatchedAt != null,
@@ -666,6 +668,8 @@ public partial class LibraryViewModel : ObservableObject
             item.IsPaired = true;
             item.PairingConfidence = 1.0;
             item.IsManualPairing = true;
+            item.ScriptPath = scriptFile.FullPath;
+            if (SelectedItem?.MediaItem.Id == item.MediaItem.Id) _ = LoadPreviewScriptAsync(item);
             StatusText = $"Manually paired '{item.DisplayName}' with '{Path.GetFileName(scriptPath)}'{NextTimeNote(item)}";
         }
         catch (Exception ex)
@@ -724,6 +728,16 @@ public partial class LibraryViewModel : ObservableObject
     }
 
     private CancellationTokenSource? _duplicateScan;
+
+    /// <summary>Where the video can be played or deleted.</summary>
+    [RelayCommand]
+    private void ShowInLibrary(LibraryItemViewModel? item)
+    {
+        if (item == null) return;
+        CloseDuplicates();
+        SearchText = "";
+        SelectedItem = Items.FirstOrDefault(i => i.MediaItem.Id == item.MediaItem.Id);
+    }
 
     [RelayCommand]
     private void CloseDuplicates()
@@ -1303,6 +1317,10 @@ public partial class LibraryItemViewModel : ObservableObject
     private bool _isManualPairing;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PairingHint))]
+    private string? _scriptPath;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(WatchedStatus))]
     private bool _isWatched;
 
@@ -1316,7 +1334,9 @@ public partial class LibraryItemViewModel : ObservableObject
 
     /// <summary>What <see cref="PairingStatus"/> means, for a tooltip.</summary>
     public string PairingHint => !IsPaired ? "No script found for this video. To choose one: right-click, Pair with Script."
-        : IsManualPairing ? "You chose this script yourself"
+        : ScriptPath == null ? PairingReason : $"{PairingReason}\n{ScriptPath}";
+
+    private string PairingReason => IsManualPairing ? "You chose this script yourself"
         : PairingConfidence >= 1 ? "The script has the same name as the video"
         : PairingConfidence >= 0.9 ? "The script is in the same folder and has almost the same name"
         : "The script has almost the same name, but it is in another folder. To choose another: right-click, Pair with Script.";

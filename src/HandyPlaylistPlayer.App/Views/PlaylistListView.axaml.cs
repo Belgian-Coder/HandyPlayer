@@ -39,7 +39,7 @@ public partial class PlaylistListView : UserControl
         PlaylistItemsList.AddHandler(ContextRequestedEvent, (_, e) =>
         {
             if (DataContext is PlaylistListViewModel vm)
-                vm.MenuItem = (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext as MediaItem ?? vm.SelectedPlaylistItem;
+                vm.MenuItem = (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext as MediaItem;
         }, RoutingStrategies.Tunnel);
 
         // Drag-drop setup for playlist items reorder

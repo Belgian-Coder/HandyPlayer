@@ -42,6 +42,8 @@ public partial class OverrideControlsViewModel : ObservableObject
     [ObservableProperty] private Playlist? _selectedPlaylistForPreset;
     [ObservableProperty] private string _videoOffsetStatus = "";
     [ObservableProperty] private string _presetStatus = "";
+    [ObservableProperty] private string _newPresetName = "";
+    public Func<string, Task<bool>>? ConfirmAction { get; set; }
 
     public string SpeedLimitText => SpeedText(SpeedLimit);
     public string EdgeThresholdText => SpeedText(EdgeThreshold);
@@ -374,9 +376,13 @@ public partial class OverrideControlsViewModel : ObservableObject
                 IsExpert = IsExpertMode,
                 PlaylistId = SelectedPlaylistForPreset?.Id
             };
-            await _dispatcher.SendAsync(new CreatePresetCommand(preset));
+            var id = await _dispatcher.SendAsync(new CreatePresetCommand(preset));
             SelectedPlaylistForPreset = null;
+            NewPresetName = "";
             await LoadPresetsAsync();
+            _reloading = true; // only show the name: these are the settings already
+            try { SelectedPreset = Presets.FirstOrDefault(p => p.Id == id); }
+            finally { _reloading = false; }
             PresetStatus = $"Saved as '{name}'.";
         }
         catch (ValidationException ex)
@@ -419,6 +425,7 @@ public partial class OverrideControlsViewModel : ObservableObject
     {
         if (SelectedPreset == null) return;
         var (id, name) = (SelectedPreset.Id, SelectedPreset.Name);
+        if (ConfirmAction != null && !await ConfirmAction($"Remove the preset '{name}'?")) return;
         try
         {
             await _dispatcher.SendAsync(new DeletePresetCommand(id));

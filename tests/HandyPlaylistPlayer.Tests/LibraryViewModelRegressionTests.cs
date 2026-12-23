@@ -1,3 +1,5 @@
+using HandyPlaylistPlayer.Core.Features.Presets.DeletePreset;
+using HandyPlaylistPlayer.Core.Features.Presets.CreatePreset;
 using HandyPlaylistPlayer.Core.Features.Settings.GetSetting;
 using HandyPlaylistPlayer.Core.Features.Presets.GetAllPresets;
 using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
@@ -190,6 +192,63 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             overrides.ApplyPlaylistPreset(5);
             WaitFor(overrides.DeletePresetCommand.ExecuteAsync(null));
             Assert.Equal((20, 50, 150, 40), Now());
+        });
+    }
+
+    /// <summary>One click removed a preset for good, and after Save the Delete button took the one chosen before.</summary>
+    [Fact]
+    public void Presets_AskBeforeRemove_AndTheSavedOneIsChosen()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>());
+            var saved = new List<Preset> { new() { Id = 1, Name = "Old", RangeMax = 100 } };
+            dispatcher.QueryAsync(Arg.Any<GetAllPresetsQuery>()).Returns(_ => saved.ToList());
+            dispatcher.SendAsync(Arg.Any<CreatePresetCommand>()).Returns(call =>
+            {
+                var preset = call.Arg<CreatePresetCommand>().Preset;
+                preset.Id = 2;
+                saved.Add(preset);
+                return 2;
+            });
+            var overrides = new OverrideControlsViewModel(Substitute.For<IPlaybackCoordinator>(), dispatcher, NullLogger<OverrideControlsViewModel>.Instance);
+            Settle();
+            overrides.SelectedPreset = overrides.Presets[0];
+            overrides.NewPresetName = "New";
+            WaitFor(overrides.SavePresetCommand.ExecuteAsync("New"));
+            Assert.Equal((2, ""), (overrides.SelectedPreset?.Id, overrides.NewPresetName));
+
+            var asked = "";
+            overrides.ConfirmAction = question => { asked = question; return Task.FromResult(false); };
+            WaitFor(overrides.DeletePresetCommand.ExecuteAsync(null));
+            Assert.Contains("New", asked);
+            dispatcher.DidNotReceive().SendAsync(Arg.Any<DeletePresetCommand>());
+        });
+    }
+
+    /// <summary>A duplicate was only a line of text: no way to play or delete it.</summary>
+    [Fact]
+    public void Library_ShowsADuplicateInTheList_AndNamesTheScript()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var videos = new List<MediaItem>
+            {
+                new() { Id = 1, Filename = "a", FullPath = "X:/one/a.mp4" },
+                new() { Id = 2, Filename = "b", FullPath = "X:/one/b.mp4" }
+            };
+            var (vm, _, pairings, _) = CreateLibraryVm(videos);
+            vm.SearchText = "b";
+            vm.ShowDuplicates = true;
+
+            vm.ShowInLibraryCommand.Execute(new LibraryItemViewModel(videos[0]));
+
+            Assert.False(vm.ShowDuplicates);
+            Assert.Equal(1, vm.SelectedItem?.MediaItem.Id);
+            var item = vm.Items[0];
+            item.IsPaired = true;
+            item.ScriptPath = "X:/two/a.funscript";
+            Assert.EndsWith("X:/two/a.funscript", item.PairingHint);
         });
     }
 

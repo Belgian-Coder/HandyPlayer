@@ -983,7 +983,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         var backend = value == 1 ? "gpu-next" : "gpu";
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvVoBackend, backend));
-        StatusText = "VO backend change requires restart.";
+        StatusText = "The video renderer changes after a restart.";
     }
 
     partial void OnMpvVideoSyncChanged(bool value) =>
@@ -2020,10 +2020,12 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ResetKeybindings()
     {
+        if (ConfirmAction != null && !await ConfirmAction("Reset all shortcuts to the standard ones?")) return;
         _keybindingMap = new KeybindingMap();
         KeyCaptureMessage = "";
         RefreshKeybindingEntries();
         await SaveKeybindingsAsync();
+        StatusText = "The shortcuts are the standard ones again.";
     }
 
     private async Task SaveKeybindingsAsync()

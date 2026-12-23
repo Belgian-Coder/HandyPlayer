@@ -16,7 +16,7 @@ public partial class ConfirmDialog : Window
     {
         MessageText.Text = message;
         // Every question starts with what it does. "Delete" is only for files on the disk.
-        ConfirmButton.Content = message.Split(' ')[0] is "Remove" or "Clear" or "Empty" ? message.Split(' ')[0] : "Delete";
+        ConfirmButton.Content = message.Split(' ')[0] is "Remove" or "Clear" or "Empty" or "Reset" ? message.Split(' ')[0] : "Delete";
         CancelButton.AttachedToVisualTree += (_, _) => CancelButton.Focus();
     }
 
