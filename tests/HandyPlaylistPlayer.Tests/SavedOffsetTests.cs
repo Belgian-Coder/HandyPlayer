@@ -12,6 +12,8 @@ public sealed class SavedOffsetTests : IAsyncLifetime
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("hp-offsets-").FullName;
     private PairingRepository _pairings = null!;
+    private MediaFileRepository _media = null!;
+    private int _root;
     private int _video, _first, _second;
 
     public async ValueTask InitializeAsync()
@@ -19,9 +21,9 @@ public sealed class SavedOffsetTests : IAsyncLifetime
         var config = new DatabaseConfig(Path.Combine(_dir, "library.db"));
         await new DatabaseMigrator(config, NullLogger<DatabaseMigrator>.Instance).MigrateAsync();
         var roots = new LibraryRootRepository(config);
-        var media = new MediaFileRepository(config);
+        var media = _media = new MediaFileRepository(config);
         _pairings = new PairingRepository(config);
-        var root = await roots.AddAsync(_dir);
+        var root = _root = await roots.AddAsync(_dir);
         Task<int> Add(string name, bool isScript) => media.UpsertAsync(new MediaItem
         {
             LibraryRootId = root, FullPath = Path.Combine(_dir, name), Filename = name, Extension = Path.GetExtension(name), IsScript = isScript
@@ -66,6 +68,18 @@ public sealed class SavedOffsetTests : IAsyncLifetime
         await _pairings.UpsertAsync(_video, _first, isManual: true);
 
         Assert.Equal(120, (await _pairings.GetForVideoAsync(_video))!.OffsetMs);
+    }
+
+    [Fact]
+    public async Task AGoneScriptWithOnlyASavedOffset_StaysInTheLibraryAsMissing()
+    {
+        await Auto(_first);
+        await _pairings.UpdateOffsetAsync(_video, _first, 120);
+        await _pairings.UpsertAsync(_video, _second, isManual: true);
+
+        await _media.DeleteByRootAsync(_root, [Path.Combine(_dir, "a.mp4"), Path.Combine(_dir, "b.funscript")]);
+
+        Assert.NotNull((await _media.GetByIdAsync(_first))?.MissingSince);
     }
 
     [Fact]

@@ -185,7 +185,8 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         OR EXISTS (SELECT 1 FROM playback_history h WHERE h.media_file_id = media_files.id)
         OR EXISTS (SELECT 1 FROM playlist_items i WHERE i.media_file_id = media_files.id)
         OR EXISTS (SELECT 1 FROM pairings p WHERE (p.video_file_id = media_files.id OR p.script_file_id = media_files.id)
-            AND (p.is_manual = 1 OR p.offset_ms <> 0)))
+            AND (p.is_manual = 1 OR p.offset_ms <> 0))
+        OR EXISTS (SELECT 1 FROM saved_offsets o WHERE (o.video_file_id = media_files.id OR o.script_file_id = media_files.id) AND o.offset_ms <> 0))
         """;
 
     public async Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths)
@@ -458,6 +459,10 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             WHERE script_file_id = @target
               AND EXISTS (SELECT 1 FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id AND p.is_manual = 1);
             UPDATE OR IGNORE pairings SET script_file_id = @target WHERE script_file_id = @id;
+            DELETE FROM saved_offsets WHERE offset_ms = 0 AND video_file_id = @target
+              AND script_file_id IN (SELECT script_file_id FROM saved_offsets WHERE video_file_id = @id AND offset_ms <> 0);
+            DELETE FROM saved_offsets WHERE offset_ms = 0 AND script_file_id = @target
+              AND video_file_id IN (SELECT video_file_id FROM saved_offsets WHERE script_file_id = @id AND offset_ms <> 0);
             UPDATE OR IGNORE saved_offsets SET video_file_id = @target WHERE video_file_id = @id;
             UPDATE OR IGNORE saved_offsets SET script_file_id = @target WHERE script_file_id = @id;
             DELETE FROM media_files WHERE id = @id;
