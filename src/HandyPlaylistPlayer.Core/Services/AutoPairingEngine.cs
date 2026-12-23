@@ -170,7 +170,7 @@ public partial class AutoPairingEngine(
         private static MediaItem? First(List<MediaItem>? scripts, string videoFilename)
         {
             if (scripts == null) return null;
-            if (NumberOf(videoFilename) is not { } number) return scripts.FirstOrDefault(s => NumberOf(s.Filename) == null) ?? scripts[0];
+            if (NumberOf(videoFilename) is not { } number) return scripts[0];
             // The one with the number of the video goes before one without a number.
             return scripts.FirstOrDefault(s => NumberOf(s.Filename) == number) ?? scripts.FirstOrDefault(s => NumberOf(s.Filename) == null);
         }

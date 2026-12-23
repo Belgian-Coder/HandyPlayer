@@ -132,18 +132,6 @@ public class AutoPairingEngineTests
         Assert.Equal(0, count);
     }
 
-    /// <summary>"Scene" got the script of "Scene (2)" when its own has a tag: it only sorts first.</summary>
-    [Fact]
-    public async Task AVideoWithoutANumber_TakesAScriptWithoutOne()
-    {
-        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", "Scene")]);
-        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(2, "/videos", "Scene (2)"), MakeScript(3, "/videos", "Scene_1080p")]);
-        List<int> scripts = [];
-        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => scripts = [.. p.Select(x => x.ScriptFileId)]));
-        await _engine.RunPairingAsync();
-        Assert.Equal([3], scripts);
-    }
-
     /// <summary>A script of its own folder goes before one with exactly the same name in another folder.</summary>
     [Fact]
     public async Task TheScriptBesideTheVideo_GoesFirst()

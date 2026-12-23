@@ -327,7 +327,6 @@ public class LibraryIndexer(
                 if (held.Find(h => h.FullPath == samePath) is { } there)
                 {
                     await mediaRepo.MoveAsync([(row.Id, there)], []);
-                    known.Add(there.FullPath); // no new file any more, also for the folders that are cleaned up after this one
                     held.Remove(there);
                     ids = null;
                     continue;
@@ -398,7 +397,6 @@ public class LibraryIndexer(
         var renames = moves.Where(m => m.TargetId < 0).DistinctBy(m => m.TargetId).ToDictionary(m => m.TargetId, m => m.Id);
         await mediaRepo.MoveAsync([.. renames.Select(m => (m.Value, held[-1 - m.Key]))],
             [.. moves.Where(m => !renames.ContainsValue(m.Id)).Select(m => (m.Id, renames.GetValueOrDefault(m.TargetId, m.TargetId)))]);
-        known.UnionWith(renames.Keys.Select(k => held[-1 - k].FullPath));
         held.RemoveAll(h => renames.ContainsKey(h.Id));
         logger.LogInformation("{Count} files have another name or folder; their data went with them", moves.Count);
     }
