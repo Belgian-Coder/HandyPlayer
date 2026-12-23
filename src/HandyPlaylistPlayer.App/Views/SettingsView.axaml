@@ -29,7 +29,7 @@
                                 <ComboBoxItem Content="Slate" Tag="Slate" />
                             </ComboBox>
                             <TextBlock Grid.Column="1"
-                                       Text="Changes background, sidebar, cards, and row colors instantly. Your own colors and accent color are reset."
+                                       Text="Changes background, sidebar, cards, and row colors instantly. Changing the theme also resets your own colors and accent color."
                                        FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                        VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                         </Grid>

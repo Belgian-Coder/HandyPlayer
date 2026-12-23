@@ -387,68 +387,36 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     /// <summary>
     /// Its old folder was removed: Play failed on the old path, and what was saved after it went to a number that is gone.
     /// </summary>
+    /// <summary>Its row moved: the numbers follow. Nothing is loaded again, so the device does not move.</summary>
     [Theory]
-    [InlineData("true")]
-    [InlineData("false")] // the place is then only on the screen
-    public async Task TheOpenVideo_ThatMoved_IsOpenedAtItsNewPlace_Paused(string savesPlace)
-    {
-        _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == SettingKeys.SaveLastPosition), Arg.Any<CancellationToken>()).Returns(savesPlace);
-        var file = Path.GetTempFileName();
-        try
-        {
-            var queue = new QueueService();
-            CreateViewModel(queue);
-            var item = Item(1);
-            item.Video.FileSize = 5;
-            avalonia.RunOnUiThread(() => { queue.Enqueue([item]); queue.JumpTo(0); });
-            await Pump();
-            _dispatcher.ClearReceivedCalls();
-            avalonia.RunOnUiThread(() => _player.SeekPosition = 40_000);
-            _coordinator.CurrentPositionMs.Returns(40_000);
-            _coordinator.DurationMs.Returns(600_000);
-            var moved = new MediaItem { Id = 9, FullPath = file, Filename = item.Video.Filename, Extension = ".mp4", FileSize = 5 };
-            _media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
-            _media.FindByFilenameAsync(item.Video.Filename, false).Returns([moved]);
-            _media.GetByIdAsync(9).Returns(moved);
-
-            Task removed = null!;
-            avalonia.RunOnUiThread(() => removed = _player.RemoveGoneFromQueueAsync());
-            await Pump();
-            await removed;
-            await Pump();
-
-            Assert.Equal(9, queue.CurrentItem?.Video.Id);
-            Assert.Equal(9, _player.OverrideControls.CurrentVideoId);
-            await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == file), Arg.Any<CancellationToken>());
-            await _dispatcher.DidNotReceive().SendAsync(Arg.Is<PlayPauseCommand>(c => !c.IsCurrentlyPlaying), Arg.Any<CancellationToken>());
-            if (savesPlace == "false")
-                await _dispatcher.Received(1).SendAsync(Arg.Is<SeekCommand>(c => c.PositionMs == 40_000), Arg.Any<CancellationToken>());
-        }
-        finally { File.Delete(file); }
-    }
-
-    /// <summary>Opened again at its new place, it got the paired script instead of the one the user had opened.</summary>
-    [Fact]
-    public async Task TheOpenVideo_ThatMoved_KeepsTheScriptTheUserOpened()
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheOpenVideo_ThatMoved_TakesItsNewNumbers_WithoutALoad(bool userOpenedTheScript)
     {
         var file = Path.GetTempFileName();
+        var script = Path.GetTempFileName();
         var opened = Path.GetTempFileName();
         try
         {
+            var time = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             var queue = new QueueService();
             CreateViewModel(queue);
             var item = Item(1);
             item.Video.FileSize = 5;
-            item.Script = new MediaItem { Id = 2, FullPath = "/v/1.funscript", Filename = "1", Extension = ".funscript", IsScript = true };
+            item.Script = new MediaItem { Id = 2, FullPath = "/v/1.funscript", Filename = "1", Extension = ".funscript", FileSize = 3, ModifiedAt = time, IsScript = true };
+            _media.GetByIdAsync(2).Returns(item.Script);
             avalonia.RunOnUiThread(() => { queue.Enqueue([item]); queue.JumpTo(0); });
             await Pump();
-            avalonia.RunOnUiThread(() => _ = _player.UseScriptAsync(opened));
-            await Pump();
+            if (userOpenedTheScript)
+            {
+                avalonia.RunOnUiThread(() => _ = _player.UseScriptAsync(opened));
+                await Pump();
+            }
+            else avalonia.RunOnUiThread(() => _player.CurrentScriptPath = item.Script.FullPath);
             _dispatcher.ClearReceivedCalls();
-            var moved = new MediaItem { Id = 9, FullPath = file, Filename = item.Video.Filename, Extension = ".mp4", FileSize = 5 };
             _media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
-            _media.FindByFilenameAsync(item.Video.Filename, false).Returns([moved]);
-            _media.GetByIdAsync(9).Returns(moved);
+            _media.FindByFilenameAsync(item.Video.Filename, false).Returns([new MediaItem { Id = 9, FullPath = file, Filename = item.Video.Filename, Extension = ".mp4", FileSize = 5 }]);
+            _media.FindByFilenameAsync("1", true).Returns([new MediaItem { Id = 8, FullPath = script, Filename = "1", Extension = ".funscript", FileSize = 3, ModifiedAt = time, IsScript = true }]);
 
             Task removed = null!;
             avalonia.RunOnUiThread(() => removed = _player.RemoveGoneFromQueueAsync());
@@ -456,10 +424,14 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             await removed;
             await Pump();
 
-            await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == file && c.ScriptPath == opened), Arg.Any<CancellationToken>());
-            Assert.Equal(2, queue.CurrentItem!.Script!.Id); // Delete from Disk in the queue must not take the opened file
+            Assert.Equal(9, _player.OverrideControls.CurrentVideoId);
+            Assert.Equal(userOpenedTheScript ? 0 : 8, _player.OverrideControls.CurrentScriptId);
+            Assert.Equal(userOpenedTheScript ? opened : script, _player.CurrentScriptPath);
+            await _dispatcher.DidNotReceive().SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+            await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+            await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
         }
-        finally { File.Delete(file); File.Delete(opened); }
+        finally { File.Delete(file); File.Delete(script); File.Delete(opened); }
     }
 
     /// <summary>Another video's script with the same name and size was taken for the moved one: Delete then deleted it.</summary>

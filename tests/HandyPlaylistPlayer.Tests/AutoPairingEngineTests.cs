@@ -74,33 +74,20 @@ public class AutoPairingEngineTests
         Assert.Equal([(1, 4)], pairs);
     }
 
-    /// <summary>"01" says nothing: of two different scripts with that name in other folders, neither is guessed.</summary>
+    /// <summary>"01" says too little: in another folder it is paired only when one video and one script have that name.</summary>
     [Theory]
-    [InlineData(10, 20, false)]
-    [InlineData(10, 10, true)] // two copies of one script
-    [InlineData(10, 20, false, "01 1080p")]
-    public async Task ANameOfOnlyANumber_GetsNoneOfTwoDifferentScripts(long first, long second, bool pairs, string video = "01")
+    [InlineData("01", "01", 1, 1)]
+    [InlineData("01", "01", 2, 0)] // two scripts, also two copies
+    [InlineData("01 1080p", "01 1080p", 1, 0, "/d")] // two videos, one script
+    [InlineData("01 1080p", "01", 1, 0, "/d")]
+    public async Task ANameOfOnlyANumber_CrossesFoldersOnlyWhenBothAreTheOnlyOne(string video, string other, int scripts, int pairs, string? otherFolder = null)
     {
-        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/a", video)]);
-        var scripts = new[] { MakeScript(3, "/b", "01"), MakeScript(4, "/c", "01") };
-        (scripts[0].FileSize, scripts[1].FileSize) = (first, second);
-        _mediaRepo.GetAllScriptsAsync().Returns([.. scripts]);
+        _mediaRepo.GetAllVideosAsync().Returns(otherFolder == null ? [MakeVideo(1, "/a", video)] : [MakeVideo(1, "/a", video), MakeVideo(2, otherFolder, other)]);
+        _mediaRepo.GetAllScriptsAsync().Returns(Enumerable.Range(0, scripts).Select(i => MakeScript(3 + i, "/b" + i, "01")).ToList());
         var count = -1;
         await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => count = p.Count));
         await _engine.RunPairingAsync();
-        Assert.Equal(pairs ? 1 : 0, count);
-    }
-
-    /// <summary>The only "01" script belongs to the "01" beside it; the one of another series got it too.</summary>
-    [Fact]
-    public async Task ANameOfOnlyANumber_DoesNotTakeTheScriptOfTheVideoBesideIt()
-    {
-        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/seriesA", "01"), MakeVideo(2, "/seriesB", "01")]);
-        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/seriesA", "01")]);
-        List<(int, int)> pairs = [];
-        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
-        await _engine.RunPairingAsync();
-        Assert.Equal([(1, 3)], pairs);
+        Assert.Equal(pairs, count);
     }
 
     /// <summary>A script of its own folder goes before one with exactly the same name in another folder.</summary>

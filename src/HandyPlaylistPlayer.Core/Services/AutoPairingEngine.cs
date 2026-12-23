@@ -41,6 +41,9 @@ public partial class AutoPairingEngine(
             var videoNames = videos.SelectMany(v => new[] { v.Filename, v.Filename + v.Extension }
                 .Select(name => (Path.GetDirectoryName(v.FullPath) ?? "", name))).ToHashSet(DirectoryNameComparer.Instance);
 
+            var videosNamed = new Lazy<Dictionary<string, int>>(() => videos
+                .CountBy(v => normalizer.Normalize(v.Filename + v.Extension)).ToDictionary(StringComparer.Ordinal));
+
             foreach (var video in videos)
             {
                 ct.ThrowIfCancellationRequested();
@@ -48,7 +51,7 @@ public partial class AutoPairingEngine(
                 if (existingPairings.TryGetValue(video.Id, out var existing) && existing.IsManual)
                     continue;
 
-                var match = FindBestScriptMatch(video, scriptIndex, videoNames);
+                var match = FindBestScriptMatch(video, scriptIndex, videoNames, videosNamed);
                 if (match.HasValue)
                 {
                     savedOffsets.TryGetValue((video.Id, match.Value.Script.Id), out var savedOffset);
@@ -134,13 +137,11 @@ public partial class AutoPairingEngine(
             return found.Count == 1 ? found[0] : null;
         }
 
-        /// <summary>A name without a letter, such as "01", that different scripts have: any of them would be a guess.</summary>
-        public bool IsGuess(string normalizedVideo)
+        public bool HasOnlyOne(string normalized)
         {
-            if (normalizedVideo.Any(char.IsLetter)) return false;
             if (_normalizedAny == null)
                 BuildNormalizedIndexes();
-            return _normalizedAny!.GetValueOrDefault(normalizedVideo)?.Select(s => s.FileSize).Distinct().Count() > 1;
+            return _normalizedAny!.GetValueOrDefault(normalized)?.Count == 1;
         }
 
         public MediaItem? FindNormalizedSameFolder(string videoDir, string normalizedVideo, string videoFilename)
@@ -204,7 +205,8 @@ public partial class AutoPairingEngine(
             HashCode.Combine(LibraryIndexer.PathComparer.GetHashCode(obj.Dir), nameComparer.GetHashCode(obj.Name));
     }
 
-    private (MediaItem Script, double Confidence)? FindBestScriptMatch(MediaItem video, ScriptIndex scripts, HashSet<(string Dir, string Name)> videoNames)
+    private (MediaItem Script, double Confidence)? FindBestScriptMatch(MediaItem video, ScriptIndex scripts, HashSet<(string Dir, string Name)> videoNames,
+        Lazy<Dictionary<string, int>> videosNamed)
     {
         var videoDir = Path.GetDirectoryName(video.FullPath) ?? "";
 
@@ -222,19 +224,20 @@ public partial class AutoPairingEngine(
         if (sameFolderNorm != null && !isOfAnother)
             return (sameFolderNorm, 0.9);
 
-        // A script of "01" elsewhere that lies beside an "01" of its own is that one's, not this video's.
-        bool BelongsElsewhere(MediaItem script) => !normalizedVideo.Any(char.IsLetter)
-            && videoNames.Contains((Path.GetDirectoryName(script.FullPath) ?? "", script.Filename));
+        // A name without a letter, such as "01", says too little for another folder, unless one video and one script in
+        // the whole library have it.
+        var elsewhere = normalizedVideo.Length == 0 || normalizedVideo.Any(char.IsLetter)
+            || scripts.HasOnlyOne(normalizedVideo) && videosNamed.Value.GetValueOrDefault(normalizedVideo) == 1;
 
         // The same name in another folder, for example a folder with all scripts
-        if (scripts.FindSameNameAnywhere(video) is { } sameName && !BelongsElsewhere(sameName))
+        if (elsewhere && scripts.FindSameNameAnywhere(video) is { } sameName)
             return (sameName, 0.7);
         if (sameFolderNorm != null)
             return (sameFolderNorm, 0.9);
 
         // Rule 3: Cross-folder, normalized
-        var crossFolder = scripts.IsGuess(normalizedVideo) ? null : scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);
-        if (crossFolder != null && !BelongsElsewhere(crossFolder))
+        var crossFolder = elsewhere ? scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename) : null;
+        if (crossFolder != null)
             return (crossFolder, 0.7);
 
         return null;
