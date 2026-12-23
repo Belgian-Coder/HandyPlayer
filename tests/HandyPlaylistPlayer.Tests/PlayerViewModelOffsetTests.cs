@@ -1,11 +1,14 @@
 using Avalonia.Threading;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core;
+using HandyPlaylistPlayer.Core.Features.Library.UpdatePairingOffset;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Devices.HandyApi;
 using HandyPlaylistPlayer.Media.Mpv;
+using HandyPlaylistPlayer.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
 using static HandyPlaylistPlayer.Tests.ViewModelTestHelpers;
@@ -288,6 +291,72 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             coordinator.DeviceStateChanged += Raise.Event<EventHandler<DeviceConnectionState>>(coordinator, DeviceConnectionState.Connected);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(-90, player.OverrideControls.OffsetMs);
+        });
+    }
+
+    [Fact]
+    public void ANewDefaultOffset_LeavesTheOwnOffsetOfTheOpenVideo()
+    {
+        var pairingRepo = Substitute.For<IPairingRepository>();
+        pairingRepo.GetForVideoAsync(1).Returns(new Pairing { VideoFileId = 1, ScriptFileId = 2, OffsetMs = -150 });
+
+        _avalonia.RunOnUiThread(() =>
+        {
+            var coordinator = Substitute.For<IPlaybackCoordinator>();
+            var queue = Substitute.For<IQueueService>();
+            queue.Items.Returns(new System.Collections.ObjectModel.ObservableCollection<QueueItem>());
+            queue.CurrentItem.Returns(MakeQueueItem());
+            var mpv = Substitute.For<IVideoPlayer>();
+            mpv.GetTracks().Returns(new List<MpvTrack>());
+            var dispatcher = CreateDispatcher(Settings());
+            var handy = CreateHandy();
+            var player = new PlayerViewModel(dispatcher, coordinator, queue, handy, mpv,
+                new OverrideControlsViewModel(coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
+                new QueuePanelViewModel(queue, dispatcher), Substitute.For<IMediaFileRepository>(),
+                Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance, pairingRepo);
+            var settings = new SettingsViewModel(dispatcher, handy, player, mpv, new DatabaseConfig(":memory:"),
+                Substitute.For<IPlaylistRepository>(), Substitute.For<IPresetRepository>(), coordinator,
+                NullLogger<SettingsViewModel>.Instance);
+            player.ApplyPairingOffsetAsync(MakeQueueItem()).GetAwaiter().GetResult();
+
+            settings.DefaultOffsetMs = -30;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(-150, player.OverrideControls.OffsetMs);
+        });
+    }
+
+    /// <summary>The automatic offset follows the network; saved as a number it stayed for ever.</summary>
+    [Fact]
+    public void SaveToVideo_WithTheAutomaticOffset_SavesNoOwnOffset()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var dispatcher = CreateDispatcher(Settings());
+            var player = CreatePlayer(dispatcher, CreateHandy());
+            player.HandleRttProbe(200);
+            Dispatcher.UIThread.RunJobs();
+            (player.OverrideControls.CurrentVideoId, player.OverrideControls.CurrentScriptId) = (1, 2);
+
+            player.OverrideControls.SaveOffsetToVideoCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+
+            dispatcher.Received(1).SendAsync(Arg.Is<UpdatePairingOffsetCommand>(c => c.OffsetMs == 0), Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact]
+    public void SavingZeroToTheVideo_BringsTheUsualOffsetBack()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var player = CreatePlayer(CreateDispatcher(Settings("-75")), CreateHandy());
+            player.OverrideControls.OffsetMs = 0;
+            (player.OverrideControls.CurrentVideoId, player.OverrideControls.CurrentScriptId) = (1, 2);
+
+            player.OverrideControls.SaveOffsetToVideoCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(-75, player.OverrideControls.OffsetMs);
         });
     }
 

@@ -9,6 +9,7 @@ Small fixes. No new dependencies.
 - Files that change while the app looks through the folders at its start are no longer missed.
 - Choosing the preset that is already shown applies it again.
 - Play pressed right after Pause or Stop is no longer taken as one more Pause or Stop, and two quick speed changes no longer move the script ahead (HSSP).
+- A new default offset no longer replaces the open video's own offset, and "Save to video" no longer fixes the automatic offset; saving 0 brings the usual one back at once.
 
 # HandyPlayer 1.1.22
 

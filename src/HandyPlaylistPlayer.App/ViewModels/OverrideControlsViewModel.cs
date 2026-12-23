@@ -426,9 +426,12 @@ public partial class OverrideControlsViewModel : ObservableObject
         if (!HasPairing) return;
         try
         {
-            await _dispatcher.SendAsync(new UpdatePairingOffsetCommand(CurrentVideoId, CurrentScriptId, OffsetMs));
-            VideoOffsetStatus = OffsetMs != 0 ? $"Saved {OffsetMs} ms to video" : "This video uses the usual offset again";
+            // The automatic offset follows the network: as a number of the video it would stay as it is now.
+            var offset = IsOffsetAutomatic ? 0 : OffsetMs;
+            await _dispatcher.SendAsync(new UpdatePairingOffsetCommand(CurrentVideoId, CurrentScriptId, offset));
+            VideoOffsetStatus = offset != 0 ? $"Saved {offset} ms to video" : "This video uses the usual offset again";
             _ = ClearVideoOffsetStatusAsync(VideoOffsetStatus);
+            if (offset == 0) UsualOffsetWanted?.Invoke();
         }
         catch (Exception ex)
         {

@@ -697,7 +697,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.DefaultOffsetMs, value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         // Also update live playback immediately
-        _playerViewModel.ApplyDefaultOffset(value);
+        _ = _playerViewModel.ChangeDefaultOffsetAsync(value);
     }
 
     partial void OnSeekStepSecondsChanged(int value)

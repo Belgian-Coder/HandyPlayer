@@ -750,7 +750,15 @@ public partial class PlayerViewModel : ObservableObject
         OverrideControls.IsOffsetAutomatic = !pinned;
     }
 
-    /// <summary>Applies a default offset the user just chose in Settings; 0 returns to the automatic offset.</summary>
+    /// <summary>The user chose another default offset. One of the open video, or of the preset, still comes first.</summary>
+    internal Task ChangeDefaultOffsetAsync(int offsetMs)
+    {
+        if (_queue.CurrentItem is { } item) return ApplyPairingOffsetAsync(item, ScriptInUse(item), offsetMs);
+        ApplyDefaultOffset(offsetMs);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Applies the default offset; 0 returns to the automatic offset.</summary>
     internal void ApplyDefaultOffset(int offsetMs)
     {
         if (offsetMs != 0)
@@ -1628,7 +1636,8 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    private async Task ApplyPairingOffsetAsync(QueueItem item, MediaItem? script)
+    /// <param name="newDefault">A default offset that was just chosen: its write can still be on its way.</param>
+    private async Task ApplyPairingOffsetAsync(QueueItem item, MediaItem? script, int? newDefault = null)
     {
         try
         {
@@ -1653,7 +1662,8 @@ public partial class PlayerViewModel : ObservableObject
             }
 
             // No saved offset for this pairing — fall back to default, then auto (RTT/2).
-            await ApplySavedDefaultOffsetAsync();
+            if (newDefault is { } chosen) ApplyDefaultOffset(chosen);
+            else await ApplySavedDefaultOffsetAsync();
         }
         catch (Exception ex)
         {
