@@ -9,6 +9,8 @@ Small fixes. No new dependencies.
 - A name that is only a number, such as "01", is not paired with one of several different scripts elsewhere.
 - Relocate also works for a renamed file that a scan already found, and the queue follows it.
 - A video named only by a number does not get the script of the same number that belongs to another video.
+- Statistics: the column that shows how long you watched is called "Time Watched".
+- Settings say that another theme resets your own colors, and on a Mac which video settings have no effect.
 
 # HandyPlayer 1.1.18
 

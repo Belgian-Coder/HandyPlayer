@@ -706,6 +706,9 @@ public partial class SettingsViewModel : ObservableObject
         _playerViewModel.UpdateSeekStep(value);
     }
 
+    /// <summary>On a Mac mpv draws in software (see MpvMediaPlayerAdapter), so the graphics settings do nothing there.</summary>
+    [ObservableProperty] private bool _videoDrawnBySoftware = OperatingSystem.IsMacOS();
+
     partial void OnSelectedThemeIndexChanged(int value)
     {
         var theme = (AppThemeOption)value;

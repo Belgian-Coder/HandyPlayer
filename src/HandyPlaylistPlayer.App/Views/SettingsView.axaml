@@ -29,7 +29,7 @@
                                 <ComboBoxItem Content="Slate" Tag="Slate" />
                             </ComboBox>
                             <TextBlock Grid.Column="1"
-                                       Text="Changes background, sidebar, cards, and row colors instantly."
+                                       Text="Changes background, sidebar, cards, and row colors instantly. Your own colors and accent color are reset."
                                        FontSize="{StaticResource FontSizeBody}" Opacity="0.75"
                                        VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap" />
                         </Grid>
@@ -160,7 +160,7 @@
                             <Button Content="Apply" Command="{Binding ApplyAllColorsCommand}"
                                     ToolTip.Tip="Re-apply all current color selections" />
                             <Button Content="Reset to Theme" Command="{Binding ResetCustomColorsCommand}"
-                                    ToolTip.Tip="Restore background, text, and highlight colors to theme defaults" />
+                                    ToolTip.Tip="Restore background, text, highlight, and button colors to theme defaults" />
                         </StackPanel>
 
                     </StackPanel>
@@ -330,6 +330,8 @@
                     <StackPanel Spacing="16" MaxWidth="600" Margin="0,12,0,0">
                         <TextBlock Text="Most settings work at once. The ones that need a restart of the app say so."
                                    FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
+                        <TextBlock Text="On a Mac the video is drawn without the graphics card: the renderer, upscaling and picture filter settings (Deband, Dither, HDR, color profile) have no effect here."
+                                   IsVisible="{Binding VideoDrawnBySoftware}" FontSize="{StaticResource FontSizeBody}" FontWeight="SemiBold" TextWrapping="Wrap" />
 
                         <!-- ── Renderer (restart required) ── -->
                         <Border Height="1" Background="{DynamicResource SystemControlForegroundBaseMediumLowBrush}" Margin="0,4" />
