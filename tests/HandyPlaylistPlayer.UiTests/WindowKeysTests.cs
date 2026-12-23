@@ -46,7 +46,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         Assert.True(d.Window.GetVisualDescendants().OfType<SettingsView>().Last().GetVisualDescendants().OfType<TabItem>().First(t => t.IsEffectivelyVisible).Focus());
         d.Press(Key.PageUp, PhysicalKey.PageUp);
         d.Press(Key.PageDown, PhysicalKey.PageDown);
-        await Task.Delay(100);
+        await Task.Delay(100); // the key must start nothing: a moment in which it could
         UiDriver.Pump();
         Assert.Equal(-1, queue.CurrentIndex);
 
@@ -75,7 +75,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         {
             d.Press(Key.N, PhysicalKey.N);
             d.Press(Key.Space, PhysicalKey.Space);
-            await Task.Delay(100);
+            await Task.Delay(100); // the key must start nothing: a moment in which it could
             UiDriver.Pump();
             Assert.Equal(-1, queue.CurrentIndex);
             Assert.False(d.Main.Player.IsPlaying);
@@ -133,7 +133,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         Assert.True(play.Focus());
         d.Press(Key.Space, PhysicalKey.Space);
         d.Press(Key.Enter, PhysicalKey.Enter);
-        await Task.Delay(100);
+        await Task.Delay(100); // the key must start nothing: a moment in which it could
         UiDriver.Pump();
         Assert.Equal(-1, queue.CurrentIndex);
         queue.Clear();
@@ -161,7 +161,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         queue.Enqueue([new() { Video = new MediaItem { Filename = "a", FullPath = "/none/a.mp4", Extension = ".mp4" } }]);
         await d.ClickAsync("Nav.Library");
         d.Press(Key.N, PhysicalKey.N);
-        await Task.Delay(100);
+        await Task.Delay(100); // the key must start nothing: a moment in which it could
         UiDriver.Pump();
         Assert.Equal(-1, queue.CurrentIndex);
         queue.Clear();
@@ -173,7 +173,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         d.Press(Key.Space, PhysicalKey.Space);
         await d.WaitUntilAsync(() => !d.Main.Player.IsPlaying, "it pauses");
         d.Press(Key.Space, PhysicalKey.Space);
-        await Task.Delay(100);
+        await Task.Delay(100); // the key must start nothing: a moment in which it could
         UiDriver.Pump();
         Assert.False(d.Main.Player.IsPlaying);
         await d.Service<IPlaybackCoordinator>().StopAsync();
@@ -395,9 +395,10 @@ public sealed class WindowKeysTests(UiFixture ui)
         settings.IsPanelVisible = true;
         try
         {
-            await Task.Delay(400); // the panel slides open
-            UiDriver.Pump();
-            var box = d.Window.GetVisualDescendants().OfType<OverrideControlsView>().Last().GetVisualDescendants().OfType<CheckBox>().First(x => x.IsEffectivelyVisible && x.IsEffectivelyEnabled);
+            CheckBox? FindBox() => d.Window.GetVisualDescendants().OfType<OverrideControlsView>().LastOrDefault()?.GetVisualDescendants()
+                .OfType<CheckBox>().FirstOrDefault(x => x.IsEffectivelyVisible && x.IsEffectivelyEnabled);
+            await d.WaitUntilAsync(() => FindBox() != null, "the panel with its check boxes");
+            var box = FindBox()!;
             var before = box.IsChecked;
             Assert.True(box.Focus(NavigationMethod.Tab));
             d.Press(Key.Space, PhysicalKey.Space);
@@ -438,7 +439,7 @@ public sealed class WindowKeysTests(UiFixture ui)
         ui.Device.Calls.Clear();
         Assert.True(d.Window.GetVisualDescendants().OfType<LibraryView>().Last().GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible).Focus());
         d.Press(Key.Escape, PhysicalKey.Escape);
-        await Task.Delay(100);
+        await Task.Delay(100); // the key must start nothing: a moment in which it could
         UiDriver.Pump();
         Assert.DoesNotContain("EmergencyStop", ui.Device.Calls);
         await d.ClickAsync("Nav.NowPlaying");
@@ -639,7 +640,8 @@ public sealed class WindowKeysTests(UiFixture ui)
 
             var settings = d.Main.Player.OverrideControls;
             settings.IsPanelVisible = settings.OnlyOffsetWorks = true;
-            await Task.Delay(400); // the panel slides open
+            await d.WaitUntilAsync(() => d.TryFind("Overrides.OnlyOffset") is { Bounds.Height: > 10 }, "the panel");
+            await Task.Delay(400); // the panel slides open: for the picture only
             d.Screenshot("script settings HSSP");
             Assert.True(d.Find("Overrides.OnlyOffset").Bounds.Height > 10);
             var sliders = d.Find("Overrides.OnlyOffset").FindAncestorOfType<OverrideControlsView>()!.GetVisualDescendants().OfType<Slider>().ToList();

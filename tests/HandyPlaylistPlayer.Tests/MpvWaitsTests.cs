@@ -115,7 +115,7 @@ public class MpvWaitsTests
 
         // Not even open at the limit.
         var opening = LoadAsync(2, Short);
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken); // past the limit on purpose: it must not give up
         Assert.False(opening.IsCompleted);
         _waits.OnStartFile(2);
         _waits.OnFileLoaded();

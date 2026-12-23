@@ -47,26 +47,21 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     private readonly AvaloniaTestFixture _avalonia;
     public LibraryViewModelRegressionTests(AvaloniaTestFixture avalonia) => _avalonia = avalonia;
 
-    private static void WaitFor(Task task, int timeoutMs = 5000)
+    private static void WaitFor(Task task, int? timeoutMs = null)
     {
-        var sw = Stopwatch.StartNew();
-        while (!task.IsCompleted)
-        {
-            Dispatcher.UIThread.RunJobs();
-            if (sw.ElapsedMilliseconds > timeoutMs)
-                throw new TimeoutException("Timed out waiting for async ViewModel operation.");
-            if (!task.IsCompleted) Thread.Sleep(1);
-        }
+        Waits.Block(() => task.IsCompleted, "the view model", () => Dispatcher.UIThread.RunJobs(),
+            timeoutMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null);
         task.GetAwaiter().GetResult();
     }
 
     /// <summary>Also for work that a page does on another thread.</summary>
-    private static void Settle()
+    private static void Settle(Func<bool>? until = null)
     {
+        if (until != null) Waits.Block(until, "the page", () => Dispatcher.UIThread.RunJobs());
         for (var i = 0; i < 20; i++)
         {
             Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
+            Thread.Sleep(5); // for what must not happen; what must happen is waited for
         }
         Dispatcher.UIThread.RunJobs();
     }
@@ -108,7 +103,8 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance);
         var vm = new PlaylistListViewModel(
             dispatcher, playlistRepo, queue ?? new QueueService(), overrides, coordinator, NullLogger<PlaylistListViewModel>.Instance);
-        Settle();
+        // The list is read on another thread, and what comes later would undo what a test sets.
+        Settle(() => vm.StatusText.StartsWith("Playlists (", StringComparison.Ordinal));
         return (vm, dispatcher, playlistRepo);
     }
 
@@ -122,7 +118,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         created.Dispatcher.QueryAsync(Arg.Any<GetPlaylistItemsQuery>()).Returns(_ => Task.FromResult(
             new List<MediaItem> { new() { Id = 10, Filename = "a" }, new() { Id = 11, Filename = "b" }, new() { Id = 12, Filename = "c" } }));
         created.Vm.SelectedPlaylist = playlist;
-        Settle();
+        Settle(() => created.Vm.SelectedPlaylistItems.Count == 3);
         return created;
     }
 
@@ -464,7 +460,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             Assert.True(shown);
 
             WaitFor(vm.PlayAllCommand.ExecuteAsync(null));
-            Settle();
+            Settle(() => !shown);
             Assert.False(shown);
             Assert.Equal(ShuffleMode.Off, queue.ShuffleMode);
         });
@@ -556,11 +552,11 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             var first = vm.MoveItemDownCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]);
             vm.MoveItem(1, 2);
             Assert.True(SpinWait.SpinUntil(() => saved.Count > 0, 5000)); // it is saved on another thread
-            Thread.Sleep(20);
+            Thread.Sleep(20); // the second one must not be saved yet
             Assert.Single(saved); // the second one waits for the first
             slow.SetResult();
             WaitFor(first);
-            Settle();
+            Settle(() => saved.Count >= 2);
 
             Assert.Equal(2, saved.Count);
             Assert.Equal([11, 12, 10], saved[1]);
@@ -670,12 +666,10 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             }
             finally { MainViewModel.QueueSaveDelay = delay; }
 
-            void WaitForSave(string ids) => WaitFor(Task.Run(async () =>
-            {
-                while (!dispatcher.ReceivedCalls().Any(call => call.GetArguments()[0] is SaveSettingCommand { Key: SettingKeys.QueueState } save
-                           && save.Value.Contains(ids, StringComparison.Ordinal) && save.Value.Contains("\"WasPlaying\":false", StringComparison.Ordinal)))
-                    await Task.Delay(10);
-            }));
+            void WaitForSave(string ids) => Waits.Block(
+                () => dispatcher.ReceivedCalls().Any(call => call.GetArguments()[0] is SaveSettingCommand { Key: SettingKeys.QueueState } save
+                    && save.Value.Contains(ids, StringComparison.Ordinal) && save.Value.Contains("\"WasPlaying\":false", StringComparison.Ordinal)),
+                $"the save of the queue {ids}", () => Dispatcher.UIThread.RunJobs());
         });
     }
 
@@ -1027,7 +1021,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             var (vm, dispatcher, _, _) = CreateLibraryVm([]);
             dispatcher.QueryAsync(Arg.Any<FindDuplicatesQuery>(), Arg.Any<CancellationToken>()).Returns(async call =>
             {
-                await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+                await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>()); // ends only when cancelled
                 return new List<DuplicateGroup>();
             });
 
@@ -1209,11 +1203,11 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             vm.SelectedPlaylist = a;
             vm.SelectedPlaylist = b;
-            Settle();
+            Settle(() => vm.SelectedPlaylistItems.Count > 0);
             Assert.Equal(["fromB"], vm.SelectedPlaylistItems.Select(i => i.Filename));
 
             loadA.SetResult([itemA]);
-            Thread.Sleep(20);
+            Thread.Sleep(20); // the older list must not take the place of the newer one
             Settle();
             Assert.Equal(["fromB"], vm.SelectedPlaylistItems.Select(i => i.Filename));
         });
@@ -1283,7 +1277,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
                 new List<MediaItem> { new() { Id = 10, Filename = "a" }, new() { Id = 11, Filename = "b" }, new() { Id = 12, Filename = "c" } });
             Assert.Contains("Choose", vm.EmptyText);
             vm.SelectedPlaylist = playlist;
-            Settle();
+            Settle(() => vm.SelectedPlaylistItems.Count == 3);
             Assert.Equal("", vm.EmptyText);
             vm.PlaylistItemFilter = "b";
 
@@ -1307,14 +1301,14 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             var (vm, dispatcher, _) = CreatePlaylistVm([playlist], queue: queue);
             dispatcher.QueryAsync(Arg.Any<GetPlaylistItemsQuery>()).Returns(new List<MediaItem> { new() { Id = 10, Filename = "a" }, new() { Id = 11, Filename = "b" } });
             vm.SelectedPlaylist = playlist;
-            Settle();
+            Settle(() => vm.SelectedPlaylistItems.Count == 2);
             var lookups = new List<TaskCompletionSource<IReadOnlyDictionary<int, MediaItem>>>();
             dispatcher.QueryAsync(Arg.Any<FindScriptsForVideosQuery>()).Returns(_ => { lock (lookups) { lookups.Add(new()); return lookups[^1].Task; } });
 
             var all = vm.PlayAllCommand.ExecuteAsync(null);
-            Settle();
+            Settle(() => { lock (lookups) return lookups.Count >= 1; });
             var one = vm.PlayFromItemCommand.ExecuteAsync(vm.SelectedPlaylistItems[1]);
-            Settle();
+            Settle(() => { lock (lookups) return lookups.Count >= 2; });
             Assert.True(vm.IsStarting);
             lookups[1].SetResult(new Dictionary<int, MediaItem>());
             WaitFor(one);
@@ -1347,7 +1341,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             };
 
             length.SetResult(60_000);
-            Settle();
+            Settle(() => resets > 0);
 
             Assert.Equal(1, resets);
             Assert.Equal(1, vm.SelectedItem?.MediaItem.Id);
@@ -1371,7 +1365,8 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             vm.IsGridView = !grid;
             vm.SortByCommand.Execute("Folder");
-            Settle();
+            Settle(() => dispatcher.ReceivedCalls().Any(call => call.GetArguments()[0] is SaveSettingCommand { Key: SettingKeys.LibraryLook } save
+                && save.Value.EndsWith(";Folder;up", StringComparison.Ordinal)));
             dispatcher.Received().SendAsync(new SaveSettingCommand(SettingKeys.LibraryLook, $"{(grid ? "list" : "grid")};{size};Folder;up"));
         });
     }
@@ -1610,7 +1605,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             WaitFor(vm.ReloadAsync());
             vm.SelectedPlaylist = vm.Playlists[0];
-            Settle();
+            Settle(() => vm.SelectedPlaylistItems.Count == 2);
             WaitFor(vm.MoveItemDownCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]));
 
             Assert.Equal(["counts", "items", "playlists", "reorder"], onWindowThread.Keys.Order());

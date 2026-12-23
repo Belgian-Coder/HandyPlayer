@@ -86,7 +86,7 @@ public class HandyApiClientTests
         await client.ResyncAsync(50, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(http.Requests, r => r.Path.EndsWith("/hssp/synctime", StringComparison.Ordinal)); // the slider can still move
 
-        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await Task.Delay(600, TestContext.Current.CancellationToken); // an elapsed time under test: the slider has stopped
         await client.ResyncAsync(700, TestContext.Current.CancellationToken);
         await client.ResyncAsync(710, TestContext.Current.CancellationToken);
 
@@ -102,7 +102,7 @@ public class HandyApiClientTests
         await client.ResyncAsync(1000, TestContext.Current.CancellationToken);
         Assert.Single(http.PlayBodies());
 
-        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await Task.Delay(600, TestContext.Current.CancellationToken); // an elapsed time under test: the slider has stopped
         await client.ResyncAsync(1600, TestContext.Current.CancellationToken);
         await client.ResyncAsync(1610, TestContext.Current.CancellationToken);
 
@@ -140,14 +140,14 @@ public class HandyApiClientTests
         await client.SetPlaybackRateAsync(0.5);
         reply.SetResult();
         await start;
-        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await Task.Delay(600, TestContext.Current.CancellationToken); // an elapsed time under test: the slider has stopped
         await client.ResyncAsync(300, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, plays.Count);
         Assert.Equal(0.5, JsonDocument.Parse(plays[1]).RootElement.GetProperty("playbackRate").GetDouble());
 
         client.ResyncSoon();
-        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await Task.Delay(600, TestContext.Current.CancellationToken); // an elapsed time under test: the slider has stopped
         await client.ResyncAsync(600, TestContext.Current.CancellationToken);
         Assert.Equal(1, syncs);
     }
@@ -173,7 +173,7 @@ public class HandyApiClientTests
         client.ResyncSoon();
         reply.SetResult();
         await start;
-        await Task.Delay(600, TestContext.Current.CancellationToken);
+        await Task.Delay(600, TestContext.Current.CancellationToken); // an elapsed time under test: the slider has stopped
         await client.ResyncAsync(600, TestContext.Current.CancellationToken);
 
         Assert.Equal(1, syncs);
@@ -268,9 +268,11 @@ public class HandyApiClientTests
     {
         var isDown = false;
         var isTimeKnown = true;
+        var timeAsked = 0;
         var http = new ScriptedHandler((request, _) =>
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/hstp/time", StringComparison.Ordinal)) Interlocked.Increment(ref timeAsked);
             if (isDown && path.EndsWith("/hssp/setup", StringComparison.Ordinal)) throw new HttpRequestException("drop");
             var reply = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
                 : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? isTimeKnown ? """{"time":1700000000000}""" : "{}"
@@ -289,7 +291,9 @@ public class HandyApiClientTests
         client.ConnectionStateChanged += (_, state) => states.Enqueue(state);
         for (var i = 0; i < 3 && states.IsEmpty; i++)
             await Record.ExceptionAsync(() => client.SetupScriptAsync(new FunscriptDocument { Actions = [new(0, 0)] }, TestContext.Current.CancellationToken));
-        await Task.Delay(1600, TestContext.Current.CancellationToken); // the first attempt comes after 1 s
+        var asked = Volatile.Read(ref timeAsked);
+        await Waits.Until(() => Volatile.Read(ref timeAsked) > asked, "the first attempt"); // it comes after 1 s
+        await Task.Delay(600, TestContext.Current.CancellationToken); // and it must not report "Connected"
 
         Assert.Contains(DeviceConnectionState.Connecting, states);
         Assert.DoesNotContain(DeviceConnectionState.Connected, states);
@@ -323,12 +327,12 @@ public class HandyApiClientTests
         // 3 consecutive failures trigger auto-reconnect (1s initial backoff)
         for (int i = 0; i < 3; i++)
             await client.SendPositionAsync(50, 100, TestContext.Current.CancellationToken);
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Waits.Until(() => client.ConnectionState == HandyPlaylistPlayer.Core.Models.DeviceConnectionState.Connecting, "the reconnect");
 
         await client.DisconnectAsync();
         Assert.Equal(HandyPlaylistPlayer.Core.Models.DeviceConnectionState.Disconnected, client.ConnectionState);
 
-        await Task.Delay(1400, TestContext.Current.CancellationToken);
+        await Task.Delay(1400, TestContext.Current.CancellationToken); // past the first attempt: none may come
         Assert.Equal(HandyPlaylistPlayer.Core.Models.DeviceConnectionState.Disconnected, client.ConnectionState);
     }
 
@@ -354,7 +358,7 @@ public class HandyApiClientTests
         client.SetProtocol(HandyProtocol.HSSP);
 
         var sendTask = client.SendPositionAsync(0, 50, TestContext.Current.CancellationToken);
-        await Task.Delay(20, TestContext.Current.CancellationToken);
+        await Waits.Until(() => events.Contains("xpt"), "the move"); // the play comes before the mode is restored
         var playTask = client.StartPlaybackAsync(1000, TestContext.Current.CancellationToken);
         await Task.WhenAll(sendTask, playTask);
 

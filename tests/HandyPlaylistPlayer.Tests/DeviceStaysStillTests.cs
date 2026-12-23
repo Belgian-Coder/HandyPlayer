@@ -51,12 +51,13 @@ public class DeviceStaysStillTests
         if (next == "another video") await _coordinator.LoadAsync("3.mp4", "3.funscript", Ct);
         else if (next == "stop") await _coordinator.StopAsync();
         else if (next == "pause") await _coordinator.PauseAsync();
-        await Task.Delay(30, Ct);
+        await Task.Delay(30, Ct); // nothing may move it
         Assert.Equal(0, Moves);
 
         await _coordinator.PlayAsync();
         await _coordinator.StopAsync();
-        await Task.Delay(30, Ct);
+        await Waits.Until(() => Moves >= 1, "the move down");
+        await Task.Delay(30, Ct); // and only one
         Assert.Equal(1, Moves); // as always
     }
 
@@ -72,13 +73,13 @@ public class DeviceStaysStillTests
         _player.PositionMs.Returns(_ =>
         {
             asked.Set();
-            goOn.Wait(3000);
+            goOn.Wait(30_000); // longer than the wait for the stop below
             return 100L;
         });
         await _coordinator.PlayAsync();
         Assert.True(asked.Wait(5000, Ct));
         var stop = Task.Run(_coordinator.EmergencyStopAsync, Ct);
-        await Task.Delay(300, Ct);
+        await Waits.Until(() => Waits.Calls(_device, nameof(IDeviceBackend.EmergencyStopAsync)) > 0, "the emergency stop");
         var isSent = _device.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDeviceBackend.EmergencyStopAsync));
         goOn.Set();
         await stop;
@@ -96,13 +97,13 @@ public class DeviceStaysStillTests
             ?.SetValue(_coordinator, anotherVideo ? TimeSpan.FromMinutes(1) : TimeSpan.FromMilliseconds(100));
         var setups = 0;
         _device.SetupScriptAsync(default!, default).ReturnsForAnyArgs(call =>
-            Interlocked.Increment(ref setups) == 1 ? Task.Delay(20_000, call.Arg<CancellationToken>()) : Task.CompletedTask);
+            Interlocked.Increment(ref setups) == 1 ? Task.Delay(20_000, call.Arg<CancellationToken>()) : Task.CompletedTask); // a slow upload
         var first = _coordinator.LoadAsync("1.mp4", "1.funscript", Ct);
         if (anotherVideo) await _coordinator.LoadAsync("2.mp4", "2.funscript", Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await first.WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await _coordinator.PlayAsync().WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await _player.Received().PlayAsync();
-        for (var i = 0; i < 300 && !_device.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDeviceBackend.StartPlaybackAsync)); i++) await Task.Delay(10, Ct);
+        await Waits.Until(() => Waits.Calls(_device, nameof(IDeviceBackend.StartPlaybackAsync)) > 0, "the start of the device");
         await _device.Received(1).StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
         Assert.False(_coordinator.ScriptSetupFailed);
     }
@@ -120,7 +121,7 @@ public class DeviceStaysStillTests
         await _coordinator.DisconnectDeviceAsync();
         _device.ClearReceivedCalls();
         earlier.SetResult();
-        await Task.Delay(100, Ct);
+        await Task.Delay(100, Ct); // the move down must not come
         Assert.Equal(0, Moves);
     }
 
@@ -132,13 +133,14 @@ public class DeviceStaysStillTests
         await _coordinator.EmergencyStopAsync();
         _device.ClearReceivedCalls();
         await _coordinator.PauseAndMoveDownAsync();
-        await Task.Delay(50, Ct);
+        await Waits.Until(() => Moves >= 1, "the move down");
+        await Task.Delay(50, Ct); // and only one
         await _device.Received(1).SendPositionAsync(Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());
 
         await _coordinator.EmergencyStopAsync();
         _device.ClearReceivedCalls();
         await _coordinator.PauseAsync();
-        await Task.Delay(50, Ct);
+        await Task.Delay(50, Ct); // a pause alone moves nothing now
         await _device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default);
     }
 
@@ -161,7 +163,8 @@ public class DeviceStaysStillTests
         _device.SendPositionAsync(default, default).ReturnsForAnyArgs(move.Task);
 
         var sleep = _coordinator.PauseForSleepAsync(isBusy: what == "opens");
-        await Task.Delay(50, Ct);
+        await Waits.Until(() => sleep.IsCompleted || Moves > 0, "the move down, or the end");
+        await Task.Delay(50, Ct); // it must not end while that move is on its way
         Assert.Equal(stops == 0, sleep.IsCompleted); // it waits for the move down
         move.SetResult();
         await sleep;

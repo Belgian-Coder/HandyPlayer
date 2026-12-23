@@ -632,7 +632,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         var id = (await _media.GetByPathAsync(path))!.Id;
         var folder = Path.GetDirectoryName(path)!;
 
-        await Task.Delay(20);
+        await Task.Delay(20); // so that the folder time after the delete is a later one
         File.Delete(path);
         foreach (var file in left.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(f => f is not ("old" or "folder")))
             FilePath(["lib", .. file.Split('/')]);
@@ -693,7 +693,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
         await Scan(rootId);
         Assert.NotNull(await _media.GetByPathAsync(Path.Combine(link, "a.mp4")));
-        await Task.Delay(20);
+        await Task.Delay(20); // so that the folder time after the delete is a later one
         File.Delete(file);
         await Scan(rootId);
         Assert.Null(await _media.GetByPathAsync(Path.Combine(link, "a.mp4")));
@@ -769,7 +769,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         var isBack = NextChange(watcher);
         if (goneAtTheStart)
         {
-            await Task.Delay(100);
+            await Task.Delay(100); // the folder stays gone for a moment
             Directory.CreateDirectory(folder);
         }
         else
@@ -802,8 +802,9 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         for (var i = 0; i < 12; i++)
         {
             if (watchers.ToArray() is [var first, ..]) fail.Invoke(watcher, [first, new ErrorEventArgs(new IOException("not supported"))]);
-            await Task.Delay(120);
+            await Task.Delay(120); // the errors come one after another, each after the retry
         }
+        await Waits.Until(() => Volatile.Read(ref scans) >= 1, "a scan");
         Assert.InRange(Volatile.Read(ref scans), 1, 5);
     }
 
@@ -844,10 +845,10 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         await changed;
 
         await new RemoveLibraryRootHandler(_roots, watcher, _media, new LibraryScanLock()).HandleAsync(new RemoveLibraryRootCommand(id));
-        await Task.Delay(200);
+        await Task.Delay(200); // messages of before the remove are over
         dispatcher.ClearReceivedCalls();
         FilePath("lib", "later.mp4");
-        await Task.Delay(200);
+        await Task.Delay(200); // no scan may come
         await dispatcher.DidNotReceive().SendAsync(Arg.Any<ScanLibraryCommand>(), Arg.Any<CancellationToken>());
     }
 

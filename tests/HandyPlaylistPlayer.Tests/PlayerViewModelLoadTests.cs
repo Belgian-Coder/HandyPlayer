@@ -76,17 +76,30 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     });
 
     /// <summary>For a state that a background loop brings: the UI thread of the tests runs only when pumped.</summary>
-    private async Task Until(Func<bool> condition)
+    private Task Until(Func<bool> condition, string what = "the player") =>
+        Waits.Until(condition, what, () => avalonia.RunOnUiThread(() => Dispatcher.UIThread.RunJobs()));
+
+    private Task LoadSent() =>
+        Until(() => _dispatcher.ReceivedCalls().Any(call => call.GetArguments()[0] is LoadMediaCommand), "the load");
+
+    /// <summary>A task of the UI thread ends only while that thread is pumped: awaiting it alone can hang.</summary>
+    private async Task Done(Task task)
     {
-        for (var i = 0; i < 100 && !condition(); i++) await Pump();
+        await Until(() => task.IsCompleted, "the end of the task");
+        await task;
     }
+
+    /// <summary>The volume of last time is read on another thread; until then a change of the volume is not saved.</summary>
+    private Task VolumeRestored() => Until(() => (bool)typeof(PlayerViewModel)
+        .GetField("_volumeRestored", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+        .GetValue(_player)!, "the volume of last time");
 
     private async Task Pump()
     {
         for (var i = 0; i < 6; i++)
         {
             avalonia.RunOnUiThread(() => Dispatcher.UIThread.RunJobs());
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+            await Task.Delay(10, TestContext.Current.CancellationToken); // lets other threads run; what must happen is waited for with Until
         }
     }
 
@@ -161,7 +174,8 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         var queue = new QueueService();
         CreateViewModel(queue);
         avalonia.RunOnUiThread(() => _ = _player.OpenVideoFileAsync(path));
-        for (var i = 0; i < 100 && queue.CurrentItem == null; i++) await Pump();
+        await Until(() => queue.CurrentItem != null && _dispatcher.ReceivedCalls().Any(call => call.GetArguments()[0] is LoadMediaCommand),
+            "the video to be loaded");
         await Pump();
         Assert.Equal(isInLibrary ? 1 : 0, queue.CurrentItem!.Video.Id);
         await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == path
@@ -182,7 +196,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Pump();
         _coordinator.StopCount.Returns(1);
         slow.SetResult(null);
-        for (var i = 0; i < 100 && !open.IsCompleted; i++) await Pump();
+        await Until(() => open.IsCompleted, "the end of the open");
         Assert.True(open.IsCompletedSuccessfully);
         Assert.Null(queue.CurrentItem);
     }
@@ -234,7 +248,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     {
         _tracks = [new("audio", 1, "", "en", "", true), new("sub", 1, "", "en", "", true)];
         await PlayFromAQueue();
-        await Task.Delay(600, TestContext.Current.CancellationToken); // they are read again after a moment
+        await Until(() => Waits.Calls(_mpv, nameof(IVideoPlayer.GetTracks)) >= 2, "the second read of the tracks"); // that must change nothing
         await Pump();
 
         Assert.Equal((1, 1), (_player.SelectedAudioTrack?.Id, _player.SelectedSubtitleTrack?.Id));
@@ -427,7 +441,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             Task removed = null!;
             avalonia.RunOnUiThread(() => removed = _player.RemoveGoneFromQueueAsync());
             await Pump();
-            await removed;
+            await Done(removed);
             await Pump();
 
             Assert.Equal(9, _player.OverrideControls.CurrentVideoId);
@@ -491,11 +505,14 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     {
         _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == "player_volume"), Arg.Any<CancellationToken>()).Returns("0.3");
         CreateViewModel();
+        await VolumeRestored();
         await Pump();
         Assert.Equal(0.3, _player.Volume, 3);
 
         avalonia.RunOnUiThread(() => _player.Volume = 0.6);
-        await Task.Delay(1200, TestContext.Current.CancellationToken);
+        await Until(() => Waits.Calls(_dispatcher, "SendAsync") > 0 && _dispatcher.ReceivedCalls()
+            .Any(call => call.GetArguments()[0] is SaveSettingCommand { Key: "player_volume" }), "the saved volume");
+        await Task.Delay(200, TestContext.Current.CancellationToken); // saved once, not once more
         await Pump();
 
         await _dispatcher.Received(1).SendAsync(new SaveSettingCommand("player_volume", "0.6"), Arg.Any<CancellationToken>());
@@ -510,7 +527,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         var queue = new QueueService();
         CreateViewModel(queue);
         avalonia.RunOnUiThread(() => { queue.Enqueue([Item(1), Item(2)]); queue.JumpTo(0); });
-        for (var i = 0; i < 20 && !_player.ErrorText.Contains("skipped"); i++) await Pump();
+        await Until(() => _player.ErrorText.Contains("skipped"), "the name of the skipped video");
 
         Assert.Equal(2, queue.CurrentItem?.Video.Id);
         Assert.Contains("skipped", _player.ErrorText);
@@ -530,6 +547,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         CreateViewModel(queue);
         await Pump();
         avalonia.RunOnUiThread(() => { queue.Enqueue(what == "last" ? [Item(1)] : [Item(1), Item(2)]); queue.JumpTo(0); });
+        await LoadSent();
         for (var i = 0; i < 5; i++) await Pump();
         if (what == "last")
         {
@@ -537,6 +555,8 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             for (var i = 0; i < 5; i++) await Pump();
         }
 
+        await Until(() => queue.CurrentItem?.Video.Id == 2 && (what != "warning" || _player.ErrorText.Contains("speed limit")),
+            "the next video, and its warning");
         Assert.Equal(2, queue.CurrentItem?.Video.Id);
         Assert.DoesNotContain("skipped", _player.ErrorText);
         if (what == "warning") Assert.Contains("speed limit", _player.ErrorText);
@@ -547,7 +567,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     public async Task ANewHighestVolume_WhileMuted_IsKeptForTheNextStart()
     {
         CreateViewModel();
-        await Pump();
+        await VolumeRestored();
         avalonia.RunOnUiThread(() =>
         {
             _player.Volume = 0.4;
@@ -570,6 +590,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _dispatcher.When(x => x.SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == "player_volume"), Arg.Any<CancellationToken>()))
             .Do(_ => onWindowThread = Avalonia.Threading.Dispatcher.UIThread.CheckAccess());
         CreateViewModel();
+        await VolumeRestored();
         await Pump();
         Assert.Equal(0, _player.Volume);
 
@@ -578,7 +599,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         avalonia.RunOnUiThread(() => _player.HandleToggleMute());
         Task closing = null!;
         avalonia.RunOnUiThread(() => closing = _player.SaveVolumeAsync()); // at once, as when the app closes
-        await closing;
+        await Done(closing);
 
         await _dispatcher.Received(1).SendAsync(new SaveSettingCommand("player_volume", "-0.2"), Arg.Any<CancellationToken>());
         Assert.False(onWindowThread);
@@ -649,11 +670,12 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             _player.OverrideControls.RangeMax = 50;
             newer = _player.OverrideControls.SaveSettingsAsync();
         });
-        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Until(() => !written.IsEmpty, "the first write");
+        await Task.Delay(300, TestContext.Current.CancellationToken); // the newer one must wait for it
         Assert.Single(written);
 
         first.SetResult(default);
-        await Task.WhenAll(older, newer);
+        await Done(Task.WhenAll(older, newer));
         Assert.Equal(2, written.Count);
         Assert.Contains("\"RangeMax\":50", written.Last());
     }
@@ -699,7 +721,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
 
         Assert.False(atClose.IsCompleted);
         written.SetResult(default);
-        await Task.WhenAll(first, atClose);
+        await Done(Task.WhenAll(first, atClose));
     }
 
     /// <summary>Another video's script with the same name and size was taken for the moved one: Delete then deleted it.</summary>
@@ -878,6 +900,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             _player.LoadNextItemPaused = true;
             queue.JumpTo(0);
         });
+        await Until(() => _player.CurrentVideoPath == "/v/2.mp4", "the next video");
         await Pump();
 
         Assert.Equal("/v/2.mp4", _player.CurrentVideoPath);
@@ -930,7 +953,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             _media.ClearReceivedCalls();
             saving = _player.SaveProgressAsync();
         });
-        await saving;
+        await Done(saving);
         await _media.Received(1).SaveLastPositionAsync(1, 123_000);
         _media.ClearReceivedCalls();
 
@@ -950,7 +973,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         var saving = Task.CompletedTask;
 
         avalonia.RunOnUiThread(() => saving = _player.SaveProgressAsync());
-        await saving;
+        await Done(saving);
 
         await _media.DidNotReceive().SaveLastPositionAsync(Arg.Any<int>(), Arg.Any<long?>());
         saved.SetResult(null);
@@ -988,7 +1011,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             done = _player.UseScriptAsync("/v/other.funscript");
         });
         await Pump();
-        await done;
+        await Done(done);
 
         await _dispatcher.Received(1).SendAsync(new LoadMediaCommand("/v/1.mp4", "/v/other.funscript"), Arg.Any<CancellationToken>());
         await _dispatcher.Received(1).SendAsync(new SeekCommand(42_000), Arg.Any<CancellationToken>());
@@ -1018,7 +1041,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _coordinator.State.Returns(after);
         hold.SetResult(Unit.Value);
         await Pump();
-        await done;
+        await Done(done);
 
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
         await _dispatcher.Received(after == PlaybackState.Paused ? 1 : 0).SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
@@ -1046,11 +1069,11 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _coordinator.StopCount.Returns(1);
         _coordinator.State.Returns(PlaybackState.Paused);
         offset.SetResult(null);
-        await Pump();
+        await LoadSent();
         _coordinator.State.Returns(PlaybackState.Stopped);
         hold.SetResult(Unit.Value);
         await Pump();
-        await done;
+        await Done(done);
 
         await _dispatcher.Received(1).SendAsync(Arg.Is<SeekCommand>(c => c.PositionMs == 42_000), Arg.Any<CancellationToken>());
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
@@ -1074,7 +1097,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         _coordinator.IsPatternMode.Returns(true);
         hold.SetResult(Unit.Value);
         await Pump();
-        await done;
+        await Done(done);
 
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<SeekCommand>(), Arg.Any<CancellationToken>());
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
@@ -1100,7 +1123,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
 
         again.SetResult(Unit.Value);
         await Pump();
-        await done;
+        await Done(done);
         await _dispatcher.Received(1).SendAsync(new SeekCommand(123_000), Arg.Any<CancellationToken>());
         await _dispatcher.Received(1).SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
     }
@@ -1244,7 +1267,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Pump();
         avalonia.RunOnUiThread(() => slow.SetResult(new Pairing { VideoFileId = 1, ScriptFileId = 7, OffsetMs = -120 }));
         await Pump();
-        await late;
+        await Done(late);
 
         Assert.Equal(0, _player.OverrideControls.OffsetMs);
     }
@@ -1254,7 +1277,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         var done = Task.CompletedTask;
         avalonia.RunOnUiThread(() => done = _player.UseScriptAsync(path));
         await Pump();
-        await done;
+        await Done(done);
     }
 
     [Fact]
@@ -1429,9 +1452,9 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
                 _coordinator, NullLogger<SettingsViewModel>.Instance);
             settings.StartCalibrationCommand.Execute(null);
         });
-        await Task.Delay(1700, TestContext.Current.CancellationToken);
+        await Task.Delay(1700, TestContext.Current.CancellationToken); // an elapsed time under test: the first stroke is over
         avalonia.RunOnUiThread(() => settings.OnCalibrationTick(null, EventArgs.Empty));
-        await Pump();
+        await Until(() => api.Movements >= 2, "the second stroke");
         avalonia.RunOnUiThread(() => settings.EndCalibration(moveToBottom: false));
 
         Assert.Equal("0.6 0.2", string.Join(' ', api.Moves.Take(2).Select(body =>
@@ -1500,7 +1523,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             Assert.Equal(PlayerViewModel.StopMissingText, _player.BannerText);
 
             answer.SetResult();
-            await stop;
+            await Done(stop);
             await Until(() => _player.BannerText == "");
             Assert.Equal("", _player.BannerText);
             await handy.DisconnectAsync();
@@ -1577,11 +1600,11 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         CreateViewModel();
         var hold = HoldLoad(1);
         Select(Item(1));
-        await Pump();
+        await LoadSent();
         Assert.True(_player.IsLoading);
 
         hold.SetResult(Unit.Value);
-        await Pump();
+        await Until(() => !_player.IsLoading, "the end of the load");
 
         Assert.False(_player.IsLoading);
     }
@@ -1600,6 +1623,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             _media.FindByFilenameAsync("1.mp4", false).Returns([new MediaItem { Id = 2, FullPath = path, Filename = "1.mp4", Extension = ".mp4", FileSize = 5 }]);
 
             Select(item);
+            await LoadSent();
             await Pump();
 
             await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == path), Arg.Any<CancellationToken>());
@@ -1646,7 +1670,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (DelayMs > 0) await Task.Delay(DelayMs, ct);
+            if (DelayMs > 0) await Task.Delay(DelayMs, ct); // a slow connection, on purpose
             var path = request.RequestUri!.AbsolutePath;
             if (HoldStop != null && path.EndsWith("/stop", StringComparison.Ordinal)) await HoldStop;
             if (path.EndsWith("/hdsp/xpt", StringComparison.Ordinal))

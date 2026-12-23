@@ -322,7 +322,7 @@ public sealed class PlayerViewModelOffsetTests : IClassFixture<AvaloniaTestFixtu
             Dispatcher.UIThread.RunJobs();
         });
 
-        await Task.Delay(150, TestContext.Current.CancellationToken);
+        await Task.Delay(150, TestContext.Current.CancellationToken); // no move may be sent
         Assert.DoesNotContain(requests, r => r.EndsWith("/hdsp/xpt", StringComparison.Ordinal));
     }
 

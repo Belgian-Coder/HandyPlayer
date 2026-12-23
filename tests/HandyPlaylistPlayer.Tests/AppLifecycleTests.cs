@@ -21,6 +21,7 @@ public class AppLifecycleTests
 
         AppShutdown.Run(coordinator,
             () => throw new InvalidOperationException("calibration"),
+            // The second one hangs on purpose.
             [() => throw new InvalidOperationException("queue"), () => Task.Delay(Timeout.Infinite, TestContext.Current.CancellationToken)],
             () => { disposed = true; return Task.CompletedTask; }, () => false);
 
@@ -94,7 +95,7 @@ public class AppLifecycleTests
     [InlineData(false)]
     public void Shutdown_WaitsLonger_OnlyForADeviceThatCanStillMove(bool moves)
     {
-        var stopped = Task.Delay(moves ? 1000 : 0, CancellationToken.None);
+        var stopped = Task.Delay(moves ? 1000 : 0, CancellationToken.None); // the time the device takes, under test
         var clock = System.Diagnostics.Stopwatch.StartNew();
 
         AppShutdown.WaitForTheDevice(Task.CompletedTask, () => !stopped.IsCompleted, TimeSpan.FromMilliseconds(50), TimeSpan.FromSeconds(30));

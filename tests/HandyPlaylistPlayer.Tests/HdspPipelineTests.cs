@@ -121,9 +121,7 @@ public class HdspPipelineTests
         using var engine = new StreamingTickEngine(player, device, TestScript, pipeline, logger, tickRateMs: 10);
         await engine.StartAsync(TestContext.Current.CancellationToken);
 
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (sent.IsEmpty && DateTime.UtcNow < deadline)
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Waits.Until(() => !sent.IsEmpty, "the first send");
         await Task.Delay(100, TestContext.Current.CancellationToken); // room for any (wrong) extra sends
         await engine.StopAsync();
 
