@@ -72,7 +72,7 @@ public partial class SettingsViewModel : ObservableObject
     // Sync calibration
     [ObservableProperty] private bool _isCalibrationRunning;
     [ObservableProperty] private double _calibrationIndicatorTop = 90; // 0=top, 180=bottom
-    [ObservableProperty] private string _calibrationStatusText = ConnectFirst;
+    [ObservableProperty] private string _calibrationStatusText = ConnectFirst + " " + HowToCalibrate;
     private const string ConnectFirst = "Connect the device first.";
     private const string HowToCalibrate = "If the device is late, click +. If it is early, click -.";
     /// <summary>For the Connect button of the Calibration tab.</summary>
@@ -80,7 +80,7 @@ public partial class SettingsViewModel : ObservableObject
 
     partial void OnIsDeviceConnectedChanged(bool value)
     {
-        if (!IsCalibrationRunning) CalibrationStatusText = value ? HowToCalibrate : ConnectFirst;
+        if (!IsCalibrationRunning) CalibrationStatusText = value ? HowToCalibrate : ConnectFirst + " " + HowToCalibrate;
     }
     private DispatcherTimer? _calibrationTimer;
     private Stopwatch? _calibrationStopwatch;
