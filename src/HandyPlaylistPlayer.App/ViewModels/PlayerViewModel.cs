@@ -598,7 +598,7 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>The video that played is no longer in the queue: stop it and the device, and forget it.</summary>
     private async Task CloseRemovedVideoAsync()
     {
-        var load = ++_loadVersion; // a load that still runs must not play
+        _loadVersion++; // a load that still runs must not play
         // Takes position and watch time now: stopping goes back to 0, and that must not be saved.
         var saving = SaveProgressAsync();
         _mediaJustEnded = false;
@@ -617,7 +617,7 @@ public partial class PlayerViewModel : ObservableObject
             if (!pattern)
             {
                 await Stop();
-                if (load == _loadVersion) await UnloadPictureAsync(); // no other video was chosen meanwhile
+                if (_queue.CurrentItem == null) await UnloadPictureAsync(); // no other video was chosen meanwhile
             }
         }
         await saving;
@@ -885,7 +885,8 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var isCurrentlyPlaying = IsRunning(_coordinator.State);
-            if (!isCurrentlyPlaying && !IsLoading && CurrentVideoPath.Length == 0 && !_coordinator.IsPatternMode)
+            // A load of a removed video still runs: Play must not wait for it and then start it.
+            if (!isCurrentlyPlaying && (!IsLoading || _queue.CurrentItem == null) && CurrentVideoPath.Length == 0 && !_coordinator.IsPatternMode)
             {
                 if (_queue.Items.Count > 0) _queue.Next(byUser: true); // filled in the library, nothing opened yet
                 else StatusText = "Open a video first";

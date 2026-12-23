@@ -874,6 +874,44 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     }
 
     [Fact]
+    public async Task ClearingTheQueue_WhileTheRemovalStillStops_StillUnloadsThePicture()
+    {
+        var queue = await PlayFromAQueue();
+        var stopping = new TaskCompletionSource<Unit>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.SendAsync(Arg.Any<StopPlaybackCommand>(), Arg.Any<CancellationToken>()).Returns(stopping.Task);
+
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Remove(0);
+            queue.Clear();
+        });
+        stopping.SetResult(default);
+        await Until(() => Waits.Calls(_mpv, nameof(IVideoPlayer.StopAsync)) > 0, "the unload");
+    }
+
+    /// <summary>Play during the load of a video that was removed brought the video and its script back.</summary>
+    [Fact]
+    public async Task Play_DuringTheLoadOfARemovedVideo_DoesNothing()
+    {
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        HoldLoad(1);
+        avalonia.RunOnUiThread(() =>
+        {
+            queue.Enqueue([Item(1)]);
+            queue.JumpTo(0);
+        });
+        await Pump();
+        avalonia.RunOnUiThread(() => queue.Remove(0));
+        await Pump();
+
+        avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
+        await Pump();
+
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task SavingAnEmptyQueue_SaysSo()
     {
         var panel = new QueuePanelViewModel(new QueueService(), _dispatcher);
