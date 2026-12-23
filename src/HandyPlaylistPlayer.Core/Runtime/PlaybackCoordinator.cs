@@ -145,8 +145,13 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         _deviceBackend.ConnectionStateChanged += OnDeviceStateChanged;
     }
 
+    private volatile bool _isVideoForgotten;
+
+    public void ForgetVideo() => _isVideoForgotten = true;
+
     public async Task LoadAsync(string videoPath, string? scriptPath, CancellationToken ct = default)
     {
+        _isVideoForgotten = false;
         if (_mediaPlayer == null) throw new InvalidOperationException("Media player not set");
 
         _logger.LogInformation("LoadAsync: video={Video}, script={Script}", videoPath, scriptPath ?? "(none)");
@@ -402,6 +407,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         await _loadLock.WaitAsync();
         _loadLock.Release();
         if (!IsLatest(intent)) return;
+        if (_pattern == null && _isVideoForgotten) return; // also a Play that waited for a pattern that was stopped
         _isEmergencyStopped = false;
 
         if (_pattern is { } pattern)

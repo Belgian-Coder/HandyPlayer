@@ -355,7 +355,8 @@ public partial class PlayerViewModel : ObservableObject
 
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (!_isSeeking)
+                // Not for a removed video: a place that was on its way would come back
+                if (!_isSeeking && (CurrentVideoPath.Length > 0 || _coordinator.IsPatternMode))
                 {
                     SeekPosition = posMs;
                     _seekedInPattern = false;
@@ -614,6 +615,7 @@ public partial class PlayerViewModel : ObservableObject
             _currentScriptFileId = 0;
             OverrideControls.CurrentVideoId = 0;
             OverrideControls.CurrentScriptId = 0;
+            _coordinator.ForgetVideo(); // Play must not bring it back, also not after a pattern
             if (!pattern)
             {
                 await Stop();
@@ -632,6 +634,7 @@ public partial class PlayerViewModel : ObservableObject
         SeekPosition = 0;
         SeekMaximum = 100;
         TimeDisplay = "00:00 / 00:00";
+        LoopStartMs = LoopEndMs = null;
     }
 
     private async Task LoadPlayerUiSettingsAsync()

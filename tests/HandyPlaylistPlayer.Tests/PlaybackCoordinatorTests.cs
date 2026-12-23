@@ -455,6 +455,20 @@ public class PlaybackCoordinatorTests
         Assert.Equal([true, false], reports);
     }
 
+    /// <summary>Play after the video was taken from the queue brought it back, and the device followed its script.</summary>
+    [Fact]
+    public async Task Play_AfterTheVideoWasForgotten_StartsNothing()
+    {
+        await LoadScriptAsync();
+        RaiseConnection(DeviceConnectionState.Connected);
+        _coordinator.ForgetVideo();
+
+        await _coordinator.PlayAsync();
+
+        await _backend.DidNotReceive().StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        Assert.NotEqual(PlaybackState.Playing, _coordinator.State);
+    }
+
     [Fact]
     public async Task Disconnect_WhilePlayWaitsForTheScript_DoesNotStartTheDevice()
     {

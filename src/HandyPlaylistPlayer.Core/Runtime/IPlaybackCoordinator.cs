@@ -44,6 +44,8 @@ public interface IPlaybackCoordinator
     event EventHandler<string>? MediaFailed;
 
     Task LoadAsync(string videoPath, string? scriptPath, CancellationToken ct = default);
+    /// <summary>The loaded video was taken away: Play does nothing until another one is loaded. A pattern goes on.</summary>
+    void ForgetVideo();
 
     /// <summary>
     /// Pre-parse and pre-upload the next script in the background.

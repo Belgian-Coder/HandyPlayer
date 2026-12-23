@@ -849,12 +849,16 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             _media.ClearReceivedCalls();
             _player.OverrideControls.Presets.Add(new Preset { Id = 2, PlaylistId = 5, RangeMax = 60 });
             _player.OverrideControls.ApplyPlaylistPreset(5);
+            _player.LoopStartMs = 1000;
             if (clear) queue.Clear();
             else queue.Remove(0);
         });
         await Pump();
         _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 0L); // stopping goes back to 0
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 123_000L); // one that was on its way
         await Pump();
+        _coordinator.Received(1).ForgetVideo();
+        Assert.Null(_player.LoopStartMs);
 
         await _dispatcher.Received(1).SendAsync(Arg.Any<StopPlaybackCommand>(), Arg.Any<CancellationToken>());
         await _media.Received(1).SaveLastPositionAsync(1, 123_000);
