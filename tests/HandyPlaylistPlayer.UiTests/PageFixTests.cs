@@ -52,12 +52,15 @@ public sealed class PageFixTests(UiFixture ui)
         int Shown() => d.Window.GetVisualDescendants().OfType<Border>().Count(b => b.Classes.Contains("skeleton") && b.IsEffectivelyVisible);
         try
         {
-            (vm.IsEmpty, vm.IsScanning) = (true, true);
-            UiDriver.Pump();
-            Assert.NotEqual(0, Shown());
-            vm.IsEmpty = false;
-            UiDriver.Pump();
-            Assert.Equal(0, Shown());
+            // Set again on each look: the page can still be coming in, and its load ends at any moment.
+            bool Look(bool isEmpty)
+            {
+                (vm.IsEmpty, vm.IsScanning) = (isEmpty, true);
+                UiDriver.Pump();
+                return Shown() > 0;
+            }
+            await d.WaitUntilAsync(() => Look(isEmpty: true), "placeholders for an empty library");
+            await d.WaitUntilAsync(() => !Look(isEmpty: false), "none behind the videos");
         }
         finally { (vm.IsEmpty, vm.IsScanning) = (empty, scanning); }
         await d.ClickAsync("Nav.NowPlaying");
