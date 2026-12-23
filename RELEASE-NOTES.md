@@ -21,8 +21,8 @@ no new dependencies.
 - The question before you delete a video says that its history and its places in playlists go too.
 - The menu of the queue acts on the video you click on, also when you selected several.
 - Removing a preset and resetting the shortcuts ask first.
-- A pattern ends when the device is disconnected or switched off. Before, it started again by itself at the
-  next connection.
+- A pattern ends when you disconnect, or when the app gives up reconnecting. Before, it started again by
+  itself at the next connection.
 - Duplicates have "Show in Library", and the Script column names the script file when you point at it.
 - Closing the app is up to 2 seconds faster.
 

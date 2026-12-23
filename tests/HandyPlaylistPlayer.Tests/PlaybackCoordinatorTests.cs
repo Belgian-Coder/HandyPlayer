@@ -1322,7 +1322,7 @@ public class PlaybackCoordinatorTests
         Assert.Equal(PlaybackState.Stopped, _coordinator.State);
     }
 
-    /// <summary>After Disconnect, or the Handy switched off, a later connection moved the device again, without Play.</summary>
+    /// <summary>After Disconnect, or when the reconnect gave up, a later connection moved the device again, without Play.</summary>
     [Theory]
     [InlineData(DeviceConnectionState.Disconnected)]
     [InlineData(DeviceConnectionState.Error)]
@@ -1348,5 +1348,27 @@ public class PlaybackCoordinatorTests
         RaiseConnection(DeviceConnectionState.Connected);
         await Task.Delay(200, TestContext.Current.CancellationToken);
         await _backend.DidNotReceive().SendPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The pattern was not stopped yet: it was still being sent to the device.</summary>
+    [Fact]
+    public async Task APattern_ThatStillLoads_EndsWhenTheDeviceIsGone()
+    {
+        var sending = new TaskCompletionSource();
+        _backend.SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>()).Returns(sending.Task);
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        var stops = _coordinator.StopCount;
+        var load = _coordinator.LoadPatternAsync(new FunscriptDocument
+        {
+            Actions = [new FunscriptAction(0, 0), new FunscriptAction(30_000, 100)]
+        });
+
+        RaiseConnection(DeviceConnectionState.Disconnected);
+        sending.SetResult();
+        await load;
+
+        Assert.NotEqual(stops, _coordinator.StopCount); // by this, whoever loaded it does not play it
+        Assert.False(_coordinator.IsPatternMode);
     }
 }
