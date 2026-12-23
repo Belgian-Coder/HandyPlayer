@@ -1,3 +1,17 @@
+# HandyPlayer 1.1.17
+
+Stopping the device is more certain. No new dependencies.
+
+## New in 1.1.17
+
+- A pattern ends when the connection to the device is lost, also for a moment. Before, the device could go on
+  with it after you switched it off and on.
+- Changing to another connection key stops the old device at once.
+- A stop that could not arrive is tried again in two more cases.
+- A video that you move and rename into a folder that you then add keeps its pair, history and places in
+  playlists.
+- A question window has its own Emergency Stop button while something moves.
+
 # HandyPlayer 1.1.16
 
 Renaming a video is now safe at any moment, and Settings says what it does in plain words. This version has

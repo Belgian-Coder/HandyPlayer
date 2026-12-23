@@ -118,10 +118,12 @@ public class HandyApiClient : IDeviceBackend
         {
             // Another device: nothing of the old one counts for it.
             CancelReconnect();
+            CancelLateStop(); // a stop that arrives for the old one says nothing about the next one
             if (_deviceMayMove && _httpClient is { } oldDevice)
             {
                 _movingKeys[old] = true;
-                _ = KeepStoppingAsync(oldDevice, () => _connectionKey != old, oldKey: old, CancellationToken.None);
+                _connectionKey = key; // first: the stop below starts at once and ends when the old key is back
+                _ = KeepStoppingAsync(oldDevice, () => _connectionKey != old, oldKey: old, CancellationToken.None, _playsInFlight);
                 _httpClient = null;
             }
             BeginStop();
@@ -274,7 +276,8 @@ public class HandyApiClient : IDeviceBackend
     private void FailConnect(int disconnects)
     {
         if (!EndConnect(DeviceConnectionState.Error, disconnects)) return;
-        if (_reconnectPaused || (_deviceMayMove && _lastStopFailed)) TryAutoReconnect(alsoAfterError: true);
+        // IsStopMissing: also a stop that went out before its play, and that nothing else sends again.
+        if (_reconnectPaused || (_deviceMayMove && _lastStopFailed) || IsStopMissing) TryAutoReconnect(alsoAfterError: true);
     }
 
     private int _disconnects;
@@ -657,21 +660,25 @@ public class HandyApiClient : IDeviceBackend
         _ = KeepStoppingAsync(client, () => _deviceMayMove, oldKey: null, cts.Token);
     }
 
-    private async Task KeepStoppingAsync(HttpClient client, Func<bool> needed, string? oldKey, CancellationToken ct)
+    /// <param name="oldPlays">The plays of the old device that have no answer yet: the server can take one after a stop.</param>
+    private async Task KeepStoppingAsync(HttpClient client, Func<bool> needed, string? oldKey, CancellationToken ct,
+        int[]? oldPlays = null)
     {
         try
         {
             for (var i = 0; i < LateStopTries; i++)
             {
-                await Task.Delay(LateStopDelay, ct);
+                if (i > 0 || oldKey == null) await Task.Delay(LateStopDelay, ct); // another key: nothing was tried yet
                 if (!needed()) return;
                 try
                 {
+                    var early = oldPlays != null && Volatile.Read(ref oldPlays[0]) > 0;
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     timeout.CancelAfter(StopTimeout);
                     using var response = await client.PutAsync("hssp/stop", null, timeout.Token);
                     if (HandyApiException.FromResponse(response, await response.Content.ReadAsStringAsync(timeout.Token)) != null) continue;
                     _logger.LogInformation("The late HSSP stop arrived");
+                    if (early) continue; // and once more after the answer of that play
                     if (oldKey != null) _movingKeys.TryRemove(oldKey, out _);
                     else if (!ct.IsCancellationRequested) StopArrived(() => true);
                     return;

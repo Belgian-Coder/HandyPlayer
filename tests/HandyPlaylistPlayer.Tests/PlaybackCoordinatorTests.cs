@@ -1326,6 +1326,7 @@ public class PlaybackCoordinatorTests
     [Theory]
     [InlineData(DeviceConnectionState.Disconnected)]
     [InlineData(DeviceConnectionState.Error)]
+    [InlineData(DeviceConnectionState.Connecting)] // lost for a moment, for example switched off and on again
     public async Task APattern_EndsWhenTheDeviceIsGone(DeviceConnectionState gone)
     {
         _backend.IsStreamingMode.Returns(true);

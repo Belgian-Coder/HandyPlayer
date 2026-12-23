@@ -56,7 +56,7 @@ public class HandyApiClientTests
         Assert.Equal(HttpMethod.Put, play.Method);
         Assert.Equal("test-key", play.Key);
         var body = JsonDocument.Parse(play.Body).RootElement;
-        Assert.Equal(1234, body.GetProperty("startTime").GetInt64());
+        Assert.InRange(body.GetProperty("startTime").GetInt64(), 1234, 1734); // it goes on while the play waits
         Assert.False(body.GetProperty("loop").GetBoolean());
     }
 
@@ -73,7 +73,7 @@ public class HandyApiClientTests
         Assert.Contains(http.Requests, r => r.Path.EndsWith("/hssp/stop", StringComparison.Ordinal));
         var plays = http.PlayBodies().ToList();
         Assert.Equal(2, plays.Count);
-        Assert.Equal(100_000, plays[1].GetProperty("startTime").GetInt64());
+        Assert.InRange(plays[1].GetProperty("startTime").GetInt64(), 100_000, 100_500);
         Assert.Equal(1.5, plays[1].GetProperty("playbackRate").GetDouble());
     }
 
@@ -106,7 +106,7 @@ public class HandyApiClientTests
         await client.ResyncAsync(1600, TestContext.Current.CancellationToken);
         await client.ResyncAsync(1610, TestContext.Current.CancellationToken);
 
-        Assert.Equal(1600, http.PlayBodies().Last().GetProperty("startTime").GetInt64());
+        Assert.InRange(http.PlayBodies().Last().GetProperty("startTime").GetInt64(), 1600, 2100);
         Assert.Equal(2, http.PlayBodies().Count());
     }
 

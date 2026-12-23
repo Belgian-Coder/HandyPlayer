@@ -29,6 +29,7 @@ public class DeviceSafetyTests
     {
         public ConcurrentQueue<string> Commands { get; } = new();
         public volatile bool TimeFails;
+        public Func<string, bool>? Unreachable { get; set; } // by connection key
         public Func<Task>? OnTime { get; set; }
         public string LastPlay { get; private set; } = "";
 
@@ -40,6 +41,8 @@ public class DeviceSafetyTests
                 ? $"mode:{JsonDocument.Parse(body).RootElement.GetProperty("mode").GetInt32()}"
                 : path[(path.LastIndexOf('/') + 1)..];
             Commands.Enqueue(command);
+            if (Unreachable?.Invoke(request.Headers.GetValues("X-Connection-Key").First()) == true)
+                throw new HttpRequestException("no network");
             if (command == "play") LastPlay = body;
             if (command == "time" && OnTime is { } onTime) await onTime();
             var reply = command switch
@@ -387,6 +390,73 @@ public class DeviceSafetyTests
         Assert.False(await client.ConnectAsync(Ct));
 
         Assert.Equal(DeviceConnectionState.Error, client.ConnectionState); // no endless reconnect with a key that may be wrong
+    }
+
+    /// <summary>The old device went on for the five seconds before the first stop.</summary>
+    [Fact]
+    public async Task AnotherKey_WhileTheDeviceMoves_StopsTheOldOneAtOnce_AndAgainAfterAPlayThatWasOnItsWay()
+    {
+        var play = new TaskCompletionSource<string>();
+        var api = new FakeApi(command => command == "play" ? play.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        client.LateStopDelay = TimeSpan.FromMilliseconds(400);
+        Assert.True(await client.ConnectAsync(Ct));
+        var starting = client.StartPlaybackAsync(0, Ct);
+        await WaitFor(() => api.Count("play") == 1, "the play");
+        api.Commands.Clear();
+
+        client.SetConnectionKey("another-key");
+
+        await Task.Delay(100, Ct);
+        Assert.Equal(1, api.Count("stop"));
+        play.SetResult(Ok); // the server takes it after that stop
+        await starting;
+        api.Commands.Clear();
+        await WaitFor(() => api.Count("stop") > 0, "a stop after that play");
+    }
+
+    /// <summary>A stop that was still being tried for the other device said that this one is still too.</summary>
+    [Fact]
+    public async Task AnotherKey_EndsTheStopsThatCountForTheOneBefore()
+    {
+        var down = "";
+        var api = new FakeApi { Unreachable = key => down.Contains(key) };
+        var client = Create(api, HandyProtocol.HSSP);
+        client.LateStopDelay = TimeSpan.FromMilliseconds(300);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        down = "test-key";
+        client.SetConnectionKey("second-key"); // the first one never gets its stop
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        down = "test-key second-key";
+        await client.DisconnectAsync();
+        await Task.Delay(150, Ct); // the stops that go on for the second one are now ahead of those of the switch
+        client.SetConnectionKey("test-key"); // back to the first one, which may still move
+
+        down = "test-key";
+        await Task.Delay(700, Ct);
+
+        Assert.True(client.IsDeviceMoving);
+    }
+
+    /// <summary>The stop went out before the play was answered, and then the connect failed: nothing tried again.</summary>
+    [Fact]
+    public async Task AFailedConnect_AfterAStopThatWentBeforeThePlay_SendsTheStopAgain()
+    {
+        var play = new TaskCompletionSource<string>();
+        var api = new FakeApi(command => command == "play" ? play.Task : Task.FromResult(Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        _ = client.StartPlaybackAsync(0, Ct);
+        await WaitFor(() => api.Count("play") == 1, "the play");
+        await client.DisconnectAsync();
+        api.TimeFails = true;
+        Assert.False(await client.ConnectAsync(Ct));
+        api.Commands.Clear();
+
+        await WaitFor(() => api.Count("stop") > 0, "the stop");
+        await client.DisconnectAsync();
     }
 
     [Theory]
