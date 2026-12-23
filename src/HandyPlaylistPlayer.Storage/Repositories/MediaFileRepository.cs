@@ -458,6 +458,8 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             WHERE script_file_id = @target
               AND EXISTS (SELECT 1 FROM pairings p WHERE p.script_file_id = @id AND p.video_file_id = pairings.video_file_id AND p.is_manual = 1);
             UPDATE OR IGNORE pairings SET script_file_id = @target WHERE script_file_id = @id;
+            UPDATE OR IGNORE saved_offsets SET video_file_id = @target WHERE video_file_id = @id;
+            UPDATE OR IGNORE saved_offsets SET script_file_id = @target WHERE script_file_id = @id;
             DELETE FROM media_files WHERE id = @id;
             """;
         var pId = cmd.Parameters.Add("@id", SqliteType.Integer);

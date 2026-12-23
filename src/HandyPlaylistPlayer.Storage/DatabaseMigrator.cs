@@ -142,6 +142,39 @@ public class DatabaseMigrator(DatabaseConfig config, ILogger<DatabaseMigrator> l
                 await has.ExecuteNonQueryAsync();
             }
         }
+
+        // An offset belongs to a video and a script, also while they are not paired. Triggers keep it, so no read of
+        // the pairs sees it, and an older version keeps it up to date too.
+        await using (var offsets = connection.CreateCommand())
+        {
+            offsets.CommandText = """
+                CREATE TABLE IF NOT EXISTS saved_offsets (
+                    video_file_id  INTEGER NOT NULL REFERENCES media_files(id) ON DELETE CASCADE,
+                    script_file_id INTEGER NOT NULL REFERENCES media_files(id) ON DELETE CASCADE,
+                    offset_ms      INTEGER NOT NULL,
+                    PRIMARY KEY (video_file_id, script_file_id));
+                INSERT OR IGNORE INTO saved_offsets SELECT video_file_id, script_file_id, offset_ms FROM pairings WHERE offset_ms <> 0;
+                CREATE TRIGGER IF NOT EXISTS offset_changed AFTER UPDATE OF offset_ms ON pairings BEGIN
+                    DELETE FROM saved_offsets WHERE video_file_id = NEW.video_file_id AND script_file_id = NEW.script_file_id;
+                    INSERT INTO saved_offsets VALUES (NEW.video_file_id, NEW.script_file_id, NEW.offset_ms);
+                END;
+                CREATE TRIGGER IF NOT EXISTS offset_moved AFTER UPDATE OF video_file_id, script_file_id ON pairings WHEN NEW.offset_ms <> 0 BEGIN
+                    DELETE FROM saved_offsets WHERE video_file_id = NEW.video_file_id AND script_file_id = NEW.script_file_id;
+                    INSERT INTO saved_offsets VALUES (NEW.video_file_id, NEW.script_file_id, NEW.offset_ms);
+                END;
+                CREATE TRIGGER IF NOT EXISTS offset_back_moved AFTER UPDATE OF video_file_id, script_file_id ON pairings WHEN NEW.offset_ms = 0 BEGIN
+                    UPDATE pairings SET offset_ms = COALESCE((SELECT offset_ms FROM saved_offsets
+                        WHERE video_file_id = NEW.video_file_id AND script_file_id = NEW.script_file_id), 0)
+                    WHERE id = NEW.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS offset_back AFTER INSERT ON pairings WHEN NEW.offset_ms = 0 BEGIN
+                    UPDATE pairings SET offset_ms = COALESCE((SELECT offset_ms FROM saved_offsets
+                        WHERE video_file_id = NEW.video_file_id AND script_file_id = NEW.script_file_id), 0)
+                    WHERE id = NEW.id;
+                END;
+                """;
+            await offsets.ExecuteNonQueryAsync();
+        }
     }
 }
 

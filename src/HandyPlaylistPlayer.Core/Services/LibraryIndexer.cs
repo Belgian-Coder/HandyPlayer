@@ -33,7 +33,9 @@ public class LibraryIndexer(
         var before = await ReadLibraryAsync();
         if (await ReadRootAsync(root, roots, before, progress, ct) is not { } scanned) return;
         // Content of another video is here now: only the scan of everything can tell where each one went.
-        if (root.IsEnabled && scanned.Deferred.Concat(scanned.Held).Any(f => RowsWithContentOf(before, f).Any(r => r.FullPath != f.FullPath)))
+        // So does a video with another time beside other folders: its old content can be in one of them.
+        if (root.IsEnabled && (scanned.Deferred.Concat(scanned.Held).Any(f => RowsWithContentOf(before, f).Any(r => r.FullPath != f.FullPath))
+            || roots.Count(r => r.IsEnabled) > 1 && scanned.Deferred.Any(f => before.VideoAt.TryGetValue(f.FullPath, out var old) && !IsSameTime(old, f))))
         {
             await ScanAllAsync(progress, ct);
             return;
@@ -122,10 +124,11 @@ public class LibraryIndexer(
         foreach (var file in files)
         {
             if (RowsWithContentOf(before, file).Take(2).ToList() is not [var row] || row.FullPath == file.FullPath) continue;
-            if (files.Count(f => f.FileSize == file.FileSize && IsSameTime(f, file)) > 1) continue;
+            if (files.Count(f => f.FileSize == row.FileSize && IsSameTime(f, row)) > 1) continue;
             // A plain rename is left to the passes below. A folder that was not read says nothing about its videos.
             if (!changed.Contains(file.FullPath) && !changed.Contains(row.FullPath)) continue;
-            if (scanned.All(s => s.Root.Id != row.LibraryRootId) || (!changed.Contains(row.FullPath) && fileSystem.File.Exists(row.FullPath))) continue;
+            if (scanned.Find(s => s.Root.Id == row.LibraryRootId) is not { } read) continue;
+            if (!changed.Contains(row.FullPath) && !IsSeenToBeGone(read, row.FullPath)) continue;
             moves.Add((row.Id, file));
         }
         if (moves.Count == 0 || !before.Scripts.All(IsUnchanged)) return;
@@ -136,6 +139,10 @@ public class LibraryIndexer(
         held.RemoveAll(moved.Contains);
         logger.LogInformation("{Count} videos are at another path; their data went with them", moves.Count);
     }
+
+    /// <summary>Not when it can be in a folder that was not read, or on a drive that is away.</summary>
+    private bool IsSeenToBeGone(ScannedRoot read, string path) => !fileSystem.File.Exists(path) && !IsUnderAnyDirectory(path, read.UnreadableDirs)
+        && !IsOnAGoneDrive(fileSystem, fileSystem.Path.GetDirectoryName(path), read.Root, f => read.InUse.Contains(FolderKey(f)));
 
     private bool IsUnchanged(MediaItem row) => SizeOf(row.FullPath) == row.FileSize && HasTimeOf(row.FullPath, row);
 

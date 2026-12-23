@@ -132,6 +132,19 @@ public sealed class FileIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ANewFileTakesTheOldName_AndOnlyThatFolderIsScanned()
+    {
+        await Two();
+        File.Move(At("a.mp4"), At("other", "c.mp4"));
+        Write("a.mp4", "something else entirely", 4);
+
+        await Indexer().ScanRootAsync((await _media.GetByPathAsync(At("a.mp4")))!.LibraryRootId);
+
+        Assert.Equal(1, await Place(At("other", "c.mp4")));
+        Assert.Null(await Place(At("a.mp4")));
+    }
+
+    [Fact]
     public async Task ACopy_LeavesTheDataWithTheOriginal()
     {
         await Two();
