@@ -402,6 +402,21 @@ public sealed class MissingRowTests : IAsyncLifetime
         Assert.Equal(kept, Assert.Single(queue.Items).Video.Id);
     }
 
+    [Fact]
+    public async Task AMissingVideo_IsNotCountedAsPaired()
+    {
+        var video = Write("lib", "clip.mp4", "clip");
+        var script = Write("lib", "chosen.funscript", "chosen");
+        await Scan();
+        var id = (await Row(video)).Id;
+        await _pairings.UpsertAsync(id, (await Row(script)).Id, isManual: true);
+        File.Delete(video);
+
+        await Scan();
+
+        Assert.DoesNotContain(id, await _pairings.GetPairedVideoIdsAsync());
+    }
+
     /// <summary>A library of 1.1.23: the version is the newest one already, and the column is not there.</summary>
     [Fact]
     public async Task TheColumnIsAddedToALibraryOfTheSameSchemaVersion()
