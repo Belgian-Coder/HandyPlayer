@@ -64,6 +64,11 @@ public partial class AutoPairingEngine(
                         OffsetMs = savedOffset
                     });
                 }
+                // A pair with an offset that the user saved stays when no rule finds it (any more): else the offset is lost.
+                else if (existing is { OffsetMs: not 0 })
+                {
+                    newPairings.Add(existing);
+                }
             }
 
             ct.ThrowIfCancellationRequested();
@@ -87,6 +92,9 @@ public partial class AutoPairingEngine(
 
     [GeneratedRegex(@"[(\[](?:part\s*)?(\d{1,3})[)\]]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NumberInBrackets();
+
+    private static string? NumberOf(string name) =>
+        NumberInBrackets().Match(name) is { Success: true } match ? match.Groups[1].Value.TrimStart('0') : null;
 
     /// <summary>
     /// Matching indexes built once per pairing run. All lookups keep "first script in list order wins",
@@ -162,11 +170,9 @@ public partial class AutoPairingEngine(
         private static MediaItem? First(List<MediaItem>? scripts, string videoFilename)
         {
             if (scripts == null) return null;
-            var number = NumberInBrackets().Match(videoFilename) is { Success: true } match ? match.Groups[1].Value.TrimStart('0') : null;
-            if (number == null) return scripts[0];
+            if (NumberOf(videoFilename) is not { } number) return scripts[0];
             // The one with the number of the video goes before one without a number.
-            string? Of(MediaItem s) => NumberInBrackets().Match(s.Filename) is { Success: true } other ? other.Groups[1].Value.TrimStart('0') : null;
-            return scripts.FirstOrDefault(s => Of(s) == number) ?? scripts.FirstOrDefault(s => Of(s) == null);
+            return scripts.FirstOrDefault(s => NumberOf(s.Filename) == number) ?? scripts.FirstOrDefault(s => NumberOf(s.Filename) == null);
         }
 
         private void BuildNormalizedIndexes()
@@ -220,14 +226,17 @@ public partial class AutoPairingEngine(
         var normalizedVideo = normalizer.Normalize(video.Filename + video.Extension);
         var sameFolderNorm = scripts.FindNormalizedSameFolder(videoDir, normalizedVideo, video.Filename);
         // "Movie.funscript" is for "Movie.mp4" when that is there too, and only then for "Movie.extended.mp4".
-        var isOfAnother = sameFolderNorm != null && videoNames.Contains((videoDir, sameFolderNorm.Filename));
+        // Nor is "Scene.funscript" for "Scene (2)" when a "Scene (2).funscript" is somewhere else.
+        var isOfAnother = sameFolderNorm != null && (videoNames.Contains((videoDir, sameFolderNorm.Filename))
+            || NumberOf(video.Filename) != null && NumberOf(sameFolderNorm.Filename) == null);
         if (sameFolderNorm != null && !isOfAnother)
             return (sameFolderNorm, 0.9);
 
         // A name without a letter, such as "01", says too little for another folder, unless one video and one script in
         // the whole library have it.
-        var elsewhere = normalizedVideo.Length == 0 || normalizedVideo.Any(char.IsLetter)
-            || scripts.HasOnlyOne(normalizedVideo) && videosNamed.Value.GetValueOrDefault(normalizedVideo) == 1;
+        var elsewhere = normalizedVideo.Any(char.IsLetter) || (normalizedVideo.Length == 0
+            ? video.Filename.Any(char.IsLetter) // nothing remains of "180" or "360"
+            : scripts.HasOnlyOne(normalizedVideo) && videosNamed.Value.GetValueOrDefault(normalizedVideo) == 1);
 
         // The same name in another folder, for example a folder with all scripts
         if (elsewhere && scripts.FindSameNameAnywhere(video) is { } sameName)

@@ -79,6 +79,9 @@ public partial class OverrideControlsViewModel : ObservableObject
     private bool _isRestored;
     private string _savedJson = "";
     private bool _isSaving;
+    private Task _writing = Task.CompletedTask;
+    /// <summary>The range and speed limit of the last time could not be read.</summary>
+    internal bool RestoreFailed { get; private set; }
 
     /// <summary>
     /// A range and a speed limit were gone after a restart, and the device moved further and faster than the user had chosen.
@@ -103,7 +106,9 @@ public partial class OverrideControlsViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "The script settings of the last time could not be read");
-            _isRestored = true;
+            // Not restored: then nothing is saved over them. Unreadable text is replaced at the next change.
+            _isRestored = ex is JsonException;
+            RestoreFailed = true;
         }
     }
 
@@ -128,11 +133,17 @@ public partial class OverrideControlsViewModel : ObservableObject
     private string SettingsJson() => JsonSerializer.Serialize(new SavedSettings(Now(SelectedPreset?.Id ?? 0), _beforePlaylist, _ofPlaylist));
 
     /// <summary>Saves what is different since the last time. Also called when the app closes.</summary>
-    internal async Task SaveSettingsAsync()
+    internal Task SaveSettingsAsync()
     {
-        if (!_isRestored || SettingsJson() is var json && json == _savedJson) return;
+        // The same as the last one: wait for that write, if it still runs.
+        if (!_isRestored || SettingsJson() is var json && json == _savedJson) return _writing;
         var before = _savedJson;
         _savedJson = json;
+        return _writing = WriteAsync(json, before);
+    }
+
+    private async Task WriteAsync(string json, string before)
+    {
         // Closing the app waits for this on the UI thread, so the rest must not need that thread.
         try { await Task.Run(() => _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ScriptSettings, json))).ConfigureAwait(false); }
         catch (Exception ex)

@@ -13,13 +13,14 @@ public static class QueueExtensions
         if (ids.Count == 0) return;
         var there = (await Task.Run(() => library.GetByIdsAsync(ids))).Select(m => m.Id).ToHashSet();
         foreach (var item in queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToList())
-            if (await library.FindMovedAsync(item.Video) is { } moved) // its drive has another letter now, or it was moved
+            if (await library.FindMovedAsync(item.Video, rowIsGone: true) is { } moved) // moved, or copied and the old folder removed
             {
                 item.Video = moved;
                 there.Add(moved.Id);
                 // Its script moved with it: else Delete from Disk in the queue would leave that file behind.
                 // Only with the same time too: two small scripts of one name and size can be of different videos.
-                if (item.Script is { Id: > 0 } script && await library.FindMovedAsync(script) is { } movedScript
+                if (item.Script is { Id: > 0 } script
+                    && await library.FindMovedAsync(script, rowIsGone: await library.GetByIdAsync(script.Id) == null) is { } movedScript
                     && LibraryIndexer.IsSameTime(movedScript, script)) item.Script = movedScript;
             }
         var gone = queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToHashSet();

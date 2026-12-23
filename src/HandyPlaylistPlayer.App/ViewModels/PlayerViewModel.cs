@@ -275,6 +275,7 @@ public partial class PlayerViewModel : ObservableObject
         _handyClient = handyClient;
         _mpvAdapter = mpvAdapter;
         OverrideControls = overrideControls;
+        _ = WarnWhenScriptSettingsWereNotReadAsync();
         // A user-driven offset change (slider, nudge, preset with an offset) pins the offset:
         // the adaptive RTT loop must not overwrite an explicit user choice. Programmatic applications
         // go through ApplyOffset, which sets the pin state explicitly and suppresses this handler.
@@ -1603,6 +1604,14 @@ public partial class PlayerViewModel : ObservableObject
     {
         try { await _mediaFileRepo.SaveDurationAsync(video.Id, video.FileSize, durationMs); }
         catch (Exception ex) { _logger.LogWarning(ex, "Failed to save the length of video {Id}", video.Id); }
+    }
+
+    /// <summary>Without them the device uses its whole range at any speed, so the user must know.</summary>
+    private async Task WarnWhenScriptSettingsWereNotReadAsync()
+    {
+        await OverrideControls.SettingsRestored;
+        if (OverrideControls.RestoreFailed)
+            ErrorText = "The range and speed limit of the last time could not be read. Check them under Script before you play.";
     }
 
     private void ShowError(Exception ex, string context)

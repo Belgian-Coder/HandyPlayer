@@ -90,6 +90,46 @@ public class AutoPairingEngineTests
         Assert.Equal(pairs, count);
     }
 
+    /// <summary>A newer rule finds no pair any more: the offset that the user saved for it was deleted with it.</summary>
+    [Fact]
+    public async Task APairWithASavedOffset_Stays_WhenNoRuleFindsIt()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/hd", "123456"), MakeVideo(2, "/4k", "123456")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/scripts", "123456")]);
+        _pairingRepo.GetAllPairingsAsync().Returns(new Dictionary<int, Pairing>
+        {
+            [1] = new() { VideoFileId = 1, ScriptFileId = 3, OffsetMs = 120, Confidence = 0.7 },
+            [2] = new() { VideoFileId = 2, ScriptFileId = 3, Confidence = 0.7 },
+        });
+        List<(int, int, int)> pairs = [];
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId, x.OffsetMs))]));
+        await _engine.RunPairingAsync();
+        Assert.Equal([(1, 3, 120)], pairs);
+    }
+
+    [Fact]
+    public async Task ANumberedVideo_TakesItsOwnScriptElsewhere_BeforeTheOneWithoutANumberBesideIt()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", "Scene 1080p"), MakeVideo(2, "/videos", "Scene (2)")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/videos", "Scene"), MakeScript(4, "/scripts", "Scene (2)")]);
+        List<(int, int)> pairs = [];
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
+        await _engine.RunPairingAsync();
+        Assert.Equal([(1, 3), (2, 4)], pairs.Order());
+    }
+
+    /// <summary>"180" is left out of a name as a tag, so nothing remains of it: it says as little as "01".</summary>
+    [Fact]
+    public async Task ANameOfWhichNothingRemains_IsNotPairedAcrossFolders()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/a", "180"), MakeVideo(2, "/d", "180")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/b", "180")]);
+        var count = -1;
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => count = p.Count));
+        await _engine.RunPairingAsync();
+        Assert.Equal(0, count);
+    }
+
     /// <summary>A script of its own folder goes before one with exactly the same name in another folder.</summary>
     [Fact]
     public async Task TheScriptBesideTheVideo_GoesFirst()

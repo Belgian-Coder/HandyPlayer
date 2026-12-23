@@ -434,6 +434,63 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         finally { File.Delete(file); File.Delete(script); File.Delete(opened); }
     }
 
+    /// <summary>The library was copied to another drive and the old folder removed: the copies were not found.</summary>
+    [Fact]
+    public async Task AQueuedVideo_WhoseRowIsGone_TakesTheCopy_WhileTheOldFileIsStillThere()
+    {
+        var old = Path.GetTempFileName();
+        var copy = Path.GetTempFileName();
+        try
+        {
+            var queue = new QueueService();
+            var item = Item(1);
+            item.Video.FullPath = old;
+            item.Video.FileSize = 5;
+            queue.Enqueue([item]);
+            _media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
+            _media.FindByFilenameAsync(item.Video.Filename, false).Returns([new MediaItem { Id = 9, FullPath = copy, Filename = item.Video.Filename, Extension = item.Video.Extension, FileSize = 5 }]);
+
+            await queue.RemoveGoneAsync(_media);
+
+            Assert.Equal(9, Assert.Single(queue.Items).Video.Id);
+        }
+        finally { File.Delete(old); File.Delete(copy); }
+    }
+
+    /// <summary>The range and the speed limit were not read: the defaults must not be saved over them.</summary>
+    [Fact]
+    public async Task ScriptSettingsThatCannotBeRead_AreNotOverwritten_AndItIsSaid()
+    {
+        _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<string?>(new IOException("locked")));
+        CreateViewModel();
+        await Pump();
+
+        avalonia.RunOnUiThread(() => _player.OverrideControls.RangeMax = 70);
+        await _player.OverrideControls.SaveSettingsAsync();
+
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>());
+        Assert.Contains("speed limit", _player.ErrorText);
+    }
+
+    /// <summary>Closing waited for nothing while the write of a moment ago was still on its way.</summary>
+    [Fact]
+    public async Task SavingTheScriptSettingsAgain_WaitsForTheWriteThatRuns()
+    {
+        var written = new TaskCompletionSource<HandyPlaylistPlayer.Core.Dispatching.Unit>();
+        _dispatcher.SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>()).Returns(written.Task);
+        CreateViewModel();
+        await Pump();
+        avalonia.RunOnUiThread(() => _player.OverrideControls.RangeMax = 70);
+
+        var first = _player.OverrideControls.SaveSettingsAsync();
+        var atClose = _player.OverrideControls.SaveSettingsAsync();
+
+        Assert.False(atClose.IsCompleted);
+        written.SetResult(default);
+        await Task.WhenAll(first, atClose);
+    }
+
     /// <summary>Another video's script with the same name and size was taken for the moved one: Delete then deleted it.</summary>
     [Theory]
     [InlineData(0, true)]

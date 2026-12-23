@@ -9,6 +9,11 @@ Small fixes. No new dependencies.
 - Relocate also works for a renamed file that a scan already found, and the queue follows it.
 - A video named only by a number gets a script from another folder only when both are the only ones with that number.
 - Statistics: the column that shows how long you watched is called "Time Watched".
+- After the app starts, the restored queue does not play by itself when you pressed stop meanwhile or the video of
+  last time is gone, and it does not replace a pattern.
+- A saved offset stays when a scan no longer finds its pair by name.
+- A queued video stays when you copy your library elsewhere and remove the old folder.
+- When the saved range and speed limit cannot be read, the app says so and does not save over them.
 - Settings say that changing the theme resets your own colors, and on a Mac which video settings have no effect.
 
 # HandyPlayer 1.1.18

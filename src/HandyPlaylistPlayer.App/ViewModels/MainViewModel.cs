@@ -166,11 +166,11 @@ public partial class MainViewModel : ObservableObject
     internal async Task RestoreQueueOnStartupAsync(int delayMs = 1000)
     {
         var failed = false;
+        var stops = _coordinator.StopCount; // before any wait: a stop from now on must hold the video back
         try
         {
             await Task.Delay(delayMs); // Let UI settle and settings load
             await _playerViewModel.OverrideControls.SettingsRestored; // the range and speed limit go first
-            var stops = _coordinator.StopCount;
 
             var restoreEnabled = await _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.RestoreQueueOnStartup));
             if (restoreEnabled != "true") return;
@@ -207,10 +207,14 @@ public partial class MainViewModel : ObservableObject
 
                 // Open the item that was active when the app was last closed, and play it only when it was playing.
                 // PlayerViewModel listens to CurrentItemChanged and loads it.
-                if (currentIndex >= 0)
+                // Not over a pattern that was started meanwhile: the queue is there, and nothing is opened.
+                if (currentIndex >= 0 && !_coordinator.IsPatternMode
+                    && _patternModeViewModel?.PlayPatternCommand.IsRunning != true)
                 {
                     _playerViewModel.LoadNextItemPaused = root.TryGetProperty("WasPlaying", out var playing) && !playing.GetBoolean()
-                        || _coordinator.StopCount != stops; // stopped during the lookup
+                        || _coordinator.StopCount != stops // stopped meanwhile
+                        // The video of then is gone: another one must not start by itself.
+                        || currentIndex >= videoIds.Count || !mediaMap.ContainsKey(videoIds[currentIndex]);
                     // Videos that are gone must not move the position: count those before it that are still there.
                     var index = videoIds.Take(currentIndex).Count(mediaMap.ContainsKey);
                     // Shuffle can be on already, and then the videos came in another order.

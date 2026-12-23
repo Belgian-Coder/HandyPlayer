@@ -790,6 +790,42 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     /// <summary>The data went to another number, and the queue kept the old one: Play said "File not found".</summary>
+    /// <summary>Emergency Stop before the queue came back, the active video gone, and a pattern started at once.</summary>
+    [Theory]
+    [InlineData("stopped")]
+    [InlineData("gone")]
+    [InlineData("pattern")]
+    public void RestoredQueue_DoesNotPlayByItself(string what)
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>
+            {
+                [SettingKeys.RestoreQueueOnStartup] = "true",
+                [SettingKeys.QueueState] = """{"VideoIds":[1,2],"CurrentIndex":1,"WasPlaying":true}""",
+            });
+            var media = Substitute.For<IMediaFileRepository>();
+            media.GetByIdsAsync(default!).ReturnsForAnyArgs(what == "gone" ? [Queued(1).Video] : [Queued(1).Video, Queued(2).Video]);
+            var queue = new QueueService();
+            var stopCount = 0;
+            var coordinator = Substitute.For<IPlaybackCoordinator>();
+            coordinator.StopCount.Returns(_ => stopCount);
+            coordinator.IsPatternMode.Returns(what == "pattern");
+            var player = ViewModelTestHelpers.CreatePlayer(dispatcher, ViewModelTestHelpers.CreateHandy());
+            var main = new MainViewModel(player, CreateLibraryVm().Vm, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher, media, queue,
+                new LibraryWatcher(Substitute.For<ILibraryRootRepository>(), dispatcher, NullLogger<LibraryWatcher>.Instance),
+                coordinator, NullLogger<MainViewModel>.Instance);
+
+            var restore = main.RestoreQueueOnStartupAsync(50);
+            if (what == "stopped") stopCount = 1; // while it still waits
+            WaitFor(restore);
+
+            if (what == "pattern") Assert.Null(queue.CurrentItem);
+            else Assert.True(player.LoadNextItemPaused);
+            Assert.NotEmpty(queue.Items);
+        });
+    }
+
     [Theory]
     [InlineData(9)]
     [InlineData(7)] // no scan found it yet: the same number with the new path
