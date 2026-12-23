@@ -509,6 +509,44 @@ public class HandyApiClientTests
         Assert.Contains(text, HandyPlaylistPlayer.App.ViewModels.PlayerViewModel.CouldNotConnectText(problem), StringComparison.Ordinal);
     }
 
+    /// <summary>A range that the user narrowed on the Handy was opened to full strokes by every HSSP connect.</summary>
+    [Theory]
+    [InlineData(HandyProtocol.HSSP, 0)]
+    [InlineData(HandyProtocol.HDSP, 2)] // the app sends positions itself: they need the full range
+    public async Task OnlyStreaming_ResetsTheStrokeRange_AtAConnectAndAReconnect(HandyProtocol protocol, int resets)
+    {
+        var isDown = false;
+        var ranges = 0;
+        var http = new ScriptedHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Put && path.EndsWith("/slide", StringComparison.Ordinal)) Interlocked.Increment(ref ranges);
+            if (isDown && (path.EndsWith("/hssp/setup", StringComparison.Ordinal) || path.EndsWith("/hdsp/xpt", StringComparison.Ordinal)))
+                throw new HttpRequestException("drop");
+            var reply = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
+                : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? """{"time":1700000000000}""" : """{"result":0}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) });
+        });
+        var client = new HandyApiClient(Substitute.For<IScriptHostingService>(), new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(protocol);
+        Assert.True(await client.ConnectAsync(TestContext.Current.CancellationToken));
+
+        isDown = true;
+        var states = new ConcurrentQueue<DeviceConnectionState>();
+        client.ConnectionStateChanged += (_, state) => states.Enqueue(state);
+        for (var i = 0; i < 3 && states.IsEmpty; i++)
+        {
+            if (protocol == HandyProtocol.HDSP) await client.SendPositionAsync(50, 100, TestContext.Current.CancellationToken);
+            else await Record.ExceptionAsync(() => client.SetupScriptAsync(new FunscriptDocument { Actions = [new(0, 0)] }, TestContext.Current.CancellationToken));
+        }
+        await Waits.Until(() => states.Contains(DeviceConnectionState.Connected), "the reconnect");
+
+        Assert.Equal(resets, Volatile.Read(ref ranges));
+        await client.DisconnectAsync();
+    }
+
     private sealed class ScriptedHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
         : HttpMessageHandler
     {

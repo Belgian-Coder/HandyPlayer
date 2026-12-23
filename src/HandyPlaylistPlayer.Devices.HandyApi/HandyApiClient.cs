@@ -252,10 +252,6 @@ public class HandyApiClient : IDeviceBackend
             // Set device mode and slide range in parallel
             var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
             var modeTask = SetModeAsync(_httpClient, mode, ct);
-            // Reset slide range to full 0-100 so our position values map correctly.
-            // Other apps may have narrowed the range; without this reset, HDSP positions
-            // get physically remapped into a tiny band (e.g. 80-100), making it look like
-            // the device is "stuck at the top".
             var slideTask = ResetSlideRangeAsync(ct);
             await Task.WhenAll(modeTask, slideTask);
             _logger.LogInformation("Device mode set to {Mode} ({Protocol})", mode, _protocol);
@@ -1277,9 +1273,14 @@ public class HandyApiClient : IDeviceBackend
         _logger.LogInformation("Slide range set to {Min}-{Max}", min, max);
     }
 
-    /// <summary>A refused range only narrows the stroke, so it must not fail the whole connection.</summary>
+    /// <summary>
+    /// Only for HDSP: a range that another app narrowed would squeeze the positions that the app sends into a small band.
+    /// In HSSP the device plays the script itself, and its range is the only one the user has: the app's does not apply.
+    /// A refused reset only narrows the stroke, so it must not fail the whole connection.
+    /// </summary>
     private async Task ResetSlideRangeAsync(CancellationToken ct)
     {
+        if (_protocol != HandyProtocol.HDSP) return;
         try { await SetSlideRangeAsync(0, 100, ct); }
         catch (HandyApiException ex) { _logger.LogWarning(ex, "Device refused the full slide range"); }
     }
