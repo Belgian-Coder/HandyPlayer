@@ -1,3 +1,18 @@
+# HandyPlayer 1.1.25
+
+## New in 1.1.25
+
+- Videos keep their saved place and history after name swaps and renames. This works only when no script file changed.
+- A chosen script replaces the automatic one at once. A saved offset returns when its pair returns.
+- A video such as Clip (2) of another length no longer gets the script of Clip.
+- Pause and Stop no longer wait for a slow video player. With Intiface/HDSP the running stroke still finishes.
+- Stop is no longer held up while the app saves during a scan. Settings says when a setting could not be saved.
+- A message says why the Handy stays still after a restart or its mode button.
+- Statistics no longer shows 0m when video lengths are not known yet.
+- Counts say 1 item instead of 1 items. Playlist search is greyed out until you choose a playlist.
+
+Not tried on a real device.
+
 # HandyPlayer 1.1.24
 
 ## New in 1.1.24
