@@ -263,6 +263,25 @@ public sealed class LibraryMovesTests : IAsyncLifetime
     }
 
     /// <summary>Two videos with the same size and time: nobody can say which one got the new name.</summary>
+    /// <summary>A video renamed in one library folder took over the data of one deleted in another: same size, same time.</summary>
+    [Fact]
+    public async Task ARenamedVideo_DoesNotTakeTheData_OfADeletedOneInAnotherFolder()
+    {
+        Write("one/a.mp4");
+        Write("two/b.mp4", "b video");
+        Write("two/keep.mp4", "another one", 5); // an empty folder counts as a drive that is gone
+        await Root("one");
+        await Root("two");
+        await Indexer.ScanAllAsync(ct: TestContext.Current.CancellationToken);
+        await _media.SaveLastPositionAsync((await Row("two/b.mp4"))!.Id, 1234);
+
+        File.Move(At("one/a.mp4"), At("one/c.mp4"));
+        File.Delete(At("two/b.mp4"));
+        await Indexer.ScanAllAsync(ct: TestContext.Current.CancellationToken);
+
+        Assert.Null((await Row("one/c.mp4"))!.LastPositionMs);
+    }
+
     [Fact]
     public async Task WhenItIsNotClearWhichVideoItWas_NoneGivesItsData()
     {

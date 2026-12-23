@@ -1,3 +1,12 @@
+# HandyPlayer 1.1.21
+
+Small fixes. No new dependencies.
+
+## New in 1.1.21
+
+- A scan no longer gives the data of a deleted video to one that was renamed in another library folder.
+- A video takes a script without a number before one with a number, such as "Scene (2)".
+
 # HandyPlayer 1.1.20
 
 Small fixes. No new dependencies.
