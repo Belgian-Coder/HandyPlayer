@@ -1819,8 +1819,10 @@ public partial class SettingsViewModel : ObservableObject
         var playlistKeys = new List<object>(); // the same order
         if (root.TryGetProperty("Playlists", out var playlists))
         {
-            var known = new Dictionary<(string, string, string?, string?), int>();
-            foreach (var x in await _playlistRepo.GetAllAsync()) known.TryAdd((x.Name, x.Type, x.FolderPath, x.FilterJson), x.Id);
+            // Playlists can have one name: the second one in the file is the second one here, so none is merged or doubled.
+            var known = (await _playlistRepo.GetAllAsync()).OrderBy(x => x.Id)
+                .ToLookup(x => (x.Name, x.Type, x.FolderPath, x.FilterJson), x => x.Id);
+            var seen = new Dictionary<(string, string, string?, string?), int>();
             foreach (var p in playlists.EnumerateArray())
             {
                 var name = p.GetProperty("Name").GetString() ?? "Imported";
@@ -1829,17 +1831,19 @@ public partial class SettingsViewModel : ObservableObject
                 var filter = p.TryGetProperty("FilterJson", out var fj) && fj.ValueKind != JsonValueKind.Null ? fj.GetString() : null;
                 var key = (name, type, folder, filter);
                 var place = playlistIds.Count;
+                var nth = seen.GetValueOrDefault(key);
+                seen[key] = nth + 1;
                 playlistIds.Add(null);
-                playlistKeys.Add(key);
-                steps.Add(async () =>
-                {
-                    if (!known.TryGetValue(key, out var id)) // importing twice must not double the playlists
+                playlistKeys.Add((key, nth));
+                if (known[key].Skip(nth).Take(1).ToList() is [var have]) // importing twice must not double the playlists
+                    playlistIds[place] = have;
+                else
+                    steps.Add(async () =>
                     {
-                        known[key] = id = await _playlistRepo.CreateAsync(name, type, folder);
+                        var id = await _playlistRepo.CreateAsync(name, type, folder);
                         if (filter != null) await _playlistRepo.UpdateFilterAsync(id, filter);
-                    }
-                    playlistIds[place] = id;
-                });
+                        playlistIds[place] = id;
+                    });
             }
         }
 
@@ -1849,7 +1853,10 @@ public partial class SettingsViewModel : ObservableObject
             // The same preset can exist once for every playlist. A file of an older version does not name the playlist.
             var stored = await _playlistRepo.GetAllAsync();
             var existing = (await _presetRepo.GetAllAsync()).Select(x => (Values: PresetKey(x),
-                Playlist: stored.Find(l => l.Id == x.PlaylistId) is { } own ? (object)(own.Name, own.Type, own.FolderPath, own.FilterJson) : null)).ToHashSet();
+                Playlist: stored.Find(l => l.Id == x.PlaylistId) is { } own
+                    ? (object)((own.Name, own.Type, own.FolderPath, own.FilterJson), stored.Count(l => l.Id < own.Id
+                        && (l.Name, l.Type, l.FolderPath, l.FilterJson) == (own.Name, own.Type, own.FolderPath, own.FilterJson)))
+                    : null)).ToHashSet();
             var values = existing.Select(x => x.Values).ToHashSet();
             foreach (var p in presets.EnumerateArray())
             {

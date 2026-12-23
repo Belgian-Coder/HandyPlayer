@@ -13,6 +13,7 @@ Small fixes. No new dependencies.
 - In HDSP mode, an old move is no longer sent again after a seek or after the end of the video.
 - The script of a removed video is no longer sent to the Handy at a later connect.
 - When a video that was moved cannot be deleted, its script is no longer deleted either.
+- Import Data keeps two playlists with the same name as two playlists.
 
 # HandyPlayer 1.1.21
 
