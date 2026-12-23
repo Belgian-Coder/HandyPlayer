@@ -450,7 +450,6 @@ public class LibraryIndexer(
         return contested.Select(g => g.Key).ToHashSet();
     }
 
-    /// <summary>Some drives keep the time of a file in steps of two seconds.</summary>
     /// <summary>The file of this row is at its path: the same size and time, so no other file with its name.</summary>
     public static bool IsStillThere(MediaItem row)
     {
@@ -459,6 +458,7 @@ public class LibraryIndexer(
             && IsSameTime(row, new MediaItem { FullPath = row.FullPath, Filename = row.Filename, Extension = row.Extension, ModifiedAt = file.LastWriteTimeUtc });
     }
 
+    /// <summary>Some drives keep the time of a file in steps of two seconds.</summary>
     public static bool IsSameTime(MediaItem a, MediaItem b) => a.ModifiedAt is { } x && b.ModifiedAt is { } y
         && (x.ToUniversalTime() - y.ToUniversalTime()).Duration() <= TimeSpan.FromSeconds(2);
 
@@ -669,13 +669,13 @@ public class LibraryIndexer(
         return (files, unreadableDirs, repeatedDirs, inUse);
     }
 
-    /// <summary>Null when the file is gone or cannot be read: that must not end the scan.</summary>
     private bool HasTimeOf(string path, MediaItem row)
     {
         try { return IsSameTime(row, new MediaItem { FullPath = path, Filename = "", Extension = "", ModifiedAt = fileSystem.FileInfo.New(path).LastWriteTimeUtc }); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    /// <summary>Null when the file is gone or cannot be read: that must not end the scan.</summary>
     private long? SizeOf(string path)
     {
         try { return fileSystem.FileInfo.New(path).Length; }
