@@ -97,6 +97,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public event EventHandler? ScriptSetupFailedChanged;
 
     private int _scriptSetupFailed;
+    private volatile bool _startRefused; // the device took the script, but does not play it
     public bool ScriptSetupFailed
     {
         get => Volatile.Read(ref _scriptSetupFailed) != 0;
@@ -156,7 +157,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         try
         {
             await StopCoreAsync();
-            ScriptSetupFailed = false;
+            ScriptSetupFailed = _startRefused = false;
             _deviceHasPatternRate = false;
             _ = _deviceBackend?.SetPlaybackRateAsync(PlaybackRate);
             _videoScript = null; // if loading fails, the previous script must not drive the device
@@ -318,7 +319,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             if (IsOvertaken()) return;
             await StopCoreAsync(rewind: false);
             if (IsOvertaken()) return;
-            ScriptSetupFailed = false;
+            ScriptSetupFailed = _startRefused = false;
             _pipeline.Reset();
             _pattern = new ActivePattern(pattern, new PatternClockMediaPlayer(pattern.DurationMs));
             if (IsOvertaken()) // a stop in this moment did not see it yet
@@ -361,7 +362,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             await _deviceBackend!.SetupScriptAsync(script, ct);
             _deviceScript = script;
-            ScriptSetupFailed = false;
+            ScriptSetupFailed = _startRefused;
             _logger.LogInformation("Script setup on device completed");
             return true;
         }
@@ -765,6 +766,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             for (var attempt = 1; IsDeviceReady; attempt++)
             {
                 if (await SetUpAndStartAsync(intent, sync.Token)) return;
+                // Once is no reason for a message: the next attempt comes soon.
+                if (attempt > 1 && DeviceHasScript && IsDeviceReady && DeviceShouldPlay && IsLatest(intent)) ScriptSetupFailed = _startRefused = true;
                 // While the video plays, go on: the internet can be away for longer. Otherwise the next play tries again.
                 if (attempt >= SyncAttempts && !(DeviceShouldPlay && IsLatest(intent))) return;
                 _syncWaits = true; // a play in this time begins a new sync
@@ -857,6 +860,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _logger.LogInformation("Starting device playback (HSSP) at {Position}ms (offset={Offset}ms)", pos, TransformSettings.OffsetMs);
             _place.Lose(); // the device plays the script itself
             await device.StartPlaybackAsync(pos);
+            ScriptSetupFailed = _startRefused = false;
             await StopIfNotWantedAsync(device, intent);
             return true;
         }
@@ -923,7 +927,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
         finally
         {
-            ScriptSetupFailed = false;
+            ScriptSetupFailed = _startRefused = false;
             _disconnecting = false;
         }
     }

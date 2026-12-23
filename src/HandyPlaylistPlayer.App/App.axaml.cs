@@ -157,6 +157,9 @@ public partial class App : Application
                 DataContext = Services.GetRequiredService<MainViewModel>()
             };
 
+            StartupProblem.KeepRunningWithoutTheDatabase(Avalonia.Threading.Dispatcher.UIThread,
+                error => StartupProblem.ShowDatabaseError(desktop.MainWindow, error, DataDir));
+
             var player = provider.GetRequiredService<PlayerViewModel>();
             _computerSleep = new ComputerSleep(provider.GetRequiredService<IPlaybackCoordinator>(), () => player.IsDeviceMoving || player.IsOpeningVideoOrScript
                 || provider.GetRequiredService<SettingsViewModel>().IsCalibrationRunning); // every pause ends it

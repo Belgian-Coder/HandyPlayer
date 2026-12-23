@@ -90,6 +90,7 @@ public class AutoPairingBenchmarks
         public Task SaveDurationAsync(int id, long? fileSize, long durationMs) => throw new NotSupportedException();
         public Task RenamePathAsync(int id, string newFullPath, int rootId) => throw new NotSupportedException();
         public Task MergeIntoAsync(int id, int targetId) => throw new NotSupportedException();
+        public Task MergeIntoAsync(IReadOnlyCollection<(int Id, int TargetId)> rows) => throw new NotSupportedException();
         public Task SaveLastPositionAsync(int id, long? positionMs) => throw new NotSupportedException();
         public Task UpdateFileHashAsync(int id, string hash) => throw new NotSupportedException();
         public Task RelocateAsync(int id, string newFullPath) => throw new NotSupportedException();

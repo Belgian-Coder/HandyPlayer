@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using HandyPlaylistPlayer.App;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.App.Views;
 using HandyPlaylistPlayer.Core;
@@ -582,6 +583,26 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
                            && save.Value.Contains(ids, StringComparison.Ordinal) && save.Value.Contains("\"WasPlaying\":false", StringComparison.Ordinal)))
                     await Task.Delay(10);
             }));
+        });
+    }
+
+    /// <summary>A full disk or a busy database behind a button ended the app.</summary>
+    [Fact]
+    public void ADatabaseErrorBehindAButton_ShowsAMessage_AndTheAppGoesOn()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var ui = Avalonia.Threading.Dispatcher.UIThread;
+            var shown = new List<int>();
+            StartupProblem.KeepRunningWithoutTheDatabase(ui, error => shown.Add(error.SqliteErrorCode));
+            var button = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(async () =>
+            {
+                await Task.Yield();
+                throw new Microsoft.Data.Sqlite.SqliteException("database or disk is full", 13);
+            });
+            button.Execute(null);
+            ui.RunJobs();
+            Assert.Equal([13], shown);
         });
     }
 

@@ -420,6 +420,26 @@ public class PlaybackCoordinatorTests
         Assert.Equal([true, false], reports);
     }
 
+    /// <summary>The device took the script and refused to play it: nothing moved, and nothing said why.</summary>
+    [Fact]
+    public async Task AStartThatTheDeviceRefuses_IsReported_UntilItWorks()
+    {
+        await LoadScriptAsync();
+        RaiseConnection(DeviceConnectionState.Connected);
+        var reports = new List<bool>();
+        _coordinator.ScriptSetupFailedChanged += (_, _) => { lock (reports) reports.Add(_coordinator.ScriptSetupFailed); };
+        _coordinator.SyncRetryDelay = TimeSpan.FromMilliseconds(20);
+        var tries = 0;
+        _backend.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ++tries < 5 ? Task.FromException(new HttpRequestException("refused")) : Task.CompletedTask);
+
+        await _coordinator.PlayAsync();
+        await Task.Delay(1000, TestContext.Current.CancellationToken);
+
+        Assert.Equal(5, tries);
+        Assert.Equal([true, false], reports);
+    }
+
     [Fact]
     public async Task Disconnect_WhilePlayWaitsForTheScript_DoesNotStartTheDevice()
     {

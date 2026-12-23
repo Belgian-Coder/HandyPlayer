@@ -38,12 +38,39 @@ internal static class StartupProblem
         return "HandyPlayer cannot start.";
     }
 
-    public static Window CreateWindow(Exception error, string dataDir)
+    public static Window CreateWindow(Exception error, string dataDir) => CreateWindow("HandyPlayer cannot start", Describe(error, dataDir), error);
+
+    /// <summary>
+    /// A button that could not use the database ended the app. The database is as it was before the click, so the app can go on.
+    /// Every other error still ends it: nobody knows in what state it is then.
+    /// </summary>
+    public static void KeepRunningWithoutTheDatabase(Avalonia.Threading.Dispatcher dispatcher, Action<SqliteException> show) =>
+        dispatcher.UnhandledException += (_, e) =>
+        {
+            if (e.Exception.GetBaseException() is not SqliteException error) return;
+            e.Handled = true;
+            Serilog.Log.Error(e.Exception, "The database could not be used");
+            show(error);
+        };
+
+    private static Window? _shown;
+
+    public static void ShowDatabaseError(Window owner, SqliteException error, string dataDir)
+    {
+        if (_shown != null || !owner.IsVisible) return; // one is enough
+        _shown = CreateWindow("HandyPlayer", "That did not work: HandyPlayer could not use its database. Nothing was changed.\n\n"
+            + "Try it again. If it keeps happening, check that the disk is not full and that no other program uses this file:\n"
+            + Path.Combine(dataDir, "handy.db"), error);
+        _shown.Closed += (_, _) => _shown = null;
+        _shown.Show(owner);
+    }
+
+    private static Window CreateWindow(string title, string text, Exception error)
     {
         var close = new Button { Content = "Close", IsDefault = true, IsCancel = true, MinWidth = 90, HorizontalAlignment = HorizontalAlignment.Right };
         var window = new Window
         {
-            Title = "HandyPlayer cannot start",
+            Title = title,
             Width = 560,
             SizeToContent = SizeToContent.Height,
             CanResize = false,
@@ -54,7 +81,7 @@ internal static class StartupProblem
                 Spacing = 16,
                 Children =
                 {
-                    new SelectableTextBlock { Text = Describe(error, dataDir), TextWrapping = TextWrapping.Wrap, FontSize = 14 },
+                    new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 14 },
                     new SelectableTextBlock { Text = $"Details: {error.GetBaseException().Message}", TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 },
                     close,
                 },

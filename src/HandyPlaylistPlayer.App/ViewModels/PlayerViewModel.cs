@@ -1545,7 +1545,7 @@ public partial class PlayerViewModel : ObservableObject
     };
     internal const string ConnectionLostText = "The connection with the Handy was lost. The app keeps trying; click Connect to try now.";
     internal const string ScriptNotOnDeviceText =
-        "The Handy did not take the script, so it does not move. Check your internet connection. HandyPlayer tries again while the video plays.";
+        "The Handy did not take or start the script, so it does not move. Check your internet connection. HandyPlayer tries again while the video plays.";
     private string? _deviceProblem;
 
     /// <summary>For another video or script. A lost connection stays lost, so that message stays.</summary>
