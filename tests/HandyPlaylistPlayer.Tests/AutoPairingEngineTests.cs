@@ -62,6 +62,34 @@ public class AutoPairingEngineTests
         Assert.Equal(hasSecond ? [(1, 3), (2, 4)] : [(1, 3)], pairs.Order());
     }
 
+    /// <summary>The script without a number came first in the list and went to "Scene (2)": the device made its moves.</summary>
+    [Fact]
+    public async Task TheScriptWithTheNumberOfTheVideo_GoesBeforeOneWithout()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/videos", "Scene (2) 1080p")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/videos", "Scene"), MakeScript(4, "/videos", "Scene (2)")]);
+        List<(int, int)> pairs = [];
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
+        await _engine.RunPairingAsync();
+        Assert.Equal([(1, 4)], pairs);
+    }
+
+    /// <summary>"01" says nothing: of two different scripts with that name in other folders, neither is guessed.</summary>
+    [Theory]
+    [InlineData(10, 20, false)]
+    [InlineData(10, 10, true)] // two copies of one script
+    public async Task ANameOfOnlyANumber_GetsNoneOfTwoDifferentScripts(long first, long second, bool pairs)
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/a", "01")]);
+        var scripts = new[] { MakeScript(3, "/b", "01"), MakeScript(4, "/c", "01") };
+        (scripts[0].FileSize, scripts[1].FileSize) = (first, second);
+        _mediaRepo.GetAllScriptsAsync().Returns([.. scripts]);
+        var count = -1;
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => count = p.Count));
+        await _engine.RunPairingAsync();
+        Assert.Equal(pairs ? 1 : 0, count);
+    }
+
     /// <summary>A script of its own folder goes before one with exactly the same name in another folder.</summary>
     [Fact]
     public async Task TheScriptBesideTheVideo_GoesFirst()

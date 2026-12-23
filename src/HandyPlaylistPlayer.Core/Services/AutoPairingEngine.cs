@@ -134,6 +134,10 @@ public partial class AutoPairingEngine(
             return found.Count == 1 ? found[0] : null;
         }
 
+        /// <summary>A name without a letter, such as "01", that different scripts have: any of them would be a guess.</summary>
+        public bool IsGuess(MediaItem video, string normalizedVideo) => !normalizedVideo.Any(char.IsLetter)
+            && _anyFolder[TextMatch.OneSpelling(video.Filename)].Select(s => s.FileSize).Distinct().Count() > 1;
+
         public MediaItem? FindNormalizedSameFolder(string videoDir, string normalizedVideo, string videoFilename)
         {
             if (_normalizedSameFolder == null)
@@ -153,8 +157,10 @@ public partial class AutoPairingEngine(
         {
             if (scripts == null) return null;
             var number = NumberInBrackets().Match(videoFilename) is { Success: true } match ? match.Groups[1].Value.TrimStart('0') : null;
-            return number == null ? scripts[0]
-                : scripts.FirstOrDefault(s => NumberInBrackets().Match(s.Filename) is not { Success: true } other || other.Groups[1].Value.TrimStart('0') == number);
+            if (number == null) return scripts[0];
+            // The one with the number of the video goes before one without a number.
+            string? Of(MediaItem s) => NumberInBrackets().Match(s.Filename) is { Success: true } other ? other.Groups[1].Value.TrimStart('0') : null;
+            return scripts.FirstOrDefault(s => Of(s) == number) ?? scripts.FirstOrDefault(s => Of(s) == null);
         }
 
         private void BuildNormalizedIndexes()
@@ -218,7 +224,7 @@ public partial class AutoPairingEngine(
             return (sameFolderNorm, 0.9);
 
         // Rule 3: Cross-folder, normalized
-        var crossFolder = scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);
+        var crossFolder = scripts.IsGuess(video, normalizedVideo) ? null : scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);
         if (crossFolder != null)
             return (crossFolder, 0.7);
 

@@ -5,6 +5,9 @@ Small fixes. No new dependencies.
 ## New in 1.1.19
 
 - A video that is open when its old library folder is removed is opened at its new place, paused.
+- A video with a number, such as "Scene (2)", gets the script with that number before one without.
+- A name that is only a number, such as "01", is not paired with one of several different scripts elsewhere.
+- Relocate also works for a renamed file that a scan already found.
 
 # HandyPlayer 1.1.18
 

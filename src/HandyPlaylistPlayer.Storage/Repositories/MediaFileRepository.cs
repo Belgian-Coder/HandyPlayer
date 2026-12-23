@@ -309,7 +309,9 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
                 throw new InvalidOperationException(row.IsScript ? "Choose a script." : "Choose a video.");
             // A scan already found the moved file and made a new row of it: that one gets the data of this one.
             if (await GetByPathAsync(newFullPath) is { } scanned && scanned.Id != id && scanned.IsScript == row.IsScript
-                && LibraryIndexer.PathComparer.Equals(scanned.Filename + scanned.Extension, row.Filename + row.Extension))
+                // Renamed too: a move keeps the size and the time, so it is the same file and not another video.
+                && (LibraryIndexer.PathComparer.Equals(scanned.Filename + scanned.Extension, row.Filename + row.Extension)
+                    || row.FileSize > 0 && scanned.FileSize == row.FileSize && LibraryIndexer.IsSameTime(scanned, row)))
             {
                 await MergeIntoAsync(id, scanned.Id);
                 return;

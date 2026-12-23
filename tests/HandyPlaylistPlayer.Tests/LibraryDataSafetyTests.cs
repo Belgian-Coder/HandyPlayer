@@ -468,6 +468,28 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Equal(script, (await _pairings.GetForVideoAsync(found))!.ScriptFileId);
     }
 
+    /// <summary>A renamed file that a scan had found was "already in the library", so its data could not go to it.</summary>
+    [Fact]
+    public async Task Relocate_ToARenamedFileThatAScanFound_KeepsTheDataInOneRow()
+    {
+        var rootId = await _roots.AddAsync(Path.Combine(_dir, "lib"));
+        var time = new DateTime(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        Task<int> Row(string path) => _media.UpsertAsync(new MediaItem
+        {
+            LibraryRootId = rootId, FullPath = path, Filename = Path.GetFileNameWithoutExtension(path), Extension = ".mp4",
+            FileSize = 4, ModifiedAt = time
+        });
+        var old = await Row(Path.Combine(_dir, "lib", "a.mp4"));
+        await _media.SaveLastPositionAsync(old, 90_000);
+        var renamed = FilePath("lib", "b.mp4");
+        var found = await Row(renamed);
+
+        await _media.RelocateAsync(old, renamed);
+
+        Assert.Null(await _media.GetByIdAsync(old));
+        Assert.Equal(90_000, (await _media.GetByIdAsync(found))!.LastPositionMs);
+    }
+
     [Fact]
     public async Task Relocate_AVideoToAScript_IsRefused()
     {
