@@ -16,6 +16,11 @@ using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Features.Playlists.DeletePlaylist;
 using HandyPlaylistPlayer.Core.Features.Playlists.RemovePlaylistItem;
 using HandyPlaylistPlayer.Core.Services;
+using HandyPlaylistPlayer.Core.Features.Playback.LoadMedia;
+using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
+using HandyPlaylistPlayer.Core.Features.Playback.Seek;
+using HandyPlaylistPlayer.Core.Features.Playback.Stop;
+using HandyPlaylistPlayer.Media.Mpv;
 using HandyPlaylistPlayer.Core.Features.Library.DeleteMediaFiles;
 using HandyPlaylistPlayer.Core.Features.Library.FindDuplicates;
 using HandyPlaylistPlayer.Core.Features.Library.FindScriptsForVideos;
@@ -822,6 +827,57 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             else Assert.True(player.LoadNextItemPaused);
             Assert.NotEmpty(queue.Items);
         });
+    }
+
+    /// <summary>A scan that found the open video in another place left it with its old number: place and history were lost.</summary>
+    [Theory]
+    [InlineData("button", true)]
+    [InlineData("watcher", true)]
+    [InlineData("button", false)] // gone without a trace: a video that plays still goes on
+    public void AfterAScan_TheOpenVideoFollowsItsRow_AndNothingIsStopped(string scan, bool moved)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            _avalonia.RunOnUiThread(() =>
+            {
+                var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>());
+                var media = Substitute.For<IMediaFileRepository>();
+                var queue = new QueueService();
+                var coordinator = Substitute.For<IPlaybackCoordinator>();
+                var mpv = Substitute.For<IVideoPlayer>();
+                mpv.GetTracks().Returns(new List<MpvTrack>());
+                var player = new PlayerViewModel(dispatcher, coordinator, queue, ViewModelTestHelpers.CreateHandy(), mpv,
+                    new OverrideControlsViewModel(coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
+                    new QueuePanelViewModel(queue, dispatcher), media,
+                    Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance);
+                var library = CreateLibraryVm().Vm;
+                var watcher = new LibraryWatcher(Substitute.For<ILibraryRootRepository>(), dispatcher, NullLogger<LibraryWatcher>.Instance);
+                var main = new MainViewModel(player, library, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher, media, queue,
+                    watcher, coordinator, NullLogger<MainViewModel>.Instance);
+                main.CancelStartupScan();
+                var open = Queued(1);
+                (open.Video.FullPath, open.Video.Extension, open.Video.FileSize) = ("/old/1.mp4", ".mp4", 5);
+                queue.Enqueue([open]);
+                queue.JumpTo(0);
+                Waits.Block(() => player.OverrideControls.CurrentVideoId == 1 && !player.IsLoading, "the video to open",
+                    () => Dispatcher.UIThread.RunJobs());
+                dispatcher.ClearReceivedCalls();
+                media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
+                if (moved)
+                    media.FindByFilenameAsync("1.mp4", false).Returns([new MediaItem { Id = 9, FullPath = file, Filename = "1.mp4", Extension = ".mp4", FileSize = 5 }]);
+
+                if (scan == "button") WaitFor(library.ScanAllCommand.ExecuteAsync(null));
+                else ((EventHandler)typeof(LibraryWatcher).GetField("LibraryChanged", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .GetValue(watcher)!).Invoke(watcher, EventArgs.Empty);
+
+                var id = moved ? 9 : 1;
+                Waits.Block(() => player.OverrideControls.CurrentVideoId == id, "the new number", () => Dispatcher.UIThread.RunJobs());
+                Assert.Equal(id, Assert.Single(queue.Items).Video.Id);
+                Assert.DoesNotContain(dispatcher.ReceivedCalls(), c => c.GetArguments()[0] is LoadMediaCommand or PlayPauseCommand or SeekCommand or StopPlaybackCommand);
+            });
+        }
+        finally { File.Delete(file); }
     }
 
     [Theory]

@@ -1005,12 +1005,17 @@ public partial class PlayerViewModel : ObservableObject
         _queue.Previous();
     }
 
-    internal async Task RemoveGoneFromQueueAsync()
+    internal Task RemoveGoneFromQueueAsync() => UpdateQueueFromLibraryAsync(keepGone: false);
+
+    /// <summary>A scan can give a moved video another number; the place and the history of the open one go there.</summary>
+    internal Task FollowQueueAfterScanAsync() => UpdateQueueFromLibraryAsync(keepGone: true);
+
+    private async Task UpdateQueueFromLibraryAsync(bool keepGone)
     {
         var open = _queue.CurrentItem;
         var openId = _currentMediaFileId;
         var ofThePair = open != null && CurrentScriptPath.Length > 0 && ScriptInUse(open) != null;
-        await _queue.RemoveGoneAsync(_mediaFileRepo);
+        await _queue.RemoveGoneAsync(_mediaFileRepo, keepGone);
         // The library knows the open video by another number now. Only the numbers follow it, so that the place, the
         // history and a saved offset go to the row that is there. Nothing is loaded again: that moves the device.
         if (open == null || openId <= 0 || open.Video.Id == openId || !ReferenceEquals(_queue.CurrentItem, open)) return;

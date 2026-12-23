@@ -14,6 +14,7 @@ Small fixes. No new dependencies.
 - The script of a removed video is no longer sent to the Handy at a later connect.
 - When a video that was moved cannot be deleted, its script is no longer deleted either.
 - Import Data keeps two playlists with the same name as two playlists.
+- A video that a scan finds in a new place keeps its saved position and history while it is open.
 
 # HandyPlayer 1.1.21
 

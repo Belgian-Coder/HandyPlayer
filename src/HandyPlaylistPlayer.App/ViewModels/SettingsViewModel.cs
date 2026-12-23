@@ -1390,6 +1390,7 @@ public partial class SettingsViewModel : ObservableObject
                 await LoadRootsAsync();
                 StatusText = "Folder added. Looking for videos...";
                 await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryRootCommand(rootId), _closing.Token));
+                await _playerViewModel.FollowQueueAfterScanAsync();
                 await LoadRootsAsync();
                 StatusText = LibraryViewModel.ScanResult(LibraryRoots.Where(root => root.Id == rootId));
             }
@@ -1674,6 +1675,7 @@ public partial class SettingsViewModel : ObservableObject
         try
         {
             await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(), _closing.Token));
+            await _playerViewModel.FollowQueueAfterScanAsync();
             await LoadRootsAsync();
             StatusText = $"{imported} {LibraryViewModel.ScanResult(LibraryRoots.Where(root => _importedRootIds.Contains(root.Id)))}";
         }

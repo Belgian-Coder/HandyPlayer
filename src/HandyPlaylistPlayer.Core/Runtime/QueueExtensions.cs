@@ -7,7 +7,8 @@ namespace HandyPlaylistPlayer.Core.Runtime;
 public static class QueueExtensions
 {
     /// <summary>After videos left the library. A video that was opened as a file of its own has no number and stays.</summary>
-    public static async Task RemoveGoneAsync(this IQueueService queue, IMediaFileRepository library)
+    /// <param name="keepGone">After a scan: only follow the videos that were moved, so that nothing that plays is stopped.</param>
+    public static async Task RemoveGoneAsync(this IQueueService queue, IMediaFileRepository library, bool keepGone = false)
     {
         var ids = queue.Items.Select(q => q.Video.Id).Where(id => id > 0).Distinct().ToList();
         if (ids.Count == 0) return;
@@ -28,6 +29,6 @@ public static class QueueExtensions
                     && LibraryIndexer.IsSameTime(movedScript, script)) item.Script = movedScript;
             }
         var gone = queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToHashSet();
-        if (gone.Count > 0) queue.Remove(gone);
+        if (gone.Count > 0 && !keepGone) queue.Remove(gone);
     }
 }

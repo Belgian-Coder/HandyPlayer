@@ -110,7 +110,11 @@ public partial class MainViewModel : ObservableObject
             _settingsViewModel.ShowConnectionTab();
             SelectedNavIndex = 4;
         };
-        _libraryViewModel.OnScanCompleted = () => _playlistListViewModel.ReloadAsync();
+        _libraryViewModel.OnScanCompleted = async () =>
+        {
+            await _playerViewModel.FollowQueueAfterScanAsync();
+            await _playlistListViewModel.ReloadAsync();
+        };
         _libraryViewModel.RemoveGoneFromQueue = _playerViewModel.RemoveGoneFromQueueAsync;
 
         // Auto-refresh library when file watcher detects changes
@@ -118,6 +122,8 @@ public partial class MainViewModel : ObservableObject
         {
             try
             {
+                // Raised on another thread; the queue and the player belong to the window.
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(_playerViewModel.FollowQueueAfterScanAsync);
                 await _libraryViewModel.RefreshAsync(checkFiles: true);
                 await _playlistListViewModel.ReloadAsync();
             }
@@ -147,6 +153,7 @@ public partial class MainViewModel : ObservableObject
             await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(), ct), ct);
             _logger.LogInformation("Background library scan completed");
 
+            await _playerViewModel.FollowQueueAfterScanAsync();
             // Refresh library and playlist views with updated data
             await _libraryViewModel.RefreshAsync(checkFiles: true);
             await _playlistListViewModel.ReloadAsync();
