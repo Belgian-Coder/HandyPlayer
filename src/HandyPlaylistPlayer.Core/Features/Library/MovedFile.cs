@@ -1,5 +1,6 @@
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Models;
+using HandyPlaylistPlayer.Core.Services;
 
 namespace HandyPlaylistPlayer.Core.Features.Library;
 
@@ -14,7 +15,7 @@ public static class MovedFile
     {
         if (item.FileSize is not > 0) return null;
         var same = (await media.FindByFilenameAsync(item.Filename, item.IsScript) ?? [])
-            .Where(m => m.Id != item.Id && m.FileSize == item.FileSize
+            .Where(m => m.Id != item.Id && m.FileSize == item.FileSize && (!item.IsReplacedBy(m) || LibraryIndexer.IsSameTime(m, item))
                 && string.Equals(m.Extension, item.Extension, StringComparison.OrdinalIgnoreCase)).ToList();
         // Not on the UI thread: a network folder that is gone can take long to answer.
         // A file that was moved twice also has a row for the place in between, where it is not any more.

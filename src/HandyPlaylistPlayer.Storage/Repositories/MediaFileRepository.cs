@@ -378,6 +378,16 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await cmd.ExecuteNonQueryAsync();
     }
 
+    public async Task ParkAsync(int id)
+    {
+        await using var conn = new SqliteConnection(config.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE media_files SET full_path = full_path || char(31) || id WHERE id = @id AND missing_since IS NOT NULL";
+        cmd.Parameters.AddWithValue("@id", id);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
     public Task MergeIntoAsync(int id, int targetId) => MoveAsync([], [(id, targetId)]);
 
     public async Task MoveAsync(IReadOnlyCollection<(int Id, MediaItem To)> renamed, IReadOnlyCollection<(int Id, int TargetId)> merged)

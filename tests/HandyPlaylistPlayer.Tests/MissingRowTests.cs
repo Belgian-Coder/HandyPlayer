@@ -232,4 +232,38 @@ public sealed class MissingRowTests : IAsyncLifetime
             .HandleAsync(new RemoveLibraryRootCommand(_root), TestContext.Current.CancellationToken);
         Assert.Null(await _media.GetByIdAsync(second.Id));
     }
+
+    [Theory]
+    [InlineData("new", "ep.mp4", "another video, longer")]
+    [InlineData("lib", "ep_v2.mp4", "another video, longer")]
+    [InlineData("new", "other.mp4", "the twin!")] // the same size, another time
+    public async Task AnotherFileAtTheMissingPath_IsNew_AndBothKeepTheirData(string folder, string name, string content)
+    {
+        var path = Write("lib", "ep.mp4", "the first");
+        await Scan();
+        var first = (await Row(path)).Id;
+        await _media.SaveLastPositionAsync(first, 1000);
+        File.Delete(path);
+        await Scan();
+        var source = Write(folder, name, content);
+        File.SetLastWriteTimeUtc(source, DateTime.UtcNow.AddDays(-3));
+        if (folder != "lib")
+        {
+            Write(folder, "keeps.mp4", "one that stays in this folder");
+            await _roots.AddAsync(Path.Combine(_dir, folder));
+        }
+        await Scan();
+        await _media.SaveLastPositionAsync((await Row(source)).Id, 2000);
+        File.Move(source, path);
+
+        await Scan();
+        await Scan();
+
+        Assert.Equal(2000, (await Row(path)).LastPositionMs);
+        var old = (await _media.GetByIdAsync(first))!;
+        Assert.Equal(1000, old.LastPositionMs);
+        Assert.StartsWith(path, old.FullPath, StringComparison.Ordinal);
+        var missing = await new GetMissingFilesHandler(_media, _roots).HandleAsync(new GetMissingFilesQuery(), TestContext.Current.CancellationToken);
+        Assert.Equal(first, Assert.Single(missing).Id);
+    }
 }

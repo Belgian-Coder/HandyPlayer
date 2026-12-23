@@ -17,4 +17,11 @@ public class MediaItem
     public string? FileHash { get; set; }
     /// <summary>A scan did not find the file, and the row carries data of the user, so it stays.</summary>
     public DateTime? MissingSince { get; set; }
+
+    /// <summary>Stands behind the path of a missing row whose path another file has now: a path is in the library once.</summary>
+    public const char ParkedMark = '\u001F';
+    /// <summary>Where the file is, or was.</summary>
+    public string ShownPath => FullPath.Split(ParkedMark)[0];
+    /// <summary>The file at the old path of this row is another one.</summary>
+    public bool IsReplacedBy(MediaItem file) => FullPath != ShownPath && file.FullPath == ShownPath;
 }

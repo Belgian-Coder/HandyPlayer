@@ -13,6 +13,8 @@ public interface IMediaFileRepository
     Task<MediaItem?> GetByPathAsync(string fullPath);
     Task<List<MediaItem>> FindByFilenameAsync(string filename, bool isScript);
     Task<int> UpsertAsync(MediaItem item);
+    /// <summary>Another file has the path of this missing row: it makes room, and its path stays readable.</summary>
+    Task ParkAsync(int id);
     Task UpsertBatchAsync(IReadOnlyList<MediaItem> items);
     /// <summary>For the rows whose file a scan did not find: one with data of the user is marked missing, the others are deleted.</summary>
     Task DeleteByRootAsync(int rootId, IEnumerable<string> exceptPaths);

@@ -467,9 +467,9 @@
                                                 <TextBlock Text="{Binding DisplayName}"
                                                            FontSize="{StaticResource FontSizeBody}"
                                                            TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding MediaItem.FullPath}"
+                                                <TextBlock Text="{Binding MediaItem.ShownPath}"
                                                            FontSize="{StaticResource FontSizeSmall}" Opacity="0.7"
-                                                           TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding MediaItem.FullPath}" />
+                                                           TextTrimming="PathSegmentEllipsis" ToolTip.Tip="{Binding MediaItem.ShownPath}" />
                                             </StackPanel>
                                             <Button Grid.Column="1" Content="Relocate..."
                                                     Command="{Binding RelocateCommand}"

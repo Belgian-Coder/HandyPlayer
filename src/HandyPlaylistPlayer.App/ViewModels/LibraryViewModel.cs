@@ -1436,7 +1436,7 @@ public partial class MissingFileViewModel : ObservableObject
     public MediaItem MediaItem { get; }
     private readonly LibraryViewModel _parent;
 
-    public string DisplayName => Path.GetFileName(MediaItem.FullPath); // a video and its script can both be missing
+    public string DisplayName => Path.GetFileName(MediaItem.ShownPath); // a video and its script can both be missing
     public string FullPath    => MediaItem.FullPath;
 
     public MissingFileViewModel(MediaItem item, LibraryViewModel parent)

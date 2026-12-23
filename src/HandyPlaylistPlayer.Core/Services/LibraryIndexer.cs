@@ -93,12 +93,14 @@ public class LibraryIndexer(
     /// <summary>The library as it was before the scan.</summary>
     /// <param name="Paths">A path that is not in it is a new file, or an old one with a new name.</param>
     /// <param name="ByKey">The paths of the files of the same kind and size.</param>
-    private sealed record LibraryBefore(HashSet<string> Paths, ILookup<(bool, long, string), string> ByKey);
+    /// <param name="Missing">Rows marked missing, by their path.</param>
+    private sealed record LibraryBefore(HashSet<string> Paths, ILookup<(bool, long, string), string> ByKey, Dictionary<string, MediaItem> Missing);
 
     private async Task<LibraryBefore> ReadLibraryAsync()
     {
         var rows = await mediaRepo.GetAllAsync() ?? [];
-        return new(rows.Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal), rows.Where(m => m.FileSize > 0).ToLookup(KeyOf, m => m.FullPath));
+        return new(rows.Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal), rows.Where(m => m.FileSize > 0).ToLookup(KeyOf, m => m.FullPath),
+            rows.Where(m => m.MissingSince != null && m.FileSize != null && m.ModifiedAt != null).ToDictionary(m => m.FullPath, StringComparer.Ordinal));
     }
 
     private static (bool, long, string) KeyOf(MediaItem file) => (file.IsScript, file.FileSize ?? 0, file.Extension.ToLowerInvariant());
@@ -189,7 +191,15 @@ public class LibraryIndexer(
                         ModifiedAt = fileInfo.LastWriteTimeUtc,
                         IsScript = IsScriptFile(ext)
                     };
-                    var isHeld = !before.Paths.Contains(filePath) && !recased.Contains(filePath) && before.ByKey[KeyOf(item)].Any(p => !here.Contains(p));
+                    // Another size or time at the path of a missing row: a new file, and the row keeps its data.
+                    if (before.Missing.TryGetValue(filePath, out var gone) && (gone.FileSize != item.FileSize || !IsSameTime(gone, item)))
+                    {
+                        await mediaRepo.ParkAsync(gone.Id);
+                        lock (before.Paths) before.Paths.Remove(filePath);
+                    }
+                    bool isKnown;
+                    lock (before.Paths) isKnown = before.Paths.Contains(filePath); // folders are read beside each other
+                    var isHeld = !isKnown && !recased.Contains(filePath) && before.ByKey[KeyOf(item)].Any(p => !here.Contains(p));
                     (isHeld ? held : batch).Add(item);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -284,6 +294,7 @@ public class LibraryIndexer(
 
             var newPath = foundAnyCase[row.FullPath].FirstOrDefault(p => !known.Contains(p));
             if (newPath == null) continue;
+            if (row.MissingSince != null && SizeOf(newPath) != row.FileSize) continue; // another file
             // On Linux "clip.mp4" and "Clip.mp4" are two files: only the same size makes it a renamed one.
             if (OperatingSystem.IsLinux() && (SizeOf(newPath) is not { } size || row.FileSize != size)) continue;
 
@@ -379,7 +390,7 @@ public class LibraryIndexer(
             var there = bySize[(row.IsScript, row.FileSize, row.Extension.ToLowerInvariant())]
                 .Where(m => string.Equals(m.Filename, row.Filename, StringComparison.OrdinalIgnoreCase) && (!row.IsScript || IsSameTime(m, row)))
                 .OrderBy(m => known.Contains(m.FullPath)).ThenBy(m => !IsSameTime(m, row))
-                .Where(m => fileSystem.File.Exists(m.FullPath)).Take(2).ToList();
+                .Where(m => !row.IsReplacedBy(m) && fileSystem.File.Exists(m.FullPath)).Take(2).ToList();
             if (there.Count == 1 || (there.Count > 1 && IsSameTime(there[0], row))) moves.Add((row.Id, there[0].Id));
             else if (there.Count == 0) renamed.Add(row);
         }
