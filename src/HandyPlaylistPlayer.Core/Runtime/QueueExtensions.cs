@@ -1,3 +1,4 @@
+using HandyPlaylistPlayer.Core.Services;
 using HandyPlaylistPlayer.Core.Features.Library;
 using HandyPlaylistPlayer.Core.Interfaces;
 
@@ -17,7 +18,9 @@ public static class QueueExtensions
                 item.Video = moved;
                 there.Add(moved.Id);
                 // Its script moved with it: else Delete from Disk in the queue would leave that file behind.
-                if (item.Script is { Id: > 0 } script && await library.FindMovedAsync(script) is { } movedScript) item.Script = movedScript;
+                // Only with the same time too: two small scripts of one name and size can be of different videos.
+                if (item.Script is { Id: > 0 } script && await library.FindMovedAsync(script) is { } movedScript
+                    && LibraryIndexer.IsSameTime(movedScript, script)) item.Script = movedScript;
             }
         var gone = queue.Items.Where(q => ids.Contains(q.Video.Id) && !there.Contains(q.Video.Id)).ToHashSet();
         if (gone.Count > 0) queue.Remove(gone);

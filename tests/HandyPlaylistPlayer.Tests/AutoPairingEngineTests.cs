@@ -78,9 +78,10 @@ public class AutoPairingEngineTests
     [Theory]
     [InlineData(10, 20, false)]
     [InlineData(10, 10, true)] // two copies of one script
-    public async Task ANameOfOnlyANumber_GetsNoneOfTwoDifferentScripts(long first, long second, bool pairs)
+    [InlineData(10, 20, false, "01 1080p")]
+    public async Task ANameOfOnlyANumber_GetsNoneOfTwoDifferentScripts(long first, long second, bool pairs, string video = "01")
     {
-        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/a", "01")]);
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/a", video)]);
         var scripts = new[] { MakeScript(3, "/b", "01"), MakeScript(4, "/c", "01") };
         (scripts[0].FileSize, scripts[1].FileSize) = (first, second);
         _mediaRepo.GetAllScriptsAsync().Returns([.. scripts]);

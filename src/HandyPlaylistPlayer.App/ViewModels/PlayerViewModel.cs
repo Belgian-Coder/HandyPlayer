@@ -952,6 +952,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         var open = _queue.CurrentItem;
         var openId = _currentMediaFileId;
+        var opened = open != null && ScriptInUse(open) == null && CurrentScriptPath.Length > 0 ? CurrentScriptPath : null;
         await _queue.RemoveGoneAsync(_mediaFileRepo);
         // The open video has another number now, for example with the new letter of its drive. It is opened again,
         // paused: Play would fail on the old path, and its place and offset would go to the number that is gone.
@@ -959,6 +960,10 @@ public partial class PlayerViewModel : ObservableObject
         if (open == null || openId <= 0 || open.Video.Id == openId || !ReferenceEquals(_queue.CurrentItem, open)
             || _coordinator.IsPatternMode) return;
         _currentMediaFileId = open.Video.Id;
+        // A script that the user opened for this video stays, not the one of the pair.
+        if (opened != null && await Task.Run(() => File.Exists(opened)))
+            open.Script = new MediaItem { FullPath = opened, Filename = Path.GetFileName(opened), Extension = ".funscript", IsScript = true };
+        if (!ReferenceEquals(_queue.CurrentItem, open)) return; // the user chose another one meanwhile
         LoadNextItemPaused = true;
         _queue.JumpTo(_queue.CurrentIndex);
     }

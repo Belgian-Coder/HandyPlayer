@@ -135,8 +135,13 @@ public partial class AutoPairingEngine(
         }
 
         /// <summary>A name without a letter, such as "01", that different scripts have: any of them would be a guess.</summary>
-        public bool IsGuess(MediaItem video, string normalizedVideo) => !normalizedVideo.Any(char.IsLetter)
-            && _anyFolder[TextMatch.OneSpelling(video.Filename)].Select(s => s.FileSize).Distinct().Count() > 1;
+        public bool IsGuess(string normalizedVideo)
+        {
+            if (normalizedVideo.Any(char.IsLetter)) return false;
+            if (_normalizedAny == null)
+                BuildNormalizedIndexes();
+            return _normalizedAny!.GetValueOrDefault(normalizedVideo)?.Select(s => s.FileSize).Distinct().Count() > 1;
+        }
 
         public MediaItem? FindNormalizedSameFolder(string videoDir, string normalizedVideo, string videoFilename)
         {
@@ -224,7 +229,7 @@ public partial class AutoPairingEngine(
             return (sameFolderNorm, 0.9);
 
         // Rule 3: Cross-folder, normalized
-        var crossFolder = scripts.IsGuess(video, normalizedVideo) ? null : scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);
+        var crossFolder = scripts.IsGuess(normalizedVideo) ? null : scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);
         if (crossFolder != null)
             return (crossFolder, 0.7);
 

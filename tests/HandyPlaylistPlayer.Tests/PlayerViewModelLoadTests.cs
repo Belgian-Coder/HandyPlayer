@@ -419,6 +419,67 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         finally { File.Delete(file); }
     }
 
+    /// <summary>Opened again at its new place, it got the paired script instead of the one the user had opened.</summary>
+    [Fact]
+    public async Task TheOpenVideo_ThatMoved_KeepsTheScriptTheUserOpened()
+    {
+        var file = Path.GetTempFileName();
+        var opened = Path.GetTempFileName();
+        try
+        {
+            var queue = new QueueService();
+            CreateViewModel(queue);
+            var item = Item(1);
+            item.Video.FileSize = 5;
+            item.Script = new MediaItem { Id = 2, FullPath = "/v/1.funscript", Filename = "1", Extension = ".funscript", IsScript = true };
+            avalonia.RunOnUiThread(() => { queue.Enqueue([item]); queue.JumpTo(0); });
+            await Pump();
+            avalonia.RunOnUiThread(() => _ = _player.UseScriptAsync(opened));
+            await Pump();
+            _dispatcher.ClearReceivedCalls();
+            var moved = new MediaItem { Id = 9, FullPath = file, Filename = item.Video.Filename, Extension = ".mp4", FileSize = 5 };
+            _media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
+            _media.FindByFilenameAsync(item.Video.Filename, false).Returns([moved]);
+            _media.GetByIdAsync(9).Returns(moved);
+
+            Task removed = null!;
+            avalonia.RunOnUiThread(() => removed = _player.RemoveGoneFromQueueAsync());
+            await Pump();
+            await removed;
+            await Pump();
+
+            await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == file && c.ScriptPath == opened), Arg.Any<CancellationToken>());
+        }
+        finally { File.Delete(file); File.Delete(opened); }
+    }
+
+    /// <summary>Another video's script with the same name and size was taken for the moved one: Delete then deleted it.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(60, false)]
+    public async Task AMovedScriptOfTheQueue_IsTheSameOnlyWithTheSameTime(int secondsLater, bool taken)
+    {
+        var video = Path.GetTempFileName();
+        var script = Path.GetTempFileName();
+        try
+        {
+            var time = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var queue = new QueueService();
+            var item = Item(1);
+            item.Video.FileSize = 5;
+            item.Script = new MediaItem { Id = 2, FullPath = "/v/1.funscript", Filename = "1", Extension = ".funscript", FileSize = 3, ModifiedAt = time, IsScript = true };
+            queue.Enqueue([item]);
+            _media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
+            _media.FindByFilenameAsync(item.Video.Filename, false).Returns([new MediaItem { Id = 9, FullPath = video, Filename = item.Video.Filename, Extension = ".mp4", FileSize = 5 }]);
+            _media.FindByFilenameAsync("1", true).Returns([new MediaItem { Id = 8, FullPath = script, Filename = "1", Extension = ".funscript", FileSize = 3, ModifiedAt = time.AddSeconds(secondsLater), IsScript = true }]);
+
+            await queue.RemoveGoneAsync(_media);
+
+            Assert.Equal(taken ? 8 : 2, queue.Items[0].Script!.Id);
+        }
+        finally { File.Delete(video); File.Delete(script); }
+    }
+
     /// <summary>The library was emptied or lost a folder: its videos stayed in the queue, with numbers that no longer exist.</summary>
     [Fact]
     public async Task VideosThatLeftTheLibrary_LeaveTheQueue()
