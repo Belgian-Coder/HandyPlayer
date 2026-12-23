@@ -223,7 +223,7 @@
                                     <NumericUpDown Grid.Column="0" Value="{Binding DefaultOffsetMs}"
                                                    Minimum="-500" Maximum="500" Increment="10" Width="120" />
                                     <TextBlock Grid.Column="1"
-                                               Text="Higher = the device moves earlier. 0 = set automatically."
+                                               Text="0 = automatic. Above 0 the device moves earlier, below 0 later."
                                                FontSize="{StaticResource FontSizeBody}" Opacity="0.75" VerticalAlignment="Center" Margin="8,0,0,0" />
                                 </Grid>
                             </StackPanel>
@@ -432,9 +432,9 @@
                         </StackPanel>
 
                         <!-- Player control visibility -->
-                        <TextBlock Text="Player Control Visibility" FontSize="{StaticResource FontSizeBody}"
+                        <TextBlock Text="Buttons of the Player" FontSize="{StaticResource FontSizeBody}"
                                    FontWeight="SemiBold" Margin="0,8,0,4" />
-                        <TextBlock Text="Choose which controls appear in the transport bar. Play/Pause and seek bar are always visible."
+                        <TextBlock Text="Choose which buttons the player shows. Play, pause and the time bar are always there."
                                    FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" Margin="0,0,0,4" />
                         <WrapPanel Orientation="Horizontal">
                             <CheckBox IsChecked="{Binding ShowNavButtons}"    Content="Prev / Next"       Margin="0,2,12,2" />
@@ -660,6 +660,9 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
+                        <TextBlock Text="No folders yet. Add the folder with your videos and scripts." IsVisible="{Binding !LibraryRoots.Count}"
+                                   FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
+
                         <Button x:Name="AddFolderButton" Content="Add Folder"
                                 Command="{Binding AddFolderCommand}"
                                 CommandParameter="{Binding $parent[Window]}" />
@@ -670,7 +673,7 @@
                         <StackPanel Spacing="4">
                             <Button Content="Empty the Library..."
                                     Command="{Binding ClearDatabaseCacheCommand}" />
-                            <TextBlock Text="For a library that is badly mixed up. HandyPlayer forgets every video: its script, offset, saved place and history, and its place in your playlists. Your files, library folders, settings and presets stay."
+                            <TextBlock Text="For a library that is badly mixed up. HandyPlayer forgets every video: its script, offset, saved place and history, and its place in your playlists. Your files, library folders, settings and presets stay, and the names of your playlists."
                                        FontSize="{StaticResource FontSizeBody}" Opacity="0.75" TextWrapping="Wrap" />
                         </StackPanel>
                     </StackPanel>

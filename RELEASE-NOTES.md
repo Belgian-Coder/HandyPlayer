@@ -1,3 +1,20 @@
+# HandyPlayer 1.1.16
+
+Renaming a video is now safe at any moment, and Settings says what it does in plain words. This version has
+no new dependencies.
+
+## New in 1.1.16
+
+- A renamed video keeps its data, also when you close the app during the next scan.
+- Settings: "Clear Database Cache" is now "Empty the Library". It always removed scripts, history and places
+  in playlists; now it says so. Those videos also leave the queue, as after removing a library folder.
+- Playlist files of older programs keep letters such as é and ü. When two videos fit equally well, the
+  import takes neither of them.
+- Another thumbnail size also counts for the videos that you already have.
+- A paused pattern says so and can be stopped.
+- A video that you drop above the first row of the queue or a playlist goes to the top.
+- Closing the app is up to 2 seconds faster.
+
 # HandyPlayer 1.1.15
 
 This version came out of a review of the whole app. A video keeps its data wherever its file goes, the
@@ -27,7 +44,6 @@ device stays still after an emergency stop, and a pattern goes back to your vide
 
 - A video keeps its pair, offset, history, saved place and playlists when you rename it, move it to another
   folder of the library, or remove one of two library folders that hold it.
-  This needs one library scan that runs to its end: do not close the app during the first scan after a rename.
 - A scan no longer removes the videos of a drive that is not connected. This also works when the drive is a
   folder or a link inside the library folder, or when another drive has its letter now.
 - Deleting only deletes what you chose: not a file that has the same name now, and not a script that
