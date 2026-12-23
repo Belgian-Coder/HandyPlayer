@@ -1499,6 +1499,29 @@ public partial class MissingFileViewModel : ObservableObject
         _parent.StatusText = $"Relocated '{DisplayName}'";
     }
 
+    /// <summary>Without its mark gone it would be in no list until the next scan.</summary>
+    private async Task KeepReturnedAsync()
+    {
+        if (MediaItem.MissingSince != null)
+        {
+            if (!await Task.Run(() => LibraryIndexer.IsStillThere(MediaItem)))
+            {
+                _parent.StatusText = $"Another file is at the path of '{DisplayName}' now. Scan the library.";
+                return;
+            }
+            try { await _parent.Dispatcher.SendAsync(new RelocateMediaFileCommand(MediaItem.Id, FullPath)); }
+            catch (Exception ex)
+            {
+                _parent.Logger.LogError(ex, "Failed to bring back media file {Id}", MediaItem.Id);
+                _parent.StatusText = $"Could not bring the file back: {ex.Message}";
+                return;
+            }
+        }
+        _parent.RemoveMissingFile(this);
+        await _parent.RefreshAsync(checkFiles: true);
+        _parent.StatusText = $"'{DisplayName}' is there again, so it stays in the library";
+    }
+
     [RelayCommand]
     private async Task Remove()
     {
@@ -1506,8 +1529,7 @@ public partial class MissingFileViewModel : ObservableObject
                 $"Remove '{DisplayName}' from the library?\n\nIts pairing, playlist entries and playback history are removed too.")) return;
         if (await Task.Run(() => File.Exists(FullPath))) // a network folder that is gone can take long to answer
         {
-            _parent.RemoveMissingFile(this);
-            _parent.StatusText = $"'{DisplayName}' is there again, so it stays in the library";
+            await KeepReturnedAsync();
             return;
         }
         try

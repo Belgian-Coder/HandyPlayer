@@ -902,6 +902,34 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         finally { File.Delete(file); }
     }
 
+    /// <summary>"Remove" said that the file stays, and it stayed marked missing: it was in no list but this one.</summary>
+    [Fact]
+    public void FixMissing_AReturnedFile_IsNoLongerMarkedMissing()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            _avalonia.RunOnUiThread(() =>
+            {
+                var video = new MediaItem
+                {
+                    Id = 7, FullPath = file, Filename = "clip", FileSize = 0,
+                    ModifiedAt = File.GetLastWriteTimeUtc(file), MissingSince = DateTime.UtcNow,
+                };
+                var (vm, dispatcher, _, _) = CreateLibraryVm([video]);
+                vm.ConfirmAction = _ => Task.FromResult(true);
+
+                WaitFor(new MissingFileViewModel(video, vm).RemoveCommand.ExecuteAsync(null));
+
+                dispatcher.Received(1).SendAsync(
+                    new HandyPlaylistPlayer.Core.Features.Library.RelocateMediaFile.RelocateMediaFileCommand(7, file), Arg.Any<CancellationToken>());
+                dispatcher.DidNotReceive().SendAsync(Arg.Any<RemoveMediaFromLibraryCommand>(), Arg.Any<CancellationToken>());
+                Assert.Contains("there again", vm.StatusText);
+            });
+        }
+        finally { File.Delete(file); }
+    }
+
     /// <summary>A scan that found the open video in another place left it with its old number: place and history were lost.</summary>
     [Theory]
     [InlineData("button", true)]
