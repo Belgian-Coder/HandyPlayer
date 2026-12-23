@@ -170,7 +170,12 @@ public class LibraryIndexer(
             var infos = new Dictionary<string, IFileInfo>(StringComparer.Ordinal);
             IFileInfo Info(string path) => infos.TryGetValue(path, out var known) ? known : infos[path] = fileSystem.FileInfo.New(path);
             var recased = await RenameCaseChangesAsync(root.Id, mediaFiles.Select(f => f.Path).ToList());
-            recased.UnionWith(await FollowChangedPlacesAsync(before.Rows[root.Id].ToList(), mediaFiles.Select(f => f.Path).ToList(), Info));
+            var rows = recased.Count == 0 ? before.Rows[root.Id].ToList() : await mediaRepo.GetByLibraryRootAsync(root.Id);
+            recased.UnionWith(await FollowChangedPlacesAsync(rows, before.Rows.SelectMany(r => r).Where(r => r.IsScript && r.MissingSince == null),
+                mediaFiles.Select(f => f.Path).ToList(), before.Paths, Info,
+                // A folder that cannot be read, or a drive that is away: its files can be there still.
+                row => IsUnderAnyDirectory(row, unreadableDirs) || Path.GetDirectoryName(row) is var folder
+                    && (!fileSystem.Directory.Exists(folder) || IsOnAGoneDrive(fileSystem, folder, root, f => inUse.Contains(FolderKey(f))))));
 
             var errorFiles = new List<string>();
             const int batchSize = 50;
@@ -319,10 +324,14 @@ public class LibraryIndexer(
     /// <summary>
     /// Videos that changed places: two that swapped names, one renamed over another, or one renamed with a new file under
     /// its old name. The row follows its size and time, when one row and one file have them. A script follows only with
-    /// its video: a script is often edited, and a copy of the old one must not take its place.
+    /// its video: a script is often edited, and a copy of the old one must not take its place. And when a script is
+    /// another file now but cannot follow, nothing moves: each video stays with the script of its path.
     /// </summary>
+    /// <param name="scripts">Of all library folders.</param>
+    /// <param name="known">The paths of the library before the scan; a path that a row leaves is new again.</param>
     /// <returns>The new paths, which have their row.</returns>
-    private async Task<HashSet<string>> FollowChangedPlacesAsync(List<MediaItem> rows, List<string> files, Func<string, IFileInfo> info)
+    private async Task<HashSet<string>> FollowChangedPlacesAsync(List<MediaItem> rows, IEnumerable<MediaItem> scripts, List<string> files,
+        HashSet<string> known, Func<string, IFileInfo> info, Func<string, bool> canBeThereStill)
     {
         var here = files.ToHashSet(StringComparer.Ordinal);
         var holding = rows.Where(r => here.Contains(r.FullPath) && HoldsItsFile(r, r.FullPath)).Select(r => r.FullPath)
@@ -343,25 +352,37 @@ public class LibraryIndexer(
             if (rivals[key].Count(r => HasTime(path, r)) != 1) continue;
             // A new name at a free path is a moved file like any other; that is found after the scan.
             if (!other.Contains(row.FullPath) && !other.Contains(path)) continue;
-            if (!here.Contains(row.FullPath) && fileSystem.File.Exists(row.FullPath)) continue;
+            if (!here.Contains(row.FullPath) && (fileSystem.File.Exists(row.FullPath)
+                // A row that is missing already is known to be gone.
+                || row.MissingSince == null && canBeThereStill(row.FullPath))) continue;
             found.Add((row, path));
         }
 
         var videos = found.Where(m => !m.Row.IsScript).ToList();
-        var moves = videos.Concat(found.Where(m => m.Row.IsScript
-            && videos.Any(v => SameName(v.Row.FullPath, m.Row.FullPath) && SameName(v.Path, m.Path)))).ToList();
+        var moves = videos.Concat(found.Where(m => m.Row.IsScript && videos.Any(v => GoesWith(v.Row.FullPath, m.Row.FullPath)
+            && GoesWith(v.Path, m.Path)))).ToList();
         if (moves.Count == 0) return [];
+        var following = moves.Select(m => m.Row.Id).ToHashSet();
+        if (scripts.Any(s => !following.Contains(s.Id) && !HoldsItsFile(s, s.FullPath))) return [];
 
         var moved = moves.Select(m => m.Row.Id).ToHashSet();
         var targets = moves.Select(m => m.Path).ToHashSet(StringComparer.Ordinal);
         // A row whose path now holds another video has no file there any more: it is set aside, and marked missing.
         var parked = rows.Where(r => targets.Contains(r.FullPath) && !moved.Contains(r.Id)).Select(r => r.Id).ToList();
         await mediaRepo.RepathAsync(moves.Select(m => (m.Row.Id, m.Path)).ToList(), parked);
+        lock (known) known.ExceptWith(moves.Select(m => m.Row.FullPath).Where(p => !targets.Contains(p)));
         logger.LogInformation("{Count} files changed places; their data went with them", moves.Count);
         return targets;
 
-        static bool SameName(string a, string b) =>
-            string.Equals(Path.GetFileNameWithoutExtension(a), Path.GetFileNameWithoutExtension(b), StringComparison.OrdinalIgnoreCase);
+        // The same folder and name, also "Clip.mp4.funscript".
+        static bool GoesWith(string video, string script) => Path.GetDirectoryName(video) == Path.GetDirectoryName(script)
+            && string.Equals(Stem(video), Stem(script), StringComparison.OrdinalIgnoreCase);
+
+        static string Stem(string path)
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            return IsScriptFile(Path.GetExtension(path)) && IsVideoFile(Path.GetExtension(name)) ? Path.GetFileNameWithoutExtension(name) : name;
+        }
 
         // A file that cannot be read counts as the same one: then nothing moves.
         bool HoldsItsFile(MediaItem row, string path) => Size(path) is not { } size || (size == row.FileSize && HasTime(path, row));

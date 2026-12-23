@@ -177,6 +177,104 @@ public sealed class FileIdentityTests : IAsyncLifetime
         Assert.Equal(1, await Place("a.mp4"));
     }
 
+    [Theory]
+    [InlineData(".funscript")]
+    [InlineData(".mp4.funscript")]
+    [InlineData(".soft.funscript")]
+    public async Task SwappedVideosAndScripts_StayTogether(string ending)
+    {
+        await Two();
+        Write("a" + ending, "1", 1);
+        Write("b" + ending, "script two", 2);
+        await Scan();
+        await _pairings.UpsertAsync((await Row("a.mp4")).Id, (await Row("a" + ending)).Id, isManual: true);
+        foreach (var type in new[] { ".mp4", ending })
+        {
+            Move("a" + type, "x");
+            Move("b" + type, "a" + type);
+            Move("x", "b" + type);
+        }
+
+        await Scan();
+
+        // Whether the data moved or not: the chosen script is still that of the video in the file.
+        var video = (await _media.GetAllVideosAsync()).Single(v => v.LastPositionMs == 1);
+        var script = (await _media.GetByIdAsync((await _pairings.GetForVideoAsync(video.Id))!.ScriptFileId))!;
+        Assert.Equal(File.ReadAllText(video.FullPath) == "first" ? "1" : "script two", File.ReadAllText(script.FullPath));
+        // A script with a name of its own cannot be seen to belong to a video, so then nothing moves.
+        Assert.Equal(ending == ".soft.funscript" ? "a" : "b", video.Filename);
+    }
+
+    /// <summary>Its script is in a folder of its own: a video that moved without it would get the script of the other one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwappedVideos_WithScriptsElsewhere_StayPairedByTheirNames(bool ownLibraryFolder)
+    {
+        await Two();
+        var scripts = ownLibraryFolder ? Path.Combine(_dir, "scripts") : At("scripts");
+        Directory.CreateDirectory(scripts);
+        if (ownLibraryFolder) await _roots.AddAsync(scripts);
+        string Script(string name) => Path.Combine(scripts, name + ".funscript");
+        File.WriteAllText(Script("a"), "1");
+        File.WriteAllText(Script("b"), "script two");
+        await Scan();
+        await _pairings.UpsertAsync((await Row("a.mp4")).Id, (await _media.GetByPathAsync(Script("a")))!.Id, isManual: true);
+        Move("a.mp4", "x");
+        Move("b.mp4", "a.mp4");
+        Move("x", "b.mp4");
+        File.Move(Script("a"), Script("x"));
+        File.Move(Script("b"), Script("a"));
+        File.Move(Script("x"), Script("b"));
+
+        await Scan();
+
+        var video = (await _media.GetAllVideosAsync()).Single(v => v.LastPositionMs == 1);
+        var script = (await _media.GetByIdAsync((await _pairings.GetForVideoAsync(video.Id))!.ScriptFileId))!;
+        Assert.Equal(video.Filename, script.Filename);
+    }
+
+    [Fact]
+    public async Task SwappedNames_WithOtherCapitals_EndRight()
+    {
+        Assert.SkipWhen(OperatingSystem.IsLinux(), "Linux keeps both spellings apart.");
+        await Two();
+        Move("a.mp4", "x");
+        Move("b.mp4", "A.mp4");
+        Move("x", "b.mp4");
+
+        await Scan();
+
+        Assert.Equal("online", (await _roots.GetAllAsync()).Single().Status);
+        Assert.Equal(1, await Place("b.mp4"));
+        Assert.Equal(2, await Place("A.mp4"));
+    }
+
+    [Fact]
+    public async Task AVideoMovedToAPathThatARenamedOneLeft_KeepsItsData()
+    {
+        await Two();
+        Move("a.mp4", "c.mp4");
+        Move("b.mp4", "a.mp4");
+
+        await Scan();
+
+        Assert.Equal(1, await Place("c.mp4"));
+        Assert.Equal(2, await Place("a.mp4"));
+    }
+
+    [Fact]
+    public async Task ADeletedVideo_WithAnotherOneRenamedToItsNameInCapitals_GivesItNoData()
+    {
+        await Two();
+        File.Delete(At("a.mp4"));
+        Move("b.mp4", "A.mp4");
+
+        await Scan();
+
+        Assert.Equal(2, await Place("A.mp4"));
+    }
+
     [Fact]
     public async Task ACopy_LeavesTheDataWithTheOriginal()
     {
