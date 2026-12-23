@@ -293,6 +293,77 @@ public class PlaybackCoordinatorTests
         Assert.Equal(PlaybackState.Stopped, _coordinator.State);
     }
 
+    /// <summary>The Play that failed took back the emergency stop, and the next pause or stop moved the device down.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AfterAnEmergencyStop_APlayThatFails_LeavesTheDeviceWhereItIs(bool stops)
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.EmergencyStopAsync();
+        _player.PlayAsync().Returns(Task.FromException(new IOException("the drive is gone")));
+        await Assert.ThrowsAsync<IOException>(() => _coordinator.PlayAsync());
+
+        await (stops ? _coordinator.StopAsync() : _coordinator.PauseAsync());
+        await _coordinator.PauseForSleepAsync(isBusy: false);
+
+        await _backend.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
+    }
+
+    /// <summary>On a network folder that hangs, the video does not pause, and the device went on until it did.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APauseOrStop_StopsTheDevice_BeforeTheVideoAnswers(bool stops)
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.PlayAsync();
+        var video = new TaskCompletionSource();
+        _player.PauseAsync().Returns(video.Task);
+
+        var pause = stops ? _coordinator.StopAsync() : _coordinator.PauseAsync();
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+        Assert.False(pause.IsCompleted);
+        video.SetResult();
+        await pause;
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>()); // once is enough
+    }
+
+    /// <summary>A script on a slow disk was read on the caller's thread: no events and no Emergency Stop until it was done.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASlowScriptFile_DoesNotHoldTheCaller_AndTheNewerVideoWins(bool isPrepared)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        var older = new FunscriptDocument { Actions = [new(0, 0)] };
+        var newer = new FunscriptDocument { Actions = [new(0, 100)] };
+        using var disk = new ManualResetEventSlim();
+        _parser.ParseFileAsync("slow", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            disk.Wait(TimeSpan.FromSeconds(30)); // as a read that does not return
+            return Task.FromResult(older);
+        });
+        _parser.ParseFileAsync("new", Arg.Any<CancellationToken>()).Returns(newer);
+        _coordinator.SetMediaPlayer(_player);
+
+        try
+        {
+            var call = Task.Factory.StartNew(() => isPrepared ? _coordinator.PrepareNextAsync("slow", cancel)
+                : _coordinator.LoadAsync("old.mp4", "slow", cancel), cancel, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var slow = await call.WaitAsync(TimeSpan.FromSeconds(10), cancel);
+            await _coordinator.LoadAsync("new.mp4", "new", cancel).WaitAsync(TimeSpan.FromSeconds(10), cancel);
+            disk.Set();
+            await slow;
+
+            Assert.Same(newer, _coordinator.CurrentScript);
+        }
+        finally { disk.Set(); }
+    }
+
     [Fact]
     public async Task EmergencyStop_MediaPlayerThrows_StillStopsDevice()
     {

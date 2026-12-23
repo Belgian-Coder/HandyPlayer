@@ -252,10 +252,6 @@ public class HandyApiClient : IDeviceBackend
             // Set device mode and slide range in parallel
             var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
             var modeTask = SetModeAsync(_httpClient, mode, ct);
-            // Reset slide range to full 0-100 so our position values map correctly.
-            // Other apps may have narrowed the range; without this reset, HDSP positions
-            // get physically remapped into a tiny band (e.g. 80-100), making it look like
-            // the device is "stuck at the top".
             var slideTask = ResetSlideRangeAsync(ct);
             await Task.WhenAll(modeTask, slideTask);
             _logger.LogInformation("Device mode set to {Mode} ({Protocol})", mode, _protocol);
@@ -861,7 +857,7 @@ public class HandyApiClient : IDeviceBackend
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "HSSP hard resync FAILED at {Time}ms", mediaTimeMs);
-            OnHsspSendFailed(ex);
+            OnResyncFailed(ex);
             // Backdate the last update so the next position update still sees the drift and retries.
             var frequency = System.Diagnostics.Stopwatch.Frequency;
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -907,7 +903,7 @@ public class HandyApiClient : IDeviceBackend
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogError(ex, "HSSP soft resync FAILED at {Time}ms", mediaTimeMs);
-            OnHsspSendFailed(ex);
+            OnResyncFailed(ex);
             // Again soon, but not at every position.
             Interlocked.Exchange(ref _hsspRetryAtTicks, System.Diagnostics.Stopwatch.GetTimestamp() + 2 * System.Diagnostics.Stopwatch.Frequency);
             return false;
@@ -922,6 +918,16 @@ public class HandyApiClient : IDeviceBackend
     {
         if (ex is HandyApiException { IsDeviceOffline: true }) TryAutoReconnect();
         else if (ex is not HandyApiException { IsDeviceUnreachable: false }) OnSendFailed();
+    }
+
+    /// <summary>
+    /// A device that refuses a correction has left its script, for example after its mode button or a restart: it counts
+    /// like a refused position, so that a reconnect sets the mode and the script again.
+    /// </summary>
+    private void OnResyncFailed(Exception ex)
+    {
+        if (ex is HandyApiException { IsRefused: true }) OnPositionRefused();
+        else OnHsspSendFailed(ex);
     }
 
     /// <summary>A newer start or stop replaced this command. Not retried by RetryAsync.</summary>
@@ -1277,9 +1283,14 @@ public class HandyApiClient : IDeviceBackend
         _logger.LogInformation("Slide range set to {Min}-{Max}", min, max);
     }
 
-    /// <summary>A refused range only narrows the stroke, so it must not fail the whole connection.</summary>
+    /// <summary>
+    /// Only for HDSP: a range that another app narrowed would squeeze the positions that the app sends into a small band.
+    /// In HSSP the device plays the script itself, and its range is the only one the user has: the app's does not apply.
+    /// A refused reset only narrows the stroke, so it must not fail the whole connection.
+    /// </summary>
     private async Task ResetSlideRangeAsync(CancellationToken ct)
     {
+        if (_protocol != HandyProtocol.HDSP) return;
         try { await SetSlideRangeAsync(0, 100, ct); }
         catch (HandyApiException ex) { _logger.LogWarning(ex, "Device refused the full slide range"); }
     }
