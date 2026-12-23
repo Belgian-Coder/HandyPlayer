@@ -105,8 +105,8 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         // stays, ranked last, so that the offset is there when its script is used again.
         cmd.CommandText = """
             DELETE FROM pairings
-            WHERE @manual = 1 AND (is_manual = 1 OR offset_ms = 0) AND video_file_id = @vid AND script_file_id <> @sid;
-            UPDATE pairings SET confidence = 0
+            WHERE @manual = 1 AND offset_ms = 0 AND video_file_id = @vid AND script_file_id <> @sid;
+            UPDATE pairings SET is_manual = 0, confidence = 0
             WHERE @manual = 1 AND video_file_id = @vid AND script_file_id <> @sid;
             INSERT INTO pairings (video_file_id, script_file_id, is_manual, confidence)
             VALUES (@vid, @sid, @manual, @conf)
@@ -170,6 +170,7 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
                 deleteCmd.CommandText = """
                     DELETE FROM pairings WHERE is_manual = 0 AND video_file_id = @vid AND script_file_id = @sid AND offset_ms = 0;
                     UPDATE pairings SET confidence = 0 WHERE is_manual = 0 AND video_file_id = @vid AND script_file_id = @sid
+                      AND NOT EXISTS (SELECT 1 FROM media_files WHERE id IN (@vid, @sid) AND missing_since IS NOT NULL)
                     """;
                 var pOldVid = deleteCmd.Parameters.Add("@vid", SqliteType.Integer);
                 var pOldSid = deleteCmd.Parameters.Add("@sid", SqliteType.Integer);

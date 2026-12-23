@@ -78,6 +78,34 @@ public sealed class PairingTableTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ANumberedVideoOfAnotherLength_TakesNoScriptNamedAfterTheVideoFileEither()
+    {
+        await Add("Clip.mp4", 100, 60_000);
+        var numbered = await Add("Clip (2).mp4", 200, 90_000);
+        await Add("Clip.mp4.funscript");
+
+        await Pair();
+
+        Assert.Null(await ScriptOf(numbered));
+    }
+
+    [Fact]
+    public async Task TheOffsetOfAChosenScript_IsThere_WhenItIsChosenAgain()
+    {
+        var video = await Add("Clip.mp4");
+        var first = await Add("first.funscript");
+        var second = await Add("second.funscript");
+        await _pairings.UpsertAsync(video, first, isManual: true);
+        await _pairings.UpdateOffsetAsync(video, first, 70);
+
+        await _pairings.UpsertAsync(video, second, isManual: true);
+        await _pairings.UpsertAsync(video, first, isManual: true);
+
+        Assert.Equal(70, (await _pairings.GetForVideoAsync(video))!.OffsetMs);
+        Assert.Equal(0, await Multiple());
+    }
+
+    [Fact]
     public async Task ANumberedVideoAlone_TakesTheScriptWithoutANumber()
     {
         var video = await Add("Clip (1).mp4", durationMs: 60_000);

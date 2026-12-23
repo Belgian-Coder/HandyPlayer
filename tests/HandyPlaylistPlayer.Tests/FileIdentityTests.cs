@@ -276,6 +276,38 @@ public sealed class FileIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AVideoAndItsScript_RenamedOverAnotherPair_KeepTheirData()
+    {
+        await Two();
+        Write("a.funscript", "1", 1);
+        Write("b.funscript", "script two", 2);
+        await Scan();
+        Move("a.mp4", "b.mp4");
+        Move("a.funscript", "b.funscript");
+        Write("stays.mp4", "s", 3);
+
+        await Scan();
+
+        Assert.Equal(1, await Place("b.mp4"));
+    }
+
+    [Fact]
+    public async Task AnEditedScriptOfAnotherVideo_HoldsNothingUp()
+    {
+        await Two();
+        Write("z.funscript", "z", 1);
+        await Scan();
+        Move("a.mp4", "x");
+        Move("b.mp4", "a.mp4");
+        Move("x", "b.mp4");
+        Write("z.funscript", "edited", 8);
+
+        await Scan();
+
+        Assert.Equal(1, await Place("b.mp4"));
+    }
+
+    [Fact]
     public async Task ACopy_LeavesTheDataWithTheOriginal()
     {
         await Two();

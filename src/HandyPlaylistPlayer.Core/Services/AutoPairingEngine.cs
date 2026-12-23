@@ -95,7 +95,10 @@ public partial class AutoPairingEngine(
     /// </summary>
     private static bool IsScriptOfALongerOrShorterTwin(MediaItem video, MediaItem script, Lazy<Dictionary<(string, string), MediaItem>> videoByName) =>
         NumberOf(video.Filename) != null && NumberOf(script.Filename) == null && video.DurationMs is { } own
-        && videoByName.Value.TryGetValue((Path.GetDirectoryName(video.FullPath) ?? "", script.Filename), out var twin)
+        && videoByName.Value.TryGetValue((Path.GetDirectoryName(video.FullPath) ?? "",
+            // "Clip.mp4.funscript" is the script of "Clip"
+            LibraryIndexer.IsVideoFile(Path.GetExtension(script.Filename)) ? Path.GetFileNameWithoutExtension(script.Filename) : script.Filename),
+            out var twin)
         && twin.FileSize != video.FileSize && twin.DurationMs is { } length && Math.Abs(length - own) > 2000;
 
     public async Task<MediaItem?> FindScriptForVideoAsync(int videoFileId, CancellationToken ct = default)

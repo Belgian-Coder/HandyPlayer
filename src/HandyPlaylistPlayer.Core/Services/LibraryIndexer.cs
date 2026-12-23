@@ -324,8 +324,9 @@ public class LibraryIndexer(
     /// <summary>
     /// Videos that changed places: two that swapped names, one renamed over another, or one renamed with a new file under
     /// its old name. The row follows its size and time, when one row and one file have them. A script follows only with
-    /// its video: a script is often edited, and a copy of the old one must not take its place. And when a script is
-    /// another file now but cannot follow, nothing moves: each video stays with the script of its path.
+    /// its video: a script is often edited, and a copy of the old one must not take its place. And when a script of a
+    /// moving video's name, or one that went elsewhere itself, cannot follow, nothing moves: each video stays with the
+    /// script of its path. A script that was only edited, with another name, holds nothing up.
     /// </summary>
     /// <param name="scripts">Of all library folders.</param>
     /// <param name="known">The paths of the library before the scan; a path that a row leaves is new again.</param>
@@ -363,10 +364,12 @@ public class LibraryIndexer(
             && GoesWith(v.Path, m.Path)))).ToList();
         if (moves.Count == 0) return [];
         var following = moves.Select(m => m.Row.Id).ToHashSet();
-        if (scripts.Any(s => !following.Contains(s.Id) && !HoldsItsFile(s, s.FullPath))) return [];
-
         var moved = moves.Select(m => m.Row.Id).ToHashSet();
         var targets = moves.Select(m => m.Path).ToHashSet(StringComparer.Ordinal);
+        var names = videos.Select(v => Stem(v.Row.FullPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // One whose path gets a moving script is replaced: it is set aside below.
+        if (scripts.Any(s => !following.Contains(s.Id) && !targets.Contains(s.FullPath) && !HoldsItsFile(s, s.FullPath)
+            && (names.Contains(Stem(s.FullPath)) || free[(true, s.FileSize ?? 0)].Any(p => HasTime(p, s))))) return [];
         // A row whose path now holds another video has no file there any more: it is set aside, and marked missing.
         var parked = rows.Where(r => targets.Contains(r.FullPath) && !moved.Contains(r.Id)).Select(r => r.Id).ToList();
         await mediaRepo.RepathAsync(moves.Select(m => (m.Row.Id, m.Path)).ToList(), parked);
