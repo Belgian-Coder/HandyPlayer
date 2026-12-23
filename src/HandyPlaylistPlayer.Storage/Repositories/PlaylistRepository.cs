@@ -188,15 +188,28 @@ public class PlaylistRepository(DatabaseConfig config) : IPlaylistRepository
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var tx = conn.BeginTransaction(deferred: false);
+        await using var read = conn.CreateCommand();
+        read.Transaction = (SqliteTransaction)tx;
+        read.CommandText = "SELECT media_file_id FROM playlist_items WHERE playlist_id = @pid ORDER BY position";
+        read.Parameters.AddWithValue("@pid", playlistId);
+        var all = new List<int>();
+        await using (var reader = await read.ExecuteReaderAsync())
+            while (await reader.ReadAsync())
+                all.Add(reader.GetInt32(0));
+
+        // The caller's list has no missing videos: those keep their places, and the given ones fill the other places.
+        var given = mediaFileIdsInOrder.ToHashSet();
+        var next = new Queue<int>(mediaFileIdsInOrder.Where(all.ToHashSet().Contains));
+
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = (SqliteTransaction)tx;
         cmd.CommandText = "UPDATE playlist_items SET position = @pos WHERE playlist_id = @pid AND media_file_id = @mid";
         cmd.Parameters.AddWithValue("@pid", playlistId);
         var id = cmd.Parameters.Add("@mid", SqliteType.Integer);
         var position = cmd.Parameters.Add("@pos", SqliteType.Integer);
-        for (int i = 0; i < mediaFileIdsInOrder.Count; i++)
+        for (int i = 0; i < all.Count; i++)
         {
-            id.Value = mediaFileIdsInOrder[i];
+            id.Value = given.Contains(all[i]) ? next.Dequeue() : all[i];
             position.Value = i;
             await cmd.ExecuteNonQueryAsync();
         }

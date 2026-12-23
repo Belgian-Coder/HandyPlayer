@@ -409,4 +409,24 @@ public sealed class MissingRowTests : IAsyncLifetime
         var row = Assert.Single(await _media.GetAllAsync(), m => m.Filename != "stays");
         Assert.Equal((video, 1000L), (row.FullPath, row.LastPositionMs));
     }
+
+    [Fact]
+    public async Task Reordering_APlaylist_LeavesItsMissingVideosInTheirPlaces()
+    {
+        var paths = new[] { "a", "b", "c", "d" }.Select(n => Write("lib", n + ".mp4", n)).ToArray();
+        await Scan();
+        var ids = new List<int>();
+        foreach (var path in paths) ids.Add((await Row(path)).Id);
+        var list = await _playlists.CreateAsync("p");
+        await _playlists.AddItemsBatchAsync(list, ids);
+        var away = Path.Combine(_dir, "away.mp4");
+        File.Move(paths[1], away);
+        await Scan();
+
+        await _playlists.ReorderItemsAsync(list, [ids[3], ids[2], ids[0]]);
+        File.Move(away, paths[1]);
+        await Scan();
+
+        Assert.Equal([ids[3], ids[1], ids[2], ids[0]], (await _playlists.GetItemsAsync(list)).Select(m => m.Id));
+    }
 }
