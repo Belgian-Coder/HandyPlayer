@@ -16,6 +16,7 @@ Small fixes. No new dependencies.
 - Import Data keeps two playlists with the same name as two playlists.
 - A video that a scan finds in a new place keeps its saved position and history while it is open.
 - When the drive of the last video is not connected, a restored queue stays on that video.
+- A seek near the end while paused no longer marks the video as watched.
 
 # HandyPlayer 1.1.21
 

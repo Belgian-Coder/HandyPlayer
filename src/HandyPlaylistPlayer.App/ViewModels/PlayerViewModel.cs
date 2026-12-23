@@ -386,8 +386,8 @@ public partial class PlayerViewModel : ObservableObject
                 SafeFireAndForget(PrepareNextQueueItemAsync());
             }
 
-            // Mark as watched after configured threshold of the video has been played
-            if (!_watchedMarked && _currentMediaFileId > 0
+            // Mark as watched after configured threshold of the video has been played; a seek while paused plays nothing
+            if (!_watchedMarked && _currentMediaFileId > 0 && _coordinator.State == PlaybackState.Playing
                 && _coordinator.DurationMs > 0
                 && posMs >= _coordinator.DurationMs * _watchedThreshold)
             {

@@ -3,6 +3,7 @@ using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Dispatching;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
+using HandyPlaylistPlayer.Core.Features.Library.ToggleWatched;
 using HandyPlaylistPlayer.Core.Features.PatternMode.GeneratePattern;
 using HandyPlaylistPlayer.Core.Features.Playback.LoadMedia;
 using HandyPlaylistPlayer.Core.Features.Playback.PlayPause;
@@ -115,6 +116,22 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Pump();
         _dispatcher.ClearReceivedCalls();
         return queue;
+    }
+
+    /// <summary>A click near the end of the seek bar while paused marked the video watched.</summary>
+    [Theory]
+    [InlineData(PlaybackState.Paused, false)]
+    [InlineData(PlaybackState.Playing, true)]
+    public async Task APositionNearTheEnd_MarksTheVideoWatched_OnlyWhilePlaying(PlaybackState state, bool marks)
+    {
+        await PlayFromAQueue();
+        _coordinator.State.Returns(state);
+        _coordinator.DurationMs.Returns(600_000);
+
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 590_000L);
+        await Pump();
+
+        await _dispatcher.Received(marks ? 1 : 0).SendAsync(Arg.Any<ToggleWatchedCommand>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>The next video of the queue started, and with it the device, also after an emergency stop.</summary>
