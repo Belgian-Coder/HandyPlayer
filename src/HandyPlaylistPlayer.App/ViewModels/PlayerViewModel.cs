@@ -393,6 +393,8 @@ public partial class PlayerViewModel : ObservableObject
             {
                 ShowPlaceInVideo();
                 IsPlaying = IsRunning(state);
+                // Also after a pause, a stop or the end of the video: the stop can get lost.
+                if (!IsPlaying) _ = WarnWhileTheStopIsMissingAsync();
                 StatusText = state switch
                 {
                     PlaybackState.Playing => "",
@@ -442,6 +444,7 @@ public partial class PlayerViewModel : ObservableObject
                 else if (state == DeviceConnectionState.Disconnected || state == DeviceConnectionState.Error)
                 {
                     StopAdaptiveOffset();
+                    _ = WarnWhileTheStopIsMissingAsync(); // after Disconnect or a lost connection
                 }
             });
         };
@@ -919,22 +922,29 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>Without a connection the device plays its script on by itself: the user must know that.</summary>
     private async Task WarnWhileTheStopIsMissingAsync()
     {
+        _looksForStopAgain = true; // one that runs looks once more for this stop
         if (_warnsForStop) return;
         _warnsForStop = true;
         try
         {
-            await Task.Delay(StopWarningDelay);
             var isShown = false;
-            while (_handyClient.IsStopMissing)
+            while (_looksForStopAgain)
             {
-                if (ErrorText != StopMissingText) ShowDeviceProblem(StopMissingText); // more important than "connection lost"
-                isShown = true;
-                await Task.Delay(500);
+                _looksForStopAgain = false;
+                await Task.Delay(StopWarningDelay);
+                while (_handyClient.IsStopMissing)
+                {
+                    if (ErrorText != StopMissingText) ShowDeviceProblem(StopMissingText); // more important than "connection lost"
+                    isShown = true;
+                    await Task.Delay(500);
+                }
             }
             if (isShown) ShowDeviceProblem(null);
         }
         finally { _warnsForStop = false; }
     }
+
+    private bool _looksForStopAgain;
 
     internal static TimeSpan StopWarningDelay { get; set; } = TimeSpan.FromSeconds(1.5);
 

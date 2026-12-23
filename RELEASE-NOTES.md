@@ -4,6 +4,8 @@ Small fixes. No new dependencies.
 
 ## New in 1.1.20
 
+- Sync calibration moves within your chosen range.
+- A warning also shows when a pause, stop or disconnect does not reach the Handy, not only after Emergency Stop.
 - The volume is that of the last time.
 - When the range and speed limit cannot be saved, the app says so.
 - A video with a number does not take the script of another video of the same name without one.

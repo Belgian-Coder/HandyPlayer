@@ -39,13 +39,13 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
 
     private readonly IPairingRepository _pairs = Substitute.For<IPairingRepository>();
 
-    private void CreateViewModel(IQueueService? queue = null) => avalonia.RunOnUiThread(() =>
+    private void CreateViewModel(IQueueService? queue = null, HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient? handy = null) => avalonia.RunOnUiThread(() =>
     {
         _queue.Items.Returns(new ObservableCollection<QueueItem>());
         queue ??= _queue;
         var mpv = _mpv;
         mpv.GetTracks().Returns(_ => _tracks);
-        _player = new PlayerViewModel(_dispatcher, _coordinator, queue, CreateHandy(), mpv,
+        _player = new PlayerViewModel(_dispatcher, _coordinator, queue, handy ?? CreateHandy(), mpv,
             new OverrideControlsViewModel(_coordinator, _dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
             new QueuePanelViewModel(queue, _dispatcher), _media,
             Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance, _pairs);
@@ -1332,6 +1332,76 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         });
     }
 
+    /// <summary>Calibration drove the whole stroke, also with a range of 20 to 60.</summary>
+    [Fact]
+    public async Task Calibration_StaysInTheChosenRange()
+    {
+        CreateViewModel();
+        _dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+        _coordinator.TransformSettings.Returns(new TransformSettings { RangeMin = 20, RangeMax = 60, Invert = true });
+        var api = new MovementCounter();
+        var handy = CreateRecordingHandy(api);
+        Assert.True(await handy.ConnectAsync(TestContext.Current.CancellationToken));
+        SettingsViewModel settings = null!;
+        avalonia.RunOnUiThread(() =>
+        {
+            settings = new SettingsViewModel(_dispatcher, handy, _player, Substitute.For<IVideoPlayer>(),
+                new DatabaseConfig(":memory:"), Substitute.For<IPlaylistRepository>(), Substitute.For<IPresetRepository>(),
+                _coordinator, NullLogger<SettingsViewModel>.Instance);
+            settings.StartCalibrationCommand.Execute(null);
+        });
+        await Task.Delay(1700, TestContext.Current.CancellationToken);
+        avalonia.RunOnUiThread(() => settings.OnCalibrationTick(null, EventArgs.Empty));
+        await Pump();
+        avalonia.RunOnUiThread(() => settings.EndCalibration(moveToBottom: false));
+
+        Assert.Equal("0.6 0.2", string.Join(' ', api.Moves.Take(2).Select(body =>
+            System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("position").GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture))));
+    }
+
+    /// <summary>Only Emergency Stop said that a stop did not arrive. After Pause the device played on without a word.</summary>
+    [Fact]
+    public async Task AStopThatDoesNotArrive_IsSaid_AlsoAfterPause()
+    {
+        var delay = PlayerViewModel.StopWarningDelay;
+        PlayerViewModel.StopWarningDelay = TimeSpan.FromMilliseconds(50);
+        try
+        {
+            var api = new MovementCounter();
+            var handy = CreateRecordingHandy(api);
+            handy.SetProtocol(HandyPlaylistPlayer.Devices.HandyApi.HandyProtocol.HSSP);
+            CreateViewModel(handy: handy);
+            Assert.True(await handy.ConnectAsync(TestContext.Current.CancellationToken));
+            await handy.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+            var answer = new TaskCompletionSource();
+            api.HoldStop = answer.Task;
+            var stop = handy.StopPlaybackAsync(TestContext.Current.CancellationToken);
+
+            _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Paused);
+            await Task.Delay(400, TestContext.Current.CancellationToken);
+            await Pump();
+            Assert.Equal(PlayerViewModel.StopMissingText, _player.ErrorText);
+
+            answer.SetResult();
+            await stop;
+            await Task.Delay(800, TestContext.Current.CancellationToken);
+            await Pump();
+            Assert.Equal("", _player.ErrorText);
+            await handy.DisconnectAsync();
+        }
+        finally { PlayerViewModel.StopWarningDelay = delay; }
+    }
+
+    private static HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient CreateRecordingHandy(HttpMessageHandler api)
+    {
+        var handy = new HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient(
+            Substitute.For<IScriptHostingService>(),
+            new HandyPlaylistPlayer.Devices.HandyApi.ServerTimeSyncService(NullLogger<HandyPlaylistPlayer.Devices.HandyApi.ServerTimeSyncService>.Instance),
+            NullLogger<HandyPlaylistPlayer.Devices.HandyApi.HandyApiClient>.Instance, () => api);
+        handy.SetConnectionKey("test-key");
+        return handy;
+    }
+
     /// <summary>A slow video takes a second for a seek. Quick steps in that time counted as one, and a drag was thrown back.</summary>
     [Fact]
     public async Task Seeks_WhileAnEarlierOneRuns_AddUp_AndDoNotDisturbADrag()
@@ -1453,6 +1523,8 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     private sealed class MovementCounter : HttpMessageHandler
     {
         public int DelayMs { get; init; }
+        public Task? HoldStop { get; set; }
+        public System.Collections.Concurrent.ConcurrentQueue<string> Moves { get; } = new();
         private int _movements;
         public int Movements => Volatile.Read(ref _movements);
 
@@ -1460,7 +1532,12 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         {
             if (DelayMs > 0) await Task.Delay(DelayMs, ct);
             var path = request.RequestUri!.AbsolutePath;
-            if (path.EndsWith("/hdsp/xpt", StringComparison.Ordinal)) Interlocked.Increment(ref _movements);
+            if (HoldStop != null && path.EndsWith("/stop", StringComparison.Ordinal)) await HoldStop;
+            if (path.EndsWith("/hdsp/xpt", StringComparison.Ordinal))
+            {
+                Moves.Enqueue(await request.Content!.ReadAsStringAsync(ct));
+                Interlocked.Increment(ref _movements);
+            }
             var body = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
                 : path.EndsWith("/hstp/time", StringComparison.Ordinal) ? """{"time":1700000000000}"""
                 : """{"result":0}""";

@@ -1176,7 +1176,7 @@ public partial class SettingsViewModel : ObservableObject
 
         // Send first movement: go to 100 over half-cycle duration
         _coordinator.DeviceMovesElsewhere();
-        _ = _handyClient.SendPositionAsync(100, _calibrationHalfCycleMs);
+        _ = _handyClient.SendPositionAsync(CalibrationEnd(up: true), _calibrationHalfCycleMs);
 
         _calibrationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _calibrationTimer.Tick += OnCalibrationTick;
@@ -1245,6 +1245,11 @@ public partial class SettingsViewModel : ObservableObject
 
     internal int CalibrationOffsetMs => DefaultOffsetMs != 0 ? DefaultOffsetMs : PlayerViewModel.AutoOffset(_handyClient.Protocol, _handyClient.AvgRoundTripMs);
 
+    /// <summary>The device stays in the chosen range. Not inverted: it moves as the marker on screen does.</summary>
+    private int CalibrationEnd(bool up) => up
+        ? _coordinator.TransformSettings?.RangeMax ?? 100
+        : _coordinator.TransformSettings?.RangeMin ?? 0;
+
     internal void OnCalibrationTick(object? sender, EventArgs e)
     {
         if (_calibrationStopwatch == null) return;
@@ -1281,8 +1286,7 @@ public partial class SettingsViewModel : ObservableObject
         if (goingUp != _calibrationGoingUp)
         {
             _calibrationGoingUp = goingUp;
-            var targetPos = goingUp ? 100 : 0;
-            _ = _handyClient.SendPositionAsync(targetPos, _calibrationHalfCycleMs);
+            _ = _handyClient.SendPositionAsync(CalibrationEnd(goingUp), _calibrationHalfCycleMs);
         }
     }
 
