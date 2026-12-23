@@ -994,7 +994,7 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    public const string StopMissingText = "The device did not confirm the stop and can still move. Switch it off if it does.";
+    public const string StopMissingText = "The device did not confirm the stop and can still move. Switch it off if it does. Dismiss this message to play again.";
 
     /// <summary>Without a connection the device plays its script on by itself: the user must know that.</summary>
     /// <summary>
