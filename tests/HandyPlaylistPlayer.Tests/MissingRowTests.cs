@@ -320,4 +320,25 @@ public sealed class MissingRowTests : IAsyncLifetime
         var pair = await _pairings.GetForVideoAsync(id);
         Assert.Equal((scriptId, 50), (pair!.ScriptFileId, pair.OffsetMs));
     }
+
+    [Fact]
+    public async Task AnEmptiedSubfolder_IsNoDriveThatIsAway_AndTheDataFollowsTheVideoLater()
+    {
+        var video = Write(Path.Combine("lib", "Series"), "clip.mp4", "clip");
+        await Scan();
+        await _media.SaveLastPositionAsync((await Row(video)).Id, 1000);
+        var away = Path.Combine(_dir, "away.mp4");
+        File.Move(video, away);
+        await Scan();
+        await Scan();
+        Assert.Equal("online", (await _roots.GetAllAsync()).Single().Status);
+
+        var done = Path.Combine(_dir, "lib", "Done", "clip.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(done)!);
+        File.Move(away, done);
+        await Scan();
+
+        Assert.Equal(1000, (await Row(done)).LastPositionMs);
+        Assert.Null(await _media.GetByPathAsync(video));
+    }
 }

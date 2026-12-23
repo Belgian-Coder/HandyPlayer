@@ -350,6 +350,8 @@ public class LibraryIndexer(
                 continue; // an earlier version put files of the recycle bin in the library
             else if (FolderExists(row.FullPath) && fileSystem.File.Exists(row.FullPath))
                 found.Add(row.FullPath); // in another library folder: the scan of that folder takes it over
+            else if (row.MissingSince != null)
+                missing.Add(row); // seen to be gone already: its emptied folder is no drive that is away
             else
             {
                 var folder = fileSystem.Path.GetDirectoryName(row.FullPath) ?? "";
