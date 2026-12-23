@@ -501,7 +501,7 @@ public class DeviceSafetyTests
         // At least one that arrived, and then no more.
         Assert.Equal("stop", api.Commands.Last());
         var sent = api.Commands.Count;
-        await Task.Delay(200, Ct); // and then no more
+        await Task.Delay(500, Ct); // and then no more
         Assert.Equal(sent, api.Commands.Count);
     }
 

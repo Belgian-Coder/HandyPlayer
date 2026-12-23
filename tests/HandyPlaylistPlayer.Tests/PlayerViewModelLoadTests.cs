@@ -512,7 +512,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         avalonia.RunOnUiThread(() => _player.Volume = 0.6);
         await Until(() => Waits.Calls(_dispatcher, "SendAsync") > 0 && _dispatcher.ReceivedCalls()
             .Any(call => call.GetArguments()[0] is SaveSettingCommand { Key: "player_volume" }), "the saved volume");
-        await Task.Delay(200, TestContext.Current.CancellationToken); // saved once, not once more
+        await Task.Delay(700, TestContext.Current.CancellationToken); // saved once, not once more, also after the delay of a save
         await Pump();
 
         await _dispatcher.Received(1).SendAsync(new SaveSettingCommand("player_volume", "0.6"), Arg.Any<CancellationToken>());

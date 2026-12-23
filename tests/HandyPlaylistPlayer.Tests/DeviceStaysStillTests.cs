@@ -79,7 +79,9 @@ public class DeviceStaysStillTests
         await _coordinator.PlayAsync();
         Assert.True(asked.Wait(5000, Ct));
         var stop = Task.Run(_coordinator.EmergencyStopAsync, Ct);
-        await Waits.Until(() => Waits.Calls(_device, nameof(IDeviceBackend.EmergencyStopAsync)) > 0, "the emergency stop");
+        // Short: a stop that only waits a while for the video must fail here too.
+        Waits.Block(() => Waits.Calls(_device, nameof(IDeviceBackend.EmergencyStopAsync)) > 0, "the emergency stop",
+            deadline: TimeSpan.FromSeconds(1));
         var isSent = _device.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDeviceBackend.EmergencyStopAsync));
         goOn.Set();
         await stop;
