@@ -93,14 +93,14 @@ public class LibraryIndexer(
     /// <summary>The library as it was before the scan.</summary>
     /// <param name="Paths">A path that is not in it is a new file, or an old one with a new name.</param>
     /// <param name="ByKey">The paths of the files of the same kind and size.</param>
-    /// <param name="Missing">Rows marked missing, by their path.</param>
-    private sealed record LibraryBefore(HashSet<string> Paths, ILookup<(bool, long, string), string> ByKey, Dictionary<string, MediaItem> Missing);
+    /// <param name="Missing">Rows marked missing, by their path; on Windows and macOS in any case of letters.</param>
+    private sealed record LibraryBefore(HashSet<string> Paths, ILookup<(bool, long, string), string> ByKey, ILookup<string, MediaItem> Missing);
 
     private async Task<LibraryBefore> ReadLibraryAsync()
     {
         var rows = await mediaRepo.GetAllAsync() ?? [];
         return new(rows.Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal), rows.Where(m => m.FileSize > 0).ToLookup(KeyOf, m => m.FullPath),
-            rows.Where(m => m.MissingSince != null && m.FileSize != null && m.ModifiedAt != null).ToDictionary(m => m.FullPath, StringComparer.Ordinal));
+            rows.Where(m => m.MissingSince != null && m.FileSize != null && m.ModifiedAt != null).ToLookup(m => m.FullPath, PathComparer));
     }
 
     private static (bool, long, string) KeyOf(MediaItem file) => (file.IsScript, file.FileSize ?? 0, file.Extension.ToLowerInvariant());
@@ -193,10 +193,13 @@ public class LibraryIndexer(
                     };
                     // Another time at the path of a missing row: a new file, and the row keeps its data. With its time it is
                     // the same file, also with another size: it is still being copied.
-                    if (before.Missing.TryGetValue(filePath, out var gone) && !IsSameTime(gone, item))
+                    // With other capitals only, it must have the size too: it can be another video.
+                    foreach (var gone in before.Missing[filePath])
                     {
+                        var samePath = gone.FullPath == filePath;
+                        if (IsSameTime(gone, item) && (samePath || gone.FileSize == item.FileSize)) continue;
                         await mediaRepo.ParkAsync(gone.Id);
-                        lock (before.Paths) before.Paths.Remove(filePath);
+                        if (samePath) lock (before.Paths) before.Paths.Remove(filePath);
                     }
                     bool isKnown;
                     lock (before.Paths) isKnown = before.Paths.Contains(filePath); // folders are read beside each other
@@ -295,7 +298,7 @@ public class LibraryIndexer(
 
             var newPath = foundAnyCase[row.FullPath].FirstOrDefault(p => !known.Contains(p));
             if (newPath == null) continue;
-            if (row.MissingSince != null && SizeOf(newPath) != row.FileSize) continue; // another file
+            if (row.MissingSince != null && (SizeOf(newPath) != row.FileSize || !HasTimeOf(newPath, row))) continue; // another file
             // On Linux "clip.mp4" and "Clip.mp4" are two files: only the same size makes it a renamed one.
             if (OperatingSystem.IsLinux() && (SizeOf(newPath) is not { } size || row.FileSize != size)) continue;
 
@@ -659,6 +662,12 @@ public class LibraryIndexer(
     }
 
     /// <summary>Null when the file is gone or cannot be read: that must not end the scan.</summary>
+    private bool HasTimeOf(string path, MediaItem row)
+    {
+        try { return IsSameTime(row, new MediaItem { FullPath = path, Filename = "", Extension = "", ModifiedAt = fileSystem.FileInfo.New(path).LastWriteTimeUtc }); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     private long? SizeOf(string path)
     {
         try { return fileSystem.FileInfo.New(path).Length; }

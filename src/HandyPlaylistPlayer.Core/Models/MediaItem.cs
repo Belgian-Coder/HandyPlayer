@@ -23,5 +23,6 @@ public class MediaItem
     /// <summary>Where the file is, or was.</summary>
     public string ShownPath => FullPath.Split(ParkedMark)[0];
     /// <summary>The file at the old path of this row is another one.</summary>
-    public bool IsReplacedBy(MediaItem file) => FullPath != ShownPath && file.FullPath == ShownPath;
+    public bool IsReplacedBy(MediaItem file) => FullPath != ShownPath && string.Equals(file.FullPath, ShownPath,
+        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 }

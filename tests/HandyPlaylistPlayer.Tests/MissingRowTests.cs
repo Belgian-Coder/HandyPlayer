@@ -417,6 +417,33 @@ public sealed class MissingRowTests : IAsyncLifetime
         Assert.DoesNotContain(id, await _pairings.GetPairedVideoIdsAsync());
     }
 
+    /// <summary>Windows and macOS take "clip" and "Clip" for one name, but it can be another video.</summary>
+    [Theory]
+    [InlineData("another video, much longer")]
+    [InlineData("the twin!")] // the same size, another time
+    public async Task AnotherFile_WhoseNameDiffersOnlyInCase_DoesNotGetTheDataOfTheMissingOne(string content)
+    {
+        var path = Write("lib", "Clip.mp4", "the first");
+        await Scan();
+        var first = (await Row(path)).Id;
+        await _media.SaveLastPositionAsync(first, 1000);
+        File.Delete(path);
+        await Scan();
+        var other = Write("lib", "clip.mp4", content);
+        File.SetLastWriteTimeUtc(other, DateTime.UtcNow.AddDays(-3));
+
+        await Scan();
+        await Scan();
+
+        var old = await _media.GetByIdAsync(first);
+        Assert.Equal(1000, old?.LastPositionMs);
+        Assert.Equal(1L, await Marked(first));
+        var now = Assert.Single(await _media.GetAllVideosAsync(), m => m.Filename != "stays");
+        Assert.Equal((other, (long?)null), (now.FullPath, now.LastPositionMs));
+        var missing = await new GetMissingFilesHandler(_media, _roots).HandleAsync(new GetMissingFilesQuery(), TestContext.Current.CancellationToken);
+        Assert.Equal(first, Assert.Single(missing).Id);
+    }
+
     /// <summary>A library of 1.1.23: the version is the newest one already, and the column is not there.</summary>
     [Fact]
     public async Task TheColumnIsAddedToALibraryOfTheSameSchemaVersion()
