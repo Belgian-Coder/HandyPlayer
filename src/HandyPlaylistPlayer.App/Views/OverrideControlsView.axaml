@@ -11,7 +11,7 @@
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="Script settings" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                    <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}"
+                    <ComboBox x:Name="PresetBox" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}"
                               DisplayMemberBinding="{Binding Name}" Width="140"
                               PlaceholderText="Preset..." />
                     <Button Content="Reset" Command="{Binding ResetToDefaultsCommand}" FontSize="{StaticResource FontSizeSmall}" />

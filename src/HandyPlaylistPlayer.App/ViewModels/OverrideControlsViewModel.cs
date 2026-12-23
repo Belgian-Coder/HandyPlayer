@@ -198,6 +198,12 @@ public partial class OverrideControlsViewModel : ObservableObject
 
     private bool _reloading;
 
+    /// <summary>The user chose this preset in the list. When it was shown already, its values come back.</summary>
+    internal void ApplyAgain(Preset chosen)
+    {
+        if (chosen == SelectedPreset) OnSelectedPresetChanged(chosen);
+    }
+
     partial void OnSelectedPresetChanged(Preset? value)
     {
         if (value == null || _reloading) return;

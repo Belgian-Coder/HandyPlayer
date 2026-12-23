@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.App.Views;
 using HandyPlaylistPlayer.Core.Interfaces;
+using HandyPlaylistPlayer.Core.Models;
 using Xunit;
 
 namespace HandyPlaylistPlayer.UiTests;
@@ -40,6 +41,55 @@ public sealed class PageFixTests(UiFixture ui)
         }
         settings.StatusText = "";
         await d.ClickAsync("Nav.NowPlaying");
+    });
+
+    /// <summary>After a slider was moved, choosing the shown preset once more did nothing.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ChoosingTheShownPresetAgain_AppliesItAgain(bool byKey) => ui.RunAsync(async d =>
+    {
+        var vm = d.Service<OverrideControlsViewModel>();
+        var (panel, confirm) = (vm.IsPanelVisible, vm.ConfirmAction);
+        var preset = new Preset { Id = -5, Name = "Short", RangeMax = 60 };
+        vm.Presets.Add(preset);
+        vm.IsPanelVisible = true;
+        var view = new OverrideControlsView { DataContext = vm };
+        var window = new Window { Content = view, Width = 500, Height = 700 };
+        window.Show();
+        try
+        {
+            vm.SelectedPreset = preset;
+            vm.RangeMax = 80;
+            UiDriver.Pump();
+            var combo = view.GetVisualDescendants().OfType<ComboBox>().First(c => c.ItemsSource == vm.Presets);
+            combo.IsDropDownOpen = true;
+            await d.WaitUntilAsync(() => combo.ContainerFromItem(preset) is { IsEffectivelyVisible: true, Bounds.Height: > 0 }, "the list is open");
+            var item = combo.ContainerFromItem(preset)!;
+            var top = TopLevel.GetTopLevel(item)!;
+            if (byKey)
+            {
+                item.Focus();
+                top.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            }
+            else
+            {
+                var middle = item.TranslatePoint(new(item.Bounds.Width / 2, item.Bounds.Height / 2), top)!.Value;
+                top.MouseDown(middle, MouseButton.Left);
+                top.MouseUp(middle, MouseButton.Left);
+            }
+            UiDriver.Pump();
+
+            Assert.False(combo.IsDropDownOpen);
+            Assert.Equal(60, vm.RangeMax);
+        }
+        finally
+        {
+            window.Close();
+            vm.ResetToDefaultsCommand.Execute(null);
+            vm.Presets.Remove(preset);
+            (vm.IsPanelVisible, vm.ConfirmAction) = (panel, confirm);
+        }
     });
 
     /// <summary>Grey bars for an empty library showed behind the videos on every scan.</summary>
