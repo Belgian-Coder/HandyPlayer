@@ -273,6 +273,27 @@ public class DeleteMediaFilesHandlerTests
         await _pairingRepo.DidNotReceiveWithAnyArgs().DeleteForVideoAsync(default);
     }
 
+    /// <summary>The queue keeps the path of a video that was moved since; its script can belong to other videos too.</summary>
+    [Fact]
+    public async Task AVideoThatWasMovedSince_IsRefusedAndItsScriptStays()
+    {
+        var script = Path.Combine(Path.GetTempPath(), $"moved-{Guid.NewGuid():N}.funscript");
+        await File.WriteAllTextAsync(script, "{}", TestContext.Current.CancellationToken);
+        try
+        {
+            var video = new MediaItem { Id = 1, FullPath = "/nonexistent/old/video.mp4" };
+            _mediaRepo.GetByIdAsync(1).Returns(new MediaItem { Id = 1, FullPath = "/nonexistent/new/video.mp4" });
+
+            var gone = await _handler.HandleAsync(new DeleteMediaFilesCommand(
+                [video, new MediaItem { Id = 2, FullPath = script, IsScript = true }]), TestContext.Current.CancellationToken);
+
+            Assert.True(File.Exists(script));
+            Assert.Empty(gone);
+            await _mediaRepo.DidNotReceiveWithAnyArgs().DeleteByIdAsync(default);
+        }
+        finally { File.Delete(script); }
+    }
+
     /// <summary>"Open Video" gives no ids, so the script seemed to belong to nothing else and was deleted.</summary>
     [Fact]
     public async Task AVideoThatWasOpenedDirectly_KeepsAScriptThatAnotherVideoUses()

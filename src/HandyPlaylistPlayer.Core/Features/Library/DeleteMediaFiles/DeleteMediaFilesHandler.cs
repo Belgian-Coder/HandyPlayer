@@ -20,6 +20,7 @@ public class DeleteMediaFilesHandler(
         // A video opened with "Open Video" has no id, but it and its script can be in the library, with other pairs.
         var items = new List<Models.MediaItem>();
         var opened = new HashSet<Models.MediaItem>(); // these have another id for the caller
+        var videoRefused = false;
         foreach (var item in command.Items)
         {
             var row = item.Id > 0 ? item : await mediaRepo.GetByPathAsync(item.FullPath);
@@ -32,12 +33,14 @@ public class DeleteMediaFilesHandler(
             else if (item.Id > 0 && await IsAnotherFileNowAsync(item))
             {
                 logger.LogWarning("Not deleted, the library now has another file there: {Path}", item.FullPath);
+                videoRefused |= !item.IsScript;
                 continue;
             }
             items.Add(row);
         }
         var videos = items.Where(i => !i.IsScript).DistinctBy(i => (i.Id, i.Id > 0 ? "" : i.FullPath)).ToList();
-        var scripts = items.Where(i => i.IsScript).DistinctBy(i => (i.Id, i.Id > 0 ? "" : i.FullPath)).ToList();
+        // The scripts of a refused video can be any of these (also one that other videos use): all stay.
+        var scripts = items.Where(i => i.IsScript && !videoRefused).DistinctBy(i => (i.Id, i.Id > 0 ? "" : i.FullPath)).ToList();
 
         // On a drive that is not connected a file only seems to be gone: it and its data stay.
         var drives = new GoneDrives(await rootRepo.GetAllAsync() ?? []);
