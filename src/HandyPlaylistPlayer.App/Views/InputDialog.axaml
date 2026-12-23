@@ -8,6 +8,8 @@
         CanResize="False"
         WindowDecorations="BorderOnly">
     <DockPanel Margin="20">
+        <Button x:Name="StopButton" DockPanel.Dock="Top" Content="EMERGENCY STOP" Classes="btn-danger" IsVisible="False"
+                IsTabStop="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" MinHeight="44" Margin="0,0,0,15" />
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal"
                     HorizontalAlignment="Right" Spacing="10" Margin="0,15,0,0">
             <Button Content="Cancel" Click="OnCancel" Width="80" IsCancel="True" />

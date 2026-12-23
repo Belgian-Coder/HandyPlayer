@@ -10,6 +10,7 @@ public partial class ConfirmDialog : Window
     {
         InitializeComponent();
         AddHandler(KeyDownEvent, (_, e) => (Owner as MainWindow)?.OnKeyInDialog(e), RoutingStrategies.Tunnel);
+        Opened += (_, _) => (Owner as MainWindow)?.OfferStop(this, StopButton);
     }
 
     public ConfirmDialog(string message) : this()

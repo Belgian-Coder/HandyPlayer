@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App;
@@ -283,6 +284,25 @@ public sealed class WindowKeysTests(UiFixture ui)
         other.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         UiDriver.Pump();
         Assert.DoesNotContain("EmergencyStop", ui.Device.Calls); // nothing moved: Escape only closes the question
+        Assert.False(other.FindControl<Button>("StopButton")?.IsVisible ?? false);
+    });
+
+    /// <summary>A question covers the red button of the sidebar: with only a mouse, stopping took two clicks.</summary>
+    [Fact]
+    public Task AQuestion_HasItsOwnStopButton_WhileSomethingPlays() => ui.RunAsync(async d =>
+    {
+        await PlayAsync(d, ui);
+        var question = new ConfirmDialog("Remove this?");
+        var answer = question.ShowDialog<bool?>(d.Window);
+        UiDriver.Pump();
+        var stop = question.FindControl<Button>("StopButton")!;
+        Assert.True(stop.IsVisible);
+
+        stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+        await d.WaitUntilAsync(() => answer.IsCompleted, "the question closes");
+        Assert.NotEqual(true, await answer);
     });
 
     [Fact]

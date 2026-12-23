@@ -210,6 +210,18 @@ public partial class MainWindow : Window
     private string? ActionOf(Key key, MainViewModel vm) =>
         key == Key.Escape && IsMoving(vm) ? nameof(KeybindingMap.Escape) : _keybindings.GetAction(key.ToString());
 
+    /// <summary>A question covers the sidebar, so it shows its own stop button while something moves.</summary>
+    internal void OfferStop(Window question, Button stop)
+    {
+        if (DataContext is not MainViewModel vm || !IsMoving(vm)) return;
+        stop.IsVisible = true;
+        stop.Click += (_, _) =>
+        {
+            _ = vm.Player.EmergencyStopActionCommand.ExecuteAsync(null);
+            question.Close(null); // stops, and does not do what was asked
+        };
+    }
+
     private static bool IsMoving(MainViewModel vm) =>
         vm.IsStartingAVideo || vm.Player.IsPlaying || vm.Player.IsLoading || vm.Player.IsDeviceMoving || vm.OverlayPage is SettingsViewModel { IsCalibrationRunning: true };
 
