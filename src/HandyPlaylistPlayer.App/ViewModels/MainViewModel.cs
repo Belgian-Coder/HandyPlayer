@@ -167,6 +167,18 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Videos marked missing whose file is there again, the same by size and time.</summary>
+    private async Task<List<MediaItem>> ReturnedAsync(List<int> ids)
+    {
+        var returned = new List<MediaItem>();
+        foreach (var id in ids)
+        {
+            if (await _mediaFileRepo.GetByIdAsync(id) is { MissingSince: not null } row && LibraryIndexer.IsStillThere(row))
+                returned.Add(row);
+        }
+        return returned;
+    }
+
     /// <summary>False until then: closing must not clear a saved queue that was not brought back yet.</summary>
     internal bool QueueRestoreDone { get; private set; }
 
@@ -195,6 +207,9 @@ public partial class MainViewModel : ObservableObject
 
             var mediaItems = await Task.Run(() => _mediaFileRepo.GetByIdsAsync(videoIds));
             var mediaMap = mediaItems.ToDictionary(m => m.Id);
+            // A file that returned while the app was closed is still marked missing: the scan has not run yet.
+            var returned = await Task.Run(() => ReturnedAsync(videoIds.Where(id => !mediaMap.ContainsKey(id)).ToList()));
+            foreach (var video in returned) mediaMap[video.Id] = video;
 
             IReadOnlyDictionary<int, MediaItem> scripts = new Dictionary<int, MediaItem>();
             try { scripts = await Task.Run(() => _dispatcher.QueryAsync(new FindScriptsForVideosQuery(videoIds))); }
@@ -222,7 +237,8 @@ public partial class MainViewModel : ObservableObject
                         || _coordinator.StopCount != stops // stopped meanwhile
                         || _playerViewModel.OverrideControls.RestoreFailed // no range or speed limit: check first
                         // The video of then is gone: another one must not start by itself.
-                        || currentIndex >= videoIds.Count || !mediaMap.ContainsKey(videoIds[currentIndex]);
+                        || currentIndex >= videoIds.Count || !mediaMap.ContainsKey(videoIds[currentIndex])
+                        || returned.Any(v => v.Id == videoIds[currentIndex]);
                     // Videos that are gone must not move the position: count those before it that are still there.
                     var index = videoIds.Take(currentIndex).Count(mediaMap.ContainsKey);
                     // Shuffle can be on already, and then the videos came in another order.

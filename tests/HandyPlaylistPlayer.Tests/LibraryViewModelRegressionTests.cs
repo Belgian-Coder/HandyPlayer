@@ -863,6 +863,45 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         });
     }
 
+    /// <summary>The queue came back before the scan, without the videos whose files had returned meanwhile.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // another file is at that path now
+    public void RestoredQueue_HasTheVideoThatReturned_AndDoesNotPlayIt(bool sameFile)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            _avalonia.RunOnUiThread(() =>
+            {
+                var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>
+                {
+                    [SettingKeys.RestoreQueueOnStartup] = "true",
+                    [SettingKeys.QueueState] = """{"VideoIds":[1,2],"CurrentIndex":0,"WasPlaying":true}""",
+                });
+                var media = Substitute.For<IMediaFileRepository>();
+                media.GetByIdsAsync(default!).ReturnsForAnyArgs([Queued(2).Video]);
+                media.GetByIdAsync(1).Returns(new MediaItem
+                {
+                    Id = 1, FullPath = file, Filename = "1", Extension = ".mp4", FileSize = 0,
+                    ModifiedAt = File.GetLastWriteTimeUtc(file).AddDays(sameFile ? 0 : -1), MissingSince = DateTime.UtcNow,
+                });
+                var queue = new QueueService();
+                var player = ViewModelTestHelpers.CreatePlayer(dispatcher, ViewModelTestHelpers.CreateHandy());
+                var main = new MainViewModel(player, CreateLibraryVm().Vm, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher, media, queue,
+                    new LibraryWatcher(Substitute.For<ILibraryRootRepository>(), dispatcher, NullLogger<LibraryWatcher>.Instance),
+                    Substitute.For<IPlaybackCoordinator>(), NullLogger<MainViewModel>.Instance);
+                main.CancelStartupScan();
+
+                WaitFor(main.RestoreQueueOnStartupAsync(0));
+
+                Assert.Equal(sameFile ? [1, 2] : new[] { 2 }, queue.Items.Select(q => q.Video.Id));
+                Assert.True(player.LoadNextItemPaused);
+            });
+        }
+        finally { File.Delete(file); }
+    }
+
     /// <summary>A scan that found the open video in another place left it with its old number: place and history were lost.</summary>
     [Theory]
     [InlineData("button", true)]

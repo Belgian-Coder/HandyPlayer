@@ -451,6 +451,14 @@ public class LibraryIndexer(
     }
 
     /// <summary>Some drives keep the time of a file in steps of two seconds.</summary>
+    /// <summary>The file of this row is at its path: the same size and time, so no other file with its name.</summary>
+    public static bool IsStillThere(MediaItem row)
+    {
+        var file = new FileInfo(row.FullPath);
+        return file.Exists && file.Length == row.FileSize
+            && IsSameTime(row, new MediaItem { FullPath = row.FullPath, Filename = row.Filename, Extension = row.Extension, ModifiedAt = file.LastWriteTimeUtc });
+    }
+
     public static bool IsSameTime(MediaItem a, MediaItem b) => a.ModifiedAt is { } x && b.ModifiedAt is { } y
         && (x.ToUniversalTime() - y.ToUniversalTime()).Duration() <= TimeSpan.FromSeconds(2);
 
