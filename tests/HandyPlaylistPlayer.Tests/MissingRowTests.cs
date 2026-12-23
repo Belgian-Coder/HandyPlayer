@@ -385,4 +385,28 @@ public sealed class MissingRowTests : IAsyncLifetime
         await Sql("ALTER TABLE media_files DROP COLUMN missing_since");
         await TheColumnIsAdded_AndTheSchemaVersionStaysWhatItWas();
     }
+
+    [Theory]
+    [InlineData(true)] // some copy programs set the time of the source at once
+    [InlineData(false)]
+    public async Task AMissingVideo_CopiedBackWhileAScanRuns_HasItsDataWhenTheCopyIsDone(bool hasItsTime)
+    {
+        var video = Write("lib", "clip.mp4", "the whole video");
+        var time = File.GetLastWriteTimeUtc(video).AddDays(-3);
+        File.SetLastWriteTimeUtc(video, time);
+        await Scan();
+        await _media.SaveLastPositionAsync((await Row(video)).Id, 1000);
+        File.Delete(video);
+        await Scan();
+        Write("lib", "clip.mp4", "the who");
+        if (hasItsTime) File.SetLastWriteTimeUtc(video, time);
+        await Scan();
+        Write("lib", "clip.mp4", "the whole video");
+        File.SetLastWriteTimeUtc(video, time);
+
+        await Scan();
+
+        var row = Assert.Single(await _media.GetAllAsync(), m => m.Filename != "stays");
+        Assert.Equal((video, 1000L), (row.FullPath, row.LastPositionMs));
+    }
 }

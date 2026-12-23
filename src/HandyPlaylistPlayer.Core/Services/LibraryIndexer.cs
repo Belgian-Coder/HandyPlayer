@@ -191,8 +191,9 @@ public class LibraryIndexer(
                         ModifiedAt = fileInfo.LastWriteTimeUtc,
                         IsScript = IsScriptFile(ext)
                     };
-                    // Another size or time at the path of a missing row: a new file, and the row keeps its data.
-                    if (before.Missing.TryGetValue(filePath, out var gone) && (gone.FileSize != item.FileSize || !IsSameTime(gone, item)))
+                    // Another time at the path of a missing row: a new file, and the row keeps its data. With its time it is
+                    // the same file, also with another size: it is still being copied.
+                    if (before.Missing.TryGetValue(filePath, out var gone) && !IsSameTime(gone, item))
                     {
                         await mediaRepo.ParkAsync(gone.Id);
                         lock (before.Paths) before.Paths.Remove(filePath);
@@ -398,7 +399,8 @@ public class LibraryIndexer(
                     .Where(m => !claimed.Contains(m.Id)
                         && string.Equals(m.Filename, row.Filename, StringComparison.OrdinalIgnoreCase) && (!row.IsScript || IsSameTime(m, row)))
                     .OrderBy(m => known.Contains(m.FullPath)).ThenBy(m => !IsSameTime(m, row))
-                    .Where(m => !row.IsReplacedBy(m) && fileSystem.File.Exists(m.FullPath)).Take(2).ToList();
+                    .Where(m => (!row.IsReplacedBy(m) || IsSameTime(m, row)) // the copy can have got its time only at its end
+                        && fileSystem.File.Exists(m.FullPath)).Take(2).ToList();
                 fits.UnionWith(there.Select(m => m.Id));
                 if (there.Count == 1 || (there.Count > 1 && IsSameTime(there[0], row))) moves.Add((row.Id, there[0].Id));
                 else if (there.Count == 0) renamed.Add(row);
