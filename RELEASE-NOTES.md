@@ -13,7 +13,8 @@ Small fixes. No new dependencies.
   last time is gone, and it does not replace a pattern.
 - A saved offset stays when a scan no longer finds its pair by name.
 - A queued video stays when you copy your library elsewhere and remove the old folder.
-- When the saved range and speed limit cannot be read, the app says so and does not save over them.
+- When the saved range and speed limit cannot be read, the app says so, does not save over them and does not start the
+  restored video by itself.
 - Settings say that changing the theme resets your own colors, and on a Mac which video settings have no effect.
 
 # HandyPlayer 1.1.18
