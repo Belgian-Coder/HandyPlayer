@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using System.Collections.ObjectModel;
@@ -278,6 +279,7 @@ public partial class PlayerViewModel : ObservableObject
         _mpvAdapter = mpvAdapter;
         OverrideControls = overrideControls;
         _ = WarnWhenScriptSettingsWereNotReadAsync();
+        _ = WatchForMissingStopAsync();
         OverrideControls.NotSavedChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (OverrideControls.NotSaved) ErrorText = ScriptSettingsNotSaved;
@@ -393,8 +395,6 @@ public partial class PlayerViewModel : ObservableObject
             {
                 ShowPlaceInVideo();
                 IsPlaying = IsRunning(state);
-                // Also after a pause, a stop or the end of the video: the stop can get lost.
-                if (!IsPlaying) _ = WarnWhileTheStopIsMissingAsync();
                 StatusText = state switch
                 {
                     PlaybackState.Playing => "",
@@ -444,7 +444,6 @@ public partial class PlayerViewModel : ObservableObject
                 else if (state == DeviceConnectionState.Disconnected || state == DeviceConnectionState.Error)
                 {
                     StopAdaptiveOffset();
-                    _ = WarnWhileTheStopIsMissingAsync(); // after Disconnect or a lost connection
                 }
             });
         };
@@ -905,7 +904,6 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task EmergencyStopAction()
     {
-        _ = WarnWhileTheStopIsMissingAsync();
         try
         {
             await _dispatcher.SendAsync(new EmergencyStopCommand());
@@ -917,34 +915,34 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     internal const string StopMissingText = "The device did not confirm the stop and can still move. Switch it off if it does.";
-    private bool _warnsForStop;
 
     /// <summary>Without a connection the device plays its script on by itself: the user must know that.</summary>
-    private async Task WarnWhileTheStopIsMissingAsync()
+    /// <summary>
+    /// Watched all the time, not asked for by a command: Pause, Stop, Disconnect and the end of a video all wait for
+    /// the answer to their stop, for up to 14 seconds on a bad network, and only then say that they happened.
+    /// </summary>
+    private async Task WatchForMissingStopAsync()
     {
-        _looksForStopAgain = true; // one that runs looks once more for this stop
-        if (_warnsForStop) return;
-        _warnsForStop = true;
-        try
+        var missing = new Stopwatch();
+        var isShown = false;
+        while (true)
         {
-            var isShown = false;
-            while (_looksForStopAgain)
+            await Task.Delay(TimeSpan.FromTicks(Math.Min(StopWarningDelay.Ticks, TimeSpan.TicksPerSecond / 2)));
+            if (_handyClient.IsStopMissing)
             {
-                _looksForStopAgain = false;
-                await Task.Delay(StopWarningDelay);
-                while (_handyClient.IsStopMissing)
-                {
-                    if (ErrorText != StopMissingText) ShowDeviceProblem(StopMissingText); // more important than "connection lost"
-                    isShown = true;
-                    await Task.Delay(500);
-                }
+                missing.Start();
+                if (missing.Elapsed < StopWarningDelay) continue;
+                if (ErrorText != StopMissingText) ShowDeviceProblem(StopMissingText); // more important than "connection lost"
+                isShown = true;
             }
-            if (isShown) ShowDeviceProblem(null);
+            else
+            {
+                missing.Reset();
+                if (isShown) ShowDeviceProblem(null);
+                isShown = false;
+            }
         }
-        finally { _warnsForStop = false; }
     }
-
-    private bool _looksForStopAgain;
 
     internal static TimeSpan StopWarningDelay { get; set; } = TimeSpan.FromSeconds(1.5);
 

@@ -579,6 +579,29 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Equal("", _player.ErrorText);
     }
 
+    /// <summary>The old value put back was not written, so the warning stayed for ever.</summary>
+    [Fact]
+    public async Task AFailedSave_OfTheScriptSettings_IsRepeated_WhenTheOldValueIsBack()
+    {
+        _dispatcher.SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(default(HandyPlaylistPlayer.Core.Dispatching.Unit)),
+                Task.FromException<HandyPlaylistPlayer.Core.Dispatching.Unit>(new IOException("full")),
+                Task.FromResult(default(HandyPlaylistPlayer.Core.Dispatching.Unit)));
+        CreateViewModel();
+        await Pump();
+        avalonia.RunOnUiThread(() => _player.OverrideControls.RangeMax = 90);
+        await _player.OverrideControls.SaveSettingsAsync();
+        avalonia.RunOnUiThread(() => _player.OverrideControls.RangeMax = 70);
+        await _player.OverrideControls.SaveSettingsAsync();
+        await Pump();
+        Assert.Contains("could not be saved", _player.ErrorText);
+
+        avalonia.RunOnUiThread(() => _player.OverrideControls.RangeMax = 90);
+        await _player.OverrideControls.SaveSettingsAsync();
+        await Pump();
+        Assert.Equal("", _player.ErrorText);
+    }
+
     /// <summary>The range and the speed limit were not read: the defaults must not be saved over them.</summary>
     [Fact]
     public async Task ScriptSettingsThatCannotBeRead_AreNotOverwritten_AndItIsSaid()
@@ -1375,10 +1398,9 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             await handy.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
             var answer = new TaskCompletionSource();
             api.HoldStop = answer.Task;
+            // No event: a pause says that it paused only after the stop was answered or given up.
             var stop = handy.StopPlaybackAsync(TestContext.Current.CancellationToken);
-
-            _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Paused);
-            await Task.Delay(400, TestContext.Current.CancellationToken);
+            await Task.Delay(700, TestContext.Current.CancellationToken);
             await Pump();
             Assert.Equal(PlayerViewModel.StopMissingText, _player.ErrorText);
 

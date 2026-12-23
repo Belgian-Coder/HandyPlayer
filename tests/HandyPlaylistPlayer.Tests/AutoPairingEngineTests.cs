@@ -134,14 +134,15 @@ public class AutoPairingEngineTests
 
     /// <summary>"Scene (2)" got the script of the other video "Scene" beside it. A second download has the same size.</summary>
     [Theory]
-    [InlineData(20, false)]
-    [InlineData(10, true)]
-    public async Task ANumberedVideo_SharesTheScriptOfTheOtherOne_OnlyWhenTheyAreOfOneSize(long size, bool shares)
+    [InlineData(20, false, "Scene")]
+    [InlineData(10, true, "Scene")]
+    [InlineData(20, false, "Scene.mp4")] // "Scene.mp4.funscript"
+    public async Task ANumberedVideo_SharesTheScriptOfTheOtherOne_OnlyWhenTheyAreOfOneSize(long size, bool shares, string script)
     {
         var videos = new[] { MakeVideo(1, "/videos", "Scene"), MakeVideo(2, "/videos", "Scene (2)") };
         (videos[0].FileSize, videos[1].FileSize) = (10, size);
         _mediaRepo.GetAllVideosAsync().Returns([.. videos]);
-        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/videos", "Scene")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/videos", script)]);
         List<(int, int)> pairs = [];
         await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
         await _engine.RunPairingAsync();

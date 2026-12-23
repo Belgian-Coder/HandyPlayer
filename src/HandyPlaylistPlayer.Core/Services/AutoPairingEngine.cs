@@ -42,7 +42,9 @@ public partial class AutoPairingEngine(
                 .Select(name => (Path.GetDirectoryName(v.FullPath) ?? "", name))).ToHashSet(DirectoryNameComparer.Instance);
 
             var videoSizes = new Dictionary<(string Dir, string Name), long?>(DirectoryNameComparer.Instance);
-            foreach (var v in videos) videoSizes.TryAdd((Path.GetDirectoryName(v.FullPath) ?? "", v.Filename), v.FileSize);
+            foreach (var v in videos)
+            foreach (var name in new[] { v.Filename, v.Filename + v.Extension }) // also for "Scene.mp4.funscript"
+                videoSizes.TryAdd((Path.GetDirectoryName(v.FullPath) ?? "", name), v.FileSize);
 
             var videosNamed = new Lazy<Dictionary<string, int>>(() => videos
                 .CountBy(v => normalizer.Normalize(v.Filename + v.Extension)).ToDictionary(StringComparer.Ordinal));

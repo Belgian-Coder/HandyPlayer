@@ -139,7 +139,8 @@ public partial class OverrideControlsViewModel : ObservableObject
     internal Task SaveSettingsAsync()
     {
         // The same as the last one: wait for that write, if it still runs.
-        if (!_isRestored || SettingsJson() is var json && json == _savedJson) return _writing;
+        // After a failed write also the old value is written again: only a write that works takes the warning away.
+        if (!_isRestored || SettingsJson() is var json && json == _savedJson && !NotSaved) return _writing;
         var before = _savedJson;
         _savedJson = json;
         return _writing = WriteAsync(json, before);
