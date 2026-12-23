@@ -1,3 +1,5 @@
+using HandyPlaylistPlayer.Core.Features.Device.ConnectDevice;
+using HandyPlaylistPlayer.Core.Features.Settings.GetSetting;
 using HandyPlaylistPlayer.Core.Features.Library.ScanLibrary;
 using HandyPlaylistPlayer.Core.Features.Library.GetLibraryRoots;
 using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
@@ -102,6 +104,26 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         avalonia.RunOnUiThread(() => vm.ConnectForCalibrationCommand.Execute(null));
 
         _coordinator.Received(1).PauseAsync();
+    }
+
+    /// <summary>The second connect took the connection away under the first one.</summary>
+    [Fact]
+    public void Calibration_Connect_WaitsForARunningConnect()
+    {
+        var vm = Create();
+        _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == SettingKeys.ConnectionKey), Arg.Any<CancellationToken>()).Returns("key");
+        var connecting = new TaskCompletionSource<Unit>();
+        _dispatcher.SendAsync(Arg.Any<ConnectDeviceCommand>(), Arg.Any<CancellationToken>()).Returns(connecting.Task);
+        avalonia.RunOnUiThread(() =>
+        {
+            vm.Player.ConnectDeviceCommand.Execute(null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            vm.ConnectForCalibrationCommand.Execute(null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        });
+
+        _dispatcher.Received(1).SendAsync(Arg.Any<ConnectDeviceCommand>(), Arg.Any<CancellationToken>());
+        connecting.SetResult(default);
     }
 
     /// <summary>The next key then changed a shortcut that the list showed as the standard one.</summary>

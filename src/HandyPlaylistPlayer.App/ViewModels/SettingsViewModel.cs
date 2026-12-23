@@ -84,7 +84,9 @@ public partial class SettingsViewModel : ObservableObject
         // Calibration needs a paused video, and a device that connects joins one that plays behind this page.
         if (_coordinator.State is Core.Models.PlaybackState.Playing or Core.Models.PlaybackState.Buffering)
             await _coordinator.PauseAsync();
-        await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
+        // A second connect takes the connection away under the one that runs, for example from Now Playing.
+        if (!_playerViewModel.ConnectDeviceCommand.IsRunning)
+            await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
     }
 
     partial void OnIsDeviceConnectedChanged(bool value)
