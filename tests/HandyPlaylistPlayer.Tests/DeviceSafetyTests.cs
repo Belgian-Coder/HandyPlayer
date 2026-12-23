@@ -415,6 +415,26 @@ public class DeviceSafetyTests
         await WaitFor(() => api.Count("stop") > 0, "a stop after that play");
     }
 
+    /// <summary>Only hssp/stop was tried again, although leaving the script mode ends the script too.</summary>
+    [Fact]
+    public async Task AnotherKey_AndTheOldDeviceRefusesTheStop_LeavesItsScriptMode()
+    {
+        var api = new FakeApi(command => Task.FromResult(command == "stop" ? """{"error":{"code":3000,"message":"refused","connected":true}}""" : Ok));
+        var client = Create(api, HandyProtocol.HSSP);
+        client.LateStopDelay = TimeSpan.FromMilliseconds(20);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        api.Commands.Clear();
+
+        client.SetConnectionKey("another-key");
+
+        await WaitFor(() => api.Count("mode:2") > 0 && api.Count("mode:1") > 0, "the mode switch");
+        await Task.Delay(150, Ct);
+        var sent = api.Commands.Count;
+        await Task.Delay(100, Ct);
+        Assert.Equal(sent, api.Commands.Count); // and then no more
+    }
+
     /// <summary>A stop that was still being tried for the other device said that this one is still too.</summary>
     [Fact]
     public async Task AnotherKey_EndsTheStopsThatCountForTheOneBefore()

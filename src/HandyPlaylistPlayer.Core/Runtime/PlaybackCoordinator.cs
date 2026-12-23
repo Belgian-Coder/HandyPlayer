@@ -1130,7 +1130,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _ = StopStreamingEngineAsync(); // the next connection starts a new one
             // Nothing on screen shows a pattern move: after the next connection the device must not start by itself.
             // Also when the connection is only lost: the device can have been switched off to stop it.
-            if (Volatile.Read(ref _patternLoads) > 0 || (_pattern != null && _playRequested))
+            // Also one that is loaded and not yet played, or paused.
+            if (Volatile.Read(ref _patternLoads) > 0 || _pattern != null)
                 _ = StopPatternOfAGoneDeviceAsync();
         }
         DeviceStateChanged?.Invoke(this, state);

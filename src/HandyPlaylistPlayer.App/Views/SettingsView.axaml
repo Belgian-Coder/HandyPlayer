@@ -291,7 +291,7 @@
                                     <Button Content="Stop &amp; Save"
                                             Command="{Binding StopCalibrationCommand}"
                                             IsVisible="{Binding IsCalibrationRunning}" />
-                                    <Button Content="Connect" Command="{Binding Player.ConnectDeviceCommand}" Classes="btn-primary"
+                                    <Button Content="Connect" Command="{Binding ConnectForCalibrationCommand}" Classes="btn-primary"
                                             AutomationProperties.AutomationId="Settings.Calibration.Connect"
                                             IsVisible="{Binding !IsDeviceConnected}" />
                                     <ProgressBar Width="60" Height="4" IsIndeterminate="True" VerticalAlignment="Center"

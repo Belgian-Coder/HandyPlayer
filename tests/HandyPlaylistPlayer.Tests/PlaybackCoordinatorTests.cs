@@ -1395,4 +1395,24 @@ public class PlaybackCoordinatorTests
         Assert.False(_coordinator.IsPatternMode);
         await _player.DidNotReceive().SeekAsync(Arg.Any<long>()); // the video stays where it was
     }
+
+    /// <summary>Lost just before the handler calls Play: the pattern then started at the next connection.</summary>
+    [Fact]
+    public async Task APattern_ThatIsLoadedButNotPlayed_EndsWhenTheConnectionIsLost()
+    {
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadPatternAsync(new FunscriptDocument
+        {
+            Actions = [new FunscriptAction(0, 0), new FunscriptAction(30_000, 100)]
+        });
+        var stops = _coordinator.StopCount;
+
+        RaiseConnection(DeviceConnectionState.Connecting);
+
+        for (var i = 0; i < 300 && _coordinator.IsPatternMode; i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.NotEqual(stops, _coordinator.StopCount); // by this the handler does not play it
+        Assert.False(_coordinator.IsPatternMode);
+    }
 }

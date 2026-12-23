@@ -25,6 +25,7 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
     private readonly IDispatcher _dispatcher = CreateDispatcher(new Dictionary<string, string?>());
     private readonly IPlaylistRepository _playlists = Substitute.For<IPlaylistRepository>();
     private readonly IPresetRepository _presets = Substitute.For<IPresetRepository>();
+    private readonly IPlaybackCoordinator _coordinator = Substitute.For<IPlaybackCoordinator>();
 
     private SettingsViewModel Create()
     {
@@ -35,7 +36,7 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         {
             var handy = CreateHandy();
             vm = new SettingsViewModel(_dispatcher, handy, CreatePlayer(_dispatcher, handy), Substitute.For<IVideoPlayer>(),
-                new DatabaseConfig(":memory:"), _playlists, _presets, Substitute.For<IPlaybackCoordinator>(),
+                new DatabaseConfig(":memory:"), _playlists, _presets, _coordinator,
                 NullLogger<SettingsViewModel>.Instance);
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         });
@@ -90,6 +91,17 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
             vm.IsDeviceConnected = false;
             Assert.StartsWith("Connect the device first", vm.CalibrationStatusText);
         });
+    }
+
+    /// <summary>The video goes on behind the settings: the device joined it at once.</summary>
+    [Fact]
+    public void Calibration_Connect_PausesTheVideoFirst()
+    {
+        var vm = Create();
+        _coordinator.State.Returns(PlaybackState.Playing);
+        avalonia.RunOnUiThread(() => vm.ConnectForCalibrationCommand.Execute(null));
+
+        _coordinator.Received(1).PauseAsync();
     }
 
     /// <summary>The next key then changed a shortcut that the list showed as the standard one.</summary>

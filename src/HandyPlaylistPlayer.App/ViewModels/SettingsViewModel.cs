@@ -78,6 +78,15 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>For the Connect button of the Calibration tab.</summary>
     public PlayerViewModel Player => _playerViewModel;
 
+    [RelayCommand]
+    private async Task ConnectForCalibration()
+    {
+        // Calibration needs a paused video, and a device that connects joins one that plays behind this page.
+        if (_coordinator.State is Core.Models.PlaybackState.Playing or Core.Models.PlaybackState.Buffering)
+            await _coordinator.PauseAsync();
+        await _playerViewModel.ConnectDeviceCommand.ExecuteAsync(null);
+    }
+
     partial void OnIsDeviceConnectedChanged(bool value)
     {
         if (!IsCalibrationRunning) CalibrationStatusText = value ? HowToCalibrate : ConnectFirst + " " + HowToCalibrate;

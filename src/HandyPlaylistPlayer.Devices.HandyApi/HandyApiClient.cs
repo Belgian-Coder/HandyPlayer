@@ -676,7 +676,9 @@ public class HandyApiClient : IDeviceBackend
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     timeout.CancelAfter(StopTimeout);
                     using var response = await client.PutAsync("hssp/stop", null, timeout.Token);
-                    if (HandyApiException.FromResponse(response, await response.Content.ReadAsStringAsync(timeout.Token)) != null) continue;
+                    var error = HandyApiException.FromResponse(response, await response.Content.ReadAsStringAsync(timeout.Token));
+                    // A device that answers and refuses: leaving the script mode ends the script too.
+                    if (error != null && (error.IsDeviceOffline || !needed() || !await StopByModeSwitchAsync(client, ct))) continue;
                     _logger.LogInformation("The late HSSP stop arrived");
                     if (early) continue; // and once more after the answer of that play
                     if (oldKey != null) _movingKeys.TryRemove(oldKey, out _);
