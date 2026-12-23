@@ -293,4 +293,31 @@ public sealed class MissingRowTests : IAsyncLifetime
         await Pair();
         Assert.Equal(chosenId, (await _pairings.GetForVideoAsync(id))?.ScriptFileId);
     }
+
+    [Fact]
+    public async Task TheOffsetOfAMissingScript_OutlivesLaterPairingWithAnotherScript()
+    {
+        var video = Write("lib", "clip.mp4", "clip");
+        var script = Write("lib", "clip.funscript", "script");
+        Write(Path.Combine("lib", "scripts"), "clip.funscript", "the other script");
+        await Scan();
+        await Pair();
+        var id = (await Row(video)).Id;
+        var scriptId = (await Row(script)).Id;
+        await _pairings.UpdateOffsetAsync(id, scriptId, 50);
+        var away = Path.Combine(_dir, "away.funscript");
+        File.Move(script, away);
+        for (var i = 0; i < 2; i++)
+        {
+            await Scan();
+            await Pair();
+        }
+
+        File.Move(away, script);
+        await Scan();
+        await Pair();
+
+        var pair = await _pairings.GetForVideoAsync(id);
+        Assert.Equal((scriptId, 50), (pair!.ScriptFileId, pair.OffsetMs));
+    }
 }

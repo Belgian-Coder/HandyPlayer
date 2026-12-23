@@ -73,11 +73,6 @@ public partial class AutoPairingEngine(
                 }
             }
 
-            // The offset of a pair with a missing video or script must still be there when the file is back.
-            newPairings.AddRange(existingPairings.Values.Where(p => !p.IsManual && p.OffsetMs != 0
-                && (missing.Contains(p.VideoFileId) || missing.Contains(p.ScriptFileId))
-                && !newPairings.Any(n => n.VideoFileId == p.VideoFileId && n.ScriptFileId == p.ScriptFileId)));
-
             ct.ThrowIfCancellationRequested();
             await pairingRepo.ReplaceAutoPairingsAsync(newPairings);
 

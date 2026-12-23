@@ -159,7 +159,11 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
             {
                 await using var deleteCmd = conn.CreateCommand();
                 deleteCmd.Transaction = transaction;
-                deleteCmd.CommandText = "DELETE FROM pairings WHERE is_manual = 0 AND video_file_id = @vid AND script_file_id = @sid";
+                // The offset of a pair with a missing video or script must still be there when the file is back.
+                deleteCmd.CommandText = """
+                    DELETE FROM pairings WHERE is_manual = 0 AND video_file_id = @vid AND script_file_id = @sid
+                      AND (offset_ms = 0 OR NOT EXISTS (SELECT 1 FROM media_files WHERE id IN (@vid, @sid) AND missing_since IS NOT NULL))
+                    """;
                 var pOldVid = deleteCmd.Parameters.Add("@vid", SqliteType.Integer);
                 var pOldSid = deleteCmd.Parameters.Add("@sid", SqliteType.Integer);
                 foreach (var (vid, sid) in old)
