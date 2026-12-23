@@ -61,6 +61,22 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         await _presets.DidNotReceive().CreateAsync(Arg.Any<Preset>());
     }
 
+    /// <summary>One click put every shortcut back, also one chosen for Emergency Stop.</summary>
+    [Fact]
+    public void ResetOfTheShortcuts_AsksFirst()
+    {
+        var vm = Create();
+        var asked = "";
+        avalonia.RunOnUiThread(() =>
+        {
+            vm.ConfirmAction = question => { asked = question; return Task.FromResult(false); };
+            vm.ResetKeybindingsCommand.Execute(null);
+        });
+
+        Assert.StartsWith("Reset ", asked);
+        _dispatcher.DidNotReceive().SendAsync(Arg.Any<SaveSettingCommand>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task SameName_WithOtherContent_IsKept()
     {
