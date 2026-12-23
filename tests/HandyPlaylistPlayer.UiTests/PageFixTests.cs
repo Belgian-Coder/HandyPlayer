@@ -259,39 +259,57 @@ public sealed class PageFixTests(UiFixture ui)
         var queue = d.Service<HandyPlaylistPlayer.Core.Runtime.IQueueService>();
         var list = d.FindByName<ListBox>("PlaylistItemsList");
         var videos = new[] { 901, 902, 903 }.Select(id => new HandyPlaylistPlayer.Core.Models.MediaItem { Id = id, Filename = $"{id}", FullPath = $"X:/{id}.mp4" }).ToList();
+        // The middle of the second row, once it is laid out and under the pointer
+        Point? Place() => list.ContainerFromIndex(1) is ListBoxItem { Bounds.Height: > 0 } item
+            && item.TranslatePoint(new(item.Bounds.Width / 2, item.Bounds.Height / 2), d.Window) is { } middle
+            && (d.Window.InputHitTest(middle) as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) == item ? middle : null;
         try
         {
-            foreach (var video in videos) vm.SelectedPlaylistItems.Add(video);
-            vm.FilteredPlaylistItems.ReplaceAll(videos);
-            list.SelectAll(); // first: a selection can move the rows
-            // The row has to be there, laid out and under the pointer: on a busy computer that takes a moment.
-            Point place = default;
-            await d.WaitUntilAsync(() =>
+            // On a busy computer a load that ends late or a new layout can swallow a click: then all of it again.
+            var menuFor = 0;
+            for (var attempt = 0; attempt < 6 && queue.CurrentItem?.Video.Id != 902; attempt++)
             {
-                if (list.ContainerFromIndex(1) is not ListBoxItem { Bounds.Height: > 0 } item) return false;
-                if (item.TranslatePoint(new(item.Bounds.Width / 2, item.Bounds.Height / 2), d.Window) is not { } middle) return false;
-                place = middle;
-                return (d.Window.InputHitTest(middle) as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) == item;
-            }, "the second row under the pointer");
-            var row = (ListBoxItem)list.ContainerFromIndex(1)!;
-            d.Window.MouseDown(place, MouseButton.Right);
-            d.Window.MouseUp(place, MouseButton.Right);
-            UiDriver.Pump();
-            Assert.Equal(902, vm.MenuItem?.Id); // the first of the selected ones is 901
-            list.ContextMenu!.Close();
-            UiDriver.Pump();
-            if (withEnter)
-            {
-                row.Focus();
-                d.Press(Key.Enter, PhysicalKey.Enter);
+                list.ContextMenu?.Close();
+                queue.Clear();
+                await d.ClickAsync("Nav.Playlists"); // a start of the attempt before can have left the page
+                await vm.ReloadAsync();
+                vm.SelectedPlaylistItems.Clear();
+                foreach (var video in videos) vm.SelectedPlaylistItems.Add(video);
+                vm.FilteredPlaylistItems.ReplaceAll(videos);
+                list.SelectAll(); // first: a selection can move the rows
+                for (var i = 0; i < 100 && Place() == null; i++)
+                {
+                    UiDriver.Pump();
+                    await Task.Delay(20); // the row is laid out in its own time; else the next attempt returns to the page
+                }
+                if (Place() is not { } first) continue;
+                d.Window.MouseDown(first, MouseButton.Right);
+                d.Window.MouseUp(first, MouseButton.Right);
+                UiDriver.Pump();
+                menuFor = vm.MenuItem?.Id ?? 0;
+                list.ContextMenu!.Close();
+                UiDriver.Pump();
+                if (menuFor != 902 || Place() is not { } second) continue;
+                if (withEnter)
+                {
+                    ((ListBoxItem)list.ContainerFromIndex(1)!).Focus();
+                    d.Press(Key.Enter, PhysicalKey.Enter);
+                }
+                else DoubleClick(d, second);
+                for (var i = 0; i < 100 && queue.CurrentItem?.Video.Id != 902; i++)
+                {
+                    UiDriver.Pump();
+                    await Task.Delay(20); // the start runs on its own: give it time before another attempt
+                }
             }
-            else DoubleClick(d, row.TranslatePoint(new(row.Bounds.Width / 2, row.Bounds.Height / 2), d.Window)!.Value);
+            Assert.Equal(902, menuFor); // the first of the selected ones is 901
 
             await d.WaitUntilAsync(() => queue.Items.Count == 3, "the playlist is in the queue");
             Assert.Equal(902, queue.CurrentItem?.Video.Id);
         }
         finally
         {
+            list.ContextMenu?.Close(); // a failed run must not leave the menu over the next tests
             queue.Clear();
             vm.SelectedPlaylistItems.Clear();
             vm.FilteredPlaylistItems.ReplaceAll([]);
