@@ -113,7 +113,8 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         var vm = Create();
         avalonia.RunOnUiThread(() =>
         {
-            vm.Player.IsLoading = true;
+            typeof(HandyPlaylistPlayer.App.ViewModels.PlayerViewModel)
+                .GetField("_loading", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(vm.Player, 1);
             vm.ConnectForCalibrationCommand.Execute(null);
         });
 
