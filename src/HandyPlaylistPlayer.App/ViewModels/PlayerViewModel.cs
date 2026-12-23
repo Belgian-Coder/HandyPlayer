@@ -1348,6 +1348,7 @@ public partial class PlayerViewModel : ObservableObject
         // Set position explicitly after seek — stale TimeChanged events from
         // ResumeSeekPause's brief resume may have overwritten SeekPosition.
         SeekPosition = value;
+        TimeDisplay = FormatTime((long)value, (long)SeekMaximum); // paused, no position follows that would show it
         _seekedInPattern = _coordinator.IsPatternMode;
         // Keep _isSeeking true briefly to absorb remaining queued Posts.
         // Cancel previous delay if a new seek arrives before it completes.

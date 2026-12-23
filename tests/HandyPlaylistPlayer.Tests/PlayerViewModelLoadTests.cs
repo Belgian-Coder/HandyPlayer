@@ -1762,6 +1762,26 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Equal(400_000, _player.SeekPosition);
     }
 
+    /// <summary>Paused, no position of the video follows the seek: the time kept showing the old place.</summary>
+    [Fact]
+    public async Task ASeekOnTheBar_WhilePaused_ShowsTheNewTime()
+    {
+        CreateViewModel();
+        _coordinator.DurationMs.Returns(600_000);
+        _coordinator.State.Returns(PlaybackState.Paused);
+        Task seek = null!;
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.SeekMaximum = 600_000;
+            _player.OnSeekStarted();
+            seek = _player.OnSeekCompleted(300_000);
+        });
+        await Waits.Until(() => seek.IsCompleted, "the seek",
+            () => avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs()));
+
+        Assert.Equal("05:00 / 10:00", _player.TimeDisplay);
+    }
+
     /// <summary>The device can take seconds after the video is there; the next step then starts where the video is.</summary>
     [Fact]
     public void AStep_AfterTheVideoArrived_StartsAtTheVideo()
