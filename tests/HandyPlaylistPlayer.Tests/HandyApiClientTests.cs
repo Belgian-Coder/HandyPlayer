@@ -369,6 +369,41 @@ public class HandyApiClientTests
             $"Expected hssp/play after HSSP mode restore, got: {string.Join(" -> ", order)}");
     }
 
+    /// <summary>
+    /// After a new connection the address of the script before was set up again beside a move or an emergency stop,
+    /// also that of a video that was removed meanwhile.
+    /// </summary>
+    [Fact]
+    public async Task AfterANewConnect_TheScriptBefore_IsNotSetUpAgain()
+    {
+        var hosting = Substitute.For<IScriptHostingService>();
+        hosting.UploadScriptAsync(default!, default, default).ReturnsForAnyArgs(("url", "sha"));
+        var setups = 0;
+        var http = new ScriptedHandler((request, _) =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/hssp/setup", StringComparison.Ordinal)) Interlocked.Increment(ref setups);
+            var reply = path.EndsWith("/connected", StringComparison.Ordinal) ? """{"connected":true}"""
+                : path.EndsWith("/time", StringComparison.Ordinal) ? """{"time":1700000000000}""" : """{"result":0}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(reply) });
+        });
+        var client = new HandyApiClient(hosting, new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(TestContext.Current.CancellationToken));
+        await client.SetupScriptAsync(new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] }, TestContext.Current.CancellationToken);
+        await client.DisconnectAsync();
+        client.SetConnectionKey("test-key");
+        Assert.True(await client.ConnectAsync(TestContext.Current.CancellationToken));
+
+        await client.SendPositionAsync(0, 50, TestContext.Current.CancellationToken);
+        await client.EmergencyStopAsync();
+
+        Assert.Equal(1, setups);
+        await client.DisconnectAsync();
+    }
+
     /// <summary>A saved address that the server has dropped must not keep the script off the device forever.</summary>
     [Fact]
     public async Task RefusedScript_IsUploadedAgain_Once()

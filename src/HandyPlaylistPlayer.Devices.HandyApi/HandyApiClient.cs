@@ -257,6 +257,7 @@ public class HandyApiClient : IDeviceBackend
 
             _consecutiveFailures = 0;
             _reconnectPaused = false;
+            ForgetHsspScript();
             if (!EndConnect(DeviceConnectionState.Connected, disconnects)) return false;
             _logger.LogInformation("Connected to Handy device ({Protocol} mode)", _protocol);
             return true;
@@ -1209,6 +1210,12 @@ public class HandyApiClient : IDeviceBackend
             });
     }
 
+    /// <summary>
+    /// On a new connection the player sets up the script that is current, if any. The one before must not come back
+    /// beside a move or an emergency stop: its video can be removed by now.
+    /// </summary>
+    private void ForgetHsspScript() => _lastHsspUrl = _lastHsspSha256 = null;
+
     /// <summary>Loads the last script on the device again: a mode switch may clear it. Does not start motion.</summary>
     private async Task ResendHsspSetupAsync(HttpClient client)
     {
@@ -1341,6 +1348,7 @@ public class HandyApiClient : IDeviceBackend
                         var mode = _protocol == HandyProtocol.HDSP ? HandyDeviceModes.HDSP : HandyDeviceModes.HSSP;
                         await Task.WhenAll(SetModeAsync(client, mode, ct), ResetSlideRangeAsync(ct));
                         if (_protocol == HandyProtocol.HDSP) ResetHdspTrace();
+                        ForgetHsspScript();
                         lock (_connectionLock) // a disconnect either stops this loop or comes after it
                         {
                             if (Stopped()) return;
