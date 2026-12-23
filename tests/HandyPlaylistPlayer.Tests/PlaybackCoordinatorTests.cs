@@ -430,11 +430,14 @@ public class PlaybackCoordinatorTests
         _coordinator.ScriptSetupFailedChanged += (_, _) => { lock (reports) reports.Add(_coordinator.ScriptSetupFailed); };
         _coordinator.SyncRetryDelay = TimeSpan.FromMilliseconds(20);
         var tries = 0;
+        bool Reported(int count) { lock (reports) return reports.Count >= count; }
         _backend.StartPlaybackAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(_ => ++tries < 5 ? Task.FromException(new HttpRequestException("refused")) : Task.CompletedTask);
 
         await _coordinator.PlayAsync();
-        await Task.Delay(1000, TestContext.Current.CancellationToken);
+        // Waits for the state: a loaded build machine takes longer for the retries than a quiet one.
+        for (var i = 0; i < 1000 && !Reported(2); i++) await Task.Delay(10, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken); // no sixth try after the one that worked
 
         Assert.Equal(5, tries);
         Assert.Equal([true, false], reports);
@@ -443,7 +446,7 @@ public class PlaybackCoordinatorTests
         reports.Clear();
         await _coordinator.StopAsync();
         await _coordinator.PlayAsync();
-        await Task.Delay(300, TestContext.Current.CancellationToken);
+        for (var i = 0; i < 1000 && !Reported(1); i++) await Task.Delay(10, TestContext.Current.CancellationToken);
         await _coordinator.StopAsync(); // nothing is tried any more, so nothing says so
         Assert.Equal([true, false], reports);
     }
