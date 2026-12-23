@@ -126,7 +126,13 @@
         </Border>
 
         <!-- Skeleton loading rows — shown while scanning empty library -->
-        <StackPanel Grid.Row="4" Spacing="4" Margin="0,8" IsVisible="{Binding IsScanning}">
+        <StackPanel Grid.Row="4" Spacing="4" Margin="0,8">
+            <StackPanel.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="IsEmpty" />
+                    <Binding Path="IsScanning" />
+                </MultiBinding>
+            </StackPanel.IsVisible>
             <Border Classes="skeleton" Width="400" HorizontalAlignment="Left" />
             <Border Classes="skeleton" Width="350" HorizontalAlignment="Left" />
             <Border Classes="skeleton" Width="380" HorizontalAlignment="Left" />

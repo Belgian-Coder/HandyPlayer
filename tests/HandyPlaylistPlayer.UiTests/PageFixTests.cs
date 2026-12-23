@@ -42,6 +42,27 @@ public sealed class PageFixTests(UiFixture ui)
         await d.ClickAsync("Nav.NowPlaying");
     });
 
+    /// <summary>Grey bars for an empty library showed behind the videos on every scan.</summary>
+    [Fact]
+    public Task ScanOfAFullLibrary_ShowsNoPlaceholders() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Library");
+        var vm = d.Service<LibraryViewModel>();
+        var (empty, scanning) = (vm.IsEmpty, vm.IsScanning);
+        int Shown() => d.Window.GetVisualDescendants().OfType<Border>().Count(b => b.Classes.Contains("skeleton") && b.IsEffectivelyVisible);
+        try
+        {
+            (vm.IsEmpty, vm.IsScanning) = (true, true);
+            UiDriver.Pump();
+            Assert.NotEqual(0, Shown());
+            vm.IsEmpty = false;
+            UiDriver.Pump();
+            Assert.Equal(0, Shown());
+        }
+        finally { (vm.IsEmpty, vm.IsScanning) = (empty, scanning); }
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
     /// <summary>Escape only ended the choice, so Emergency Stop could not get its usual key back.</summary>
     [Fact]
     public Task Escape_CanBeChosenAgain_ForEmergencyStop() => ui.RunAsync(async d =>

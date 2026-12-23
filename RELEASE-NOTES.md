@@ -8,6 +8,8 @@ Small follow-ups. No new dependencies.
   its old, emptied folder.
 - Connect on the Patterns page pauses a video that plays behind it.
 - A pattern that ends because the connection is lost says so.
+- A library sorted by length keeps the selected video while the lengths are being read.
+- A scan of a library with videos no longer shows grey placeholder bars behind them.
 
 # HandyPlayer 1.1.17
 

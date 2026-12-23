@@ -72,7 +72,8 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     private static (LibraryViewModel Vm, IDispatcher Dispatcher, IPairingRepository PairingRepo, IQueueService Queue)
-        CreateLibraryVm(List<MediaItem>? videos = null, IPlaylistRepository? playlistRepo = null, string? look = null)
+        CreateLibraryVm(List<MediaItem>? videos = null, IPlaylistRepository? playlistRepo = null, string? look = null,
+            IThumbnailService? thumbs = null)
     {
         var dispatcher = Substitute.For<IDispatcher>();
         dispatcher.QueryAsync(Arg.Any<GetLibraryItemsQuery>()).Returns(videos ?? []);
@@ -84,7 +85,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         playlistRepo.GetAllAsync().Returns(new List<Playlist>());
         var mediaRepo = Substitute.For<IMediaFileRepository>();
         var parser = Substitute.For<IFunscriptParser>();
-        var thumbs = Substitute.For<IThumbnailService>();
+        thumbs ??= Substitute.For<IThumbnailService>();
         var queue = new QueueService();
         var queuePanel = new QueuePanelViewModel(queue, dispatcher);
 
@@ -1261,6 +1262,34 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             Assert.Equal(11, queue.CurrentItem?.Video.Id);
             Assert.False(vm.IsStarting);
+        });
+    }
+
+    /// <summary>The lengths that are read in the background put the list in order again, and the selection was gone.</summary>
+    [Fact]
+    public void Library_SortedByLength_KeepsTheSelection_WhenTheLengthsArrive()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var length = new TaskCompletionSource<long?>();
+            var thumbs = Substitute.For<IThumbnailService>();
+            thumbs.PrepareAsync(default, default!, default, default).ReturnsForAnyArgs(length.Task);
+            var (vm, _, _, _) = CreateLibraryVm([new MediaItem { Id = 1, Filename = "a" }], look: "list;5;Duration;up", thumbs: thumbs);
+            Settle();
+            vm.SelectedItem = vm.Items[0];
+            var resets = 0;
+            vm.Items.CollectionChanged += (_, e) =>
+            {
+                if (e.Action != NotifyCollectionChangedAction.Reset) return;
+                resets++;
+                vm.SelectedItem = null; // as the list on the screen does
+            };
+
+            length.SetResult(60_000);
+            Settle();
+
+            Assert.Equal(1, resets);
+            Assert.Equal(1, vm.SelectedItem?.MediaItem.Id);
         });
     }
 

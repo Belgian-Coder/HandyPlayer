@@ -995,6 +995,12 @@ public partial class LibraryViewModel : ObservableObject
         _ = SaveLookAsync();
 
         NotifySortIndicators();
+        ShowItemsAgain();
+    }
+
+    /// <summary>The same videos in another order: the selected one stays selected.</summary>
+    private void ShowItemsAgain()
+    {
         var selected = SelectedItem;
         ShowItems();
         if (selected != null && Items.Contains(selected)) SelectedItem = selected;
@@ -1280,7 +1286,7 @@ public partial class LibraryViewModel : ObservableObject
         catch (OperationCanceledException) { }
         catch (Exception ex) { _logger.LogDebug(ex, "Background thumbnail generation loop failed"); }
         if (lengths > 0)
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_sortColumn == "Duration") ShowItems(); });
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (_sortColumn == "Duration") ShowItemsAgain(); });
     }
 
     [RelayCommand]
