@@ -953,7 +953,7 @@ public partial class PlayerViewModel : ObservableObject
         var open = _queue.CurrentItem;
         var openId = _currentMediaFileId;
         var opened = open != null && ScriptInUse(open) == null && CurrentScriptPath.Length > 0 ? CurrentScriptPath : null;
-        var place = PlaceInVideoMs;
+        var place = _mediaJustEnded ? 0 : PlaceInVideoMs; // one that ended starts again
         await _queue.RemoveGoneAsync(_mediaFileRepo);
         // The open video has another number now, for example with the new letter of its drive. It is opened again,
         // paused: Play would fail on the old path, and its place and offset would go to the number that is gone.

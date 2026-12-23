@@ -790,21 +790,23 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     /// <summary>The data went to another number, and the queue kept the old one: Play said "File not found".</summary>
-    [Fact]
-    public void Relocate_ToAFileThatHasItsOwnNumber_MovesTheQueueToIt()
+    [Theory]
+    [InlineData(9)]
+    [InlineData(7)] // no scan found it yet: the same number with the new path
+    public void Relocate_ToAFileThatHasItsOwnNumber_MovesTheQueueToIt(int rowId)
     {
         _avalonia.RunOnUiThread(() =>
         {
             var video = new MediaItem { Id = 7, FullPath = "/missing/a.mp4", Filename = "a" };
             var media = Substitute.For<IMediaFileRepository>();
-            media.GetByPathAsync("/new/b.mp4").Returns(new MediaItem { Id = 9, FullPath = "/new/b.mp4", Filename = "b" });
+            media.GetByPathAsync("/new/b.mp4").Returns(new MediaItem { Id = rowId, FullPath = "/new/b.mp4", Filename = "b" });
             var (vm, _, _, queue) = CreateLibraryVm([video], media: media);
             queue.Enqueue([new QueueItem { Video = video }]);
             vm.PickVideoFileAction = () => Task.FromResult<string?>("/new/b.mp4");
 
             WaitFor(new MissingFileViewModel(video, vm).RelocateCommand.ExecuteAsync(null));
 
-            Assert.Equal(9, queue.Items[0].Video.Id);
+            Assert.Equal((rowId, "/new/b.mp4"), (queue.Items[0].Video.Id, queue.Items[0].Video.FullPath));
         });
     }
 

@@ -107,7 +107,7 @@ public partial class LibraryViewModel : ObservableObject
     /// </summary>
     internal async Task MoveQueueToAsync(int oldId, string newPath)
     {
-        if (await _mediaFileRepo.GetByPathAsync(newPath) is not { } row || row.Id == oldId) return;
+        if (await _mediaFileRepo.GetByPathAsync(newPath) is not { } row) return;
         var queued = _queue.Items.Where(q => q.Video.Id == oldId).ToList();
         if (queued.Count == 0) return;
         foreach (var item in queued) item.Video = row;
