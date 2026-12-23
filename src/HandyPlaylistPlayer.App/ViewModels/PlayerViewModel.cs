@@ -816,6 +816,20 @@ public partial class PlayerViewModel : ObservableObject
     /// <summary>A video that waits for data goes on by itself: the button must pause it.</summary>
     private static bool IsRunning(PlaybackState state) => state is PlaybackState.Playing or PlaybackState.Buffering;
 
+    /// <summary>For a key while the video is not seen: pauses, and never plays.</summary>
+    internal async Task PauseUnseenAsync()
+    {
+        try
+        {
+            await _dispatcher.SendAsync(new PlayPauseCommand(true));
+            IsPlaying = IsRunning(_coordinator.State);
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex, "Pause failed");
+        }
+    }
+
     // Play can take a while (a slow video, a script that starts later): pause must work during that time.
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task PlayPause()

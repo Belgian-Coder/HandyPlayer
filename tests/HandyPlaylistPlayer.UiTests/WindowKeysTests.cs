@@ -88,6 +88,38 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
     });
 
+    /// <summary>The focus stays on a hidden button or in the sidebar: Space pressed it, and Page Down left the page.</summary>
+    [Fact]
+    public Task UnderTheShortcutHelp_NoKeyReachesAHiddenControl() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        await PlayAsync(d, ui);
+        await d.ClickAsync("Nav.Library");
+        var library = (LibraryViewModel)d.Main.OverlayPage!;
+        var grid = library.IsGridView;
+        d.Window.GetVisualDescendants().OfType<LibraryView>().Last().GetVisualDescendants().OfType<ToggleButton>().First(b => b.IsEffectivelyVisible).Focus();
+        try
+        {
+            d.Main.ShowShortcutHelp = true;
+            d.Press(Key.Space, PhysicalKey.Space);
+            await d.WaitUntilAsync(() => !d.Main.Player.IsPlaying, "it pauses");
+            Assert.Equal(grid, library.IsGridView);
+
+            d.Main.ShowShortcutHelp = false;
+            await d.ClickAsync("Nav.NowPlaying"); // its row keeps the focus
+            d.Main.ShowShortcutHelp = true;
+            d.Press(Key.PageDown, PhysicalKey.PageDown);
+            UiDriver.Pump();
+            Assert.Null(d.Main.OverlayPage);
+        }
+        finally
+        {
+            d.Main.ShowShortcutHelp = false;
+            library.IsGridView = grid;
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+        }
+    });
+
     /// <summary>"-" typed on the library moved the script, unseen.</summary>
     [Fact]
     public Task OnAnotherPage_TheOffsetKeysDoNothing() => ui.RunAsync(async d =>

@@ -82,11 +82,21 @@ public partial class MainWindow : Window
             }
         }
         var action = ActionOf(e.Key, mainVm);
-        // Under the list of shortcuts the focus stays on a hidden button, often Play: Space and Enter must not press it.
-        if (mainVm.ShowShortcutHelp && e.Key is Key.Space or Key.Enter && action != nameof(KeybindingMap.Escape)
-            && !(action == nameof(KeybindingMap.PlayPause) && player.IsPlaying) && !IsStopButton(e.Source))
+        // Under the list of shortcuts the focus stays on a hidden control, often a Play button or the sidebar: the window
+        // takes the key, so that it cannot press or move that one. Emergency Stop goes on below; Tab moves the focus.
+        var combined = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0;
+        if (mainVm.ShowShortcutHelp && action != nameof(KeybindingMap.Escape) && e.Key != Key.Tab
+            && (!combined || e.Key is Key.Space or Key.Enter) // Alt+F4 still closes the window
+            && !(e.Key is (Key.Space or Key.Enter) && IsStopButton(e.Source)))
         {
             e.Handled = true;
+            if (combined) return;
+            if (action == nameof(KeybindingMap.ShowHelp)) mainVm.ToggleShortcutHelpCommand.Execute(null);
+            else if (action == nameof(KeybindingMap.Fullscreen)) SetFullscreen(mainVm, !mainVm.IsFullscreen);
+            else if (action == nameof(KeybindingMap.VolumeUp)) player.HandleVolumeUp();
+            else if (action == nameof(KeybindingMap.VolumeDown)) player.HandleVolumeDown();
+            else if (action == nameof(KeybindingMap.ToggleMute)) player.HandleToggleMute();
+            else if (action == nameof(KeybindingMap.PlayPause) && player.IsPlaying) await player.PauseUnseenAsync();
             return;
         }
         if (action == null) return;
@@ -108,9 +118,8 @@ public partial class MainWindow : Window
         // Space is the only key for a check box. After a click it keeps the focus, but then Space plays or pauses.
         if (e.Source is CheckBox box && e.Key == Key.Space && box.Classes.Contains(":focus-visible") && action != nameof(KeybindingMap.Escape)) return;
 
-        // On the other pages, and under the list of shortcuts, nobody sees the video: a key must not start or move it,
-        // only pause it.
-        if ((mainVm.OverlayPage != null || mainVm.ShowShortcutHelp) && (action is nameof(KeybindingMap.NextTrack) or nameof(KeybindingMap.PrevTrack)
+        // On the other pages nobody sees the video: a key must not start or move it, only pause it.
+        if (mainVm.OverlayPage != null && (action is nameof(KeybindingMap.NextTrack) or nameof(KeybindingMap.PrevTrack)
                 or nameof(KeybindingMap.SeekForward) or nameof(KeybindingMap.SeekBackward)
                 or nameof(KeybindingMap.SetLoopA) or nameof(KeybindingMap.SetLoopB) or nameof(KeybindingMap.ClearLoop)
                 or nameof(KeybindingMap.NudgePlus) or nameof(KeybindingMap.NudgeMinus) or nameof(KeybindingMap.ToggleOverrides)
@@ -136,7 +145,9 @@ public partial class MainWindow : Window
             {
                 case nameof(KeybindingMap.PlayPause):
                     e.Handled = true; // before the wait: the focused button must not get this key too
-                    await player.PlayPauseCommand.ExecuteAsync(null);
+                    // Not a toggle where the video is not seen: it could play what stopped a moment ago.
+                    if (mainVm.OverlayPage != null) await player.PauseUnseenAsync();
+                    else await player.PlayPauseCommand.ExecuteAsync(null);
                     break;
                 case nameof(KeybindingMap.Escape):
                     e.Handled = true;
