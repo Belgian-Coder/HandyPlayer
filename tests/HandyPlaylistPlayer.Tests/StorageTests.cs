@@ -34,6 +34,26 @@ public sealed class StorageTests : IAsyncLifetime
         return ValueTask.CompletedTask;
     }
 
+    [Fact]
+    public async Task ASettingSavedWhileAScanHoldsTheDatabase_DoesNotHoldTheCaller()
+    {
+        var settings = new AppSettingsRepository(_config);
+        await using var scan = new SqliteConnection(_config.ConnectionString);
+        await scan.OpenAsync();
+        await using var hold = scan.BeginTransaction(deferred: false);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var first = settings.SetAsync("k", "old");
+        var second = settings.SetAsync("k", "new");
+        var read = settings.GetAsync("k");
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "the caller waited for the database");
+        Assert.False(first.IsCompleted);
+        hold.Rollback();
+        await Task.WhenAll(first, second);
+        Assert.Equal("new", await read);
+    }
+
     private DatabaseMigrator Migrator() => new(_config, NullLogger<DatabaseMigrator>.Instance);
 
     private async Task<long> ScalarAsync(string sql)

@@ -9,6 +9,13 @@ public class PlaybackHistoryRepository(DatabaseConfig config) : IPlaybackHistory
 {
     public async Task<int> RecordAsync(int mediaFileId, long durationMs)
     {
+        var id = 0;
+        await config.Writes.Run(async () => id = await InsertAsync(mediaFileId, durationMs)).ConfigureAwait(false);
+        return id;
+    }
+
+    private async Task<int> InsertAsync(int mediaFileId, long durationMs)
+    {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();

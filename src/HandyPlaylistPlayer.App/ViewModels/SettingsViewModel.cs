@@ -650,7 +650,7 @@ public partial class SettingsViewModel : ObservableObject
                 };
                 // Persist the corrected value so the incompatible setting doesn't re-appear next launch
                 if (metalFxIncompatible)
-                    _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvGlslShaderPreset, "None"));
+                    _ = SaveAsync(SettingKeys.MpvGlslShaderPreset, "None");
 
                 // Compute scale index — bypass the property setter to avoid triggering the handler
                 // (which would clear the shader we just loaded above).
@@ -683,6 +683,25 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    internal const string NotSavedText = "Could not save this setting, so it can be gone after a restart. Try again.";
+
+    /// <summary>False, and the page says so, when the setting could not be written.</summary>
+    private async Task<bool> SaveAsync(string key, string value)
+    {
+        try
+        {
+            await _dispatcher.SendAsync(new SaveSettingCommand(key, value));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The setting {Key} could not be saved", key);
+            await Task.Yield(); // after what the caller still puts in the status line
+            StatusText = NotSavedText;
+            return false;
+        }
+    }
+
     partial void OnSelectedProtocolIndexChanged(int value)
     {
         var protocol = value == 1 ? HandyProtocol.HSSP : HandyProtocol.HDSP;
@@ -690,19 +709,19 @@ public partial class SettingsViewModel : ObservableObject
         if (_handyClient.Protocol != protocol)
             StatusText = "The new protocol is used the next time you connect.";
         OnPropertyChanged(nameof(CalibrationOffsetText));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.HandyProtocol, value == 1 ? ProtocolNames.HSSP : ProtocolNames.HDSP));
+        _ = SaveAsync(SettingKeys.HandyProtocol, value == 1 ? ProtocolNames.HSSP : ProtocolNames.HDSP);
     }
 
     partial void OnDefaultOffsetMsChanged(int value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.DefaultOffsetMs, value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        _ = SaveAsync(SettingKeys.DefaultOffsetMs, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         // Also update live playback immediately
         _ = _playerViewModel.ChangeDefaultOffsetAsync(value);
     }
 
     partial void OnSeekStepSecondsChanged(int value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.SeekStepSeconds, value.ToString()));
+        _ = SaveAsync(SettingKeys.SeekStepSeconds, value.ToString());
         _playerViewModel.UpdateSeekStep(value);
     }
 
@@ -713,12 +732,12 @@ public partial class SettingsViewModel : ObservableObject
     {
         var theme = (AppThemeOption)value;
         AppThemes.Apply(theme); // also applies the theme's default accent via AccentColors.Apply()
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.AppTheme, theme.ToString()));
+        _ = SaveAsync(SettingKeys.AppTheme, theme.ToString());
         // Reset custom color overrides — sync hex fields from the new theme's defaults
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomBgColor, ""));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomTextColor, ""));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomHighlightTextColor, ""));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomButtonColor, ""));
+        _ = SaveAsync(SettingKeys.CustomBgColor, "");
+        _ = SaveAsync(SettingKeys.CustomTextColor, "");
+        _ = SaveAsync(SettingKeys.CustomHighlightTextColor, "");
+        _ = SaveAsync(SettingKeys.CustomButtonColor, "");
         var (bg, fg, ht) = AppThemes.GetCurrentColors();
         CustomBgHex            = bg;
         CustomTextHex          = fg;
@@ -727,7 +746,7 @@ public partial class SettingsViewModel : ObservableObject
         // Sync accent hex → triggers OnCustomAccentHexChanged → updates SelectedAccentColor ListBox
         var accentHex = AppThemes.GetDefaultAccentHex(theme);
         CustomAccentHex = accentHex;
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.AccentColor, accentHex));
+        _ = SaveAsync(SettingKeys.AccentColor, accentHex);
     }
 
     // ── Hex ↔ ListBox selection sync ─────────────────────────────────────
@@ -799,7 +818,7 @@ public partial class SettingsViewModel : ObservableObject
         if (Color.TryParse(value.Hex, out var c))
         {
             AppThemes.ApplyCustomColors(c, null, null);
-            _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomBgColor, value.Hex));
+            _ = SaveAsync(SettingKeys.CustomBgColor, value.Hex);
         }
     }
 
@@ -812,7 +831,7 @@ public partial class SettingsViewModel : ObservableObject
         if (Color.TryParse(value.Hex, out var c))
         {
             AppThemes.ApplyCustomColors(null, c, null);
-            _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomTextColor, value.Hex));
+            _ = SaveAsync(SettingKeys.CustomTextColor, value.Hex);
         }
     }
 
@@ -826,7 +845,7 @@ public partial class SettingsViewModel : ObservableObject
         {
             AppThemes.ApplyCustomColors(null, null, c);
             CustomHighlightTextHex = AppThemes.GetCurrentColors().highlightText; // white means automatic: show what is used
-            _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomHighlightTextColor, value.Hex));
+            _ = SaveAsync(SettingKeys.CustomHighlightTextColor, value.Hex);
         }
     }
 
@@ -840,7 +859,7 @@ public partial class SettingsViewModel : ObservableObject
             _syncingColors = false;
             AccentColors.ApplyCustomColor(c);
             CustomHighlightTextHex = AppThemes.GetCurrentColors().highlightText;
-            _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.AccentColor, value.Hex));
+            _ = SaveAsync(SettingKeys.AccentColor, value.Hex);
         }
     }
 
@@ -853,7 +872,7 @@ public partial class SettingsViewModel : ObservableObject
         if (Color.TryParse(value.Hex, out var c))
         {
             AppThemes.ApplyCustomColors(null, null, null, c);
-            _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomButtonColor, value.Hex));
+            _ = SaveAsync(SettingKeys.CustomButtonColor, value.Hex);
         }
     }
 
@@ -886,11 +905,11 @@ public partial class SettingsViewModel : ObservableObject
         AccentColors.ApplyCustomColor(accentColor);
         AppThemes.ApplyCustomColors(bgColor, fgColor, htColor, btnColor);
         CustomHighlightTextHex = htHex = AppThemes.GetCurrentColors().highlightText;
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.AccentColor, accentHex));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomBgColor, bgHex));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomTextColor, fgHex));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomHighlightTextColor, htHex));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomButtonColor, btnHex));
+        _ = SaveAsync(SettingKeys.AccentColor, accentHex);
+        _ = SaveAsync(SettingKeys.CustomBgColor, bgHex);
+        _ = SaveAsync(SettingKeys.CustomTextColor, fgHex);
+        _ = SaveAsync(SettingKeys.CustomHighlightTextColor, htHex);
+        _ = SaveAsync(SettingKeys.CustomButtonColor, btnHex);
         StatusText = "All colors applied.";
     }
 
@@ -909,36 +928,36 @@ public partial class SettingsViewModel : ObservableObject
         CustomTextHex          = fg;
         CustomHighlightTextHex = ht;
         CustomButtonHex        = AppThemes.GetCurrentButtonHex();
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomBgColor, ""));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomTextColor, ""));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomHighlightTextColor, ""));
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.CustomButtonColor, ""));
+        _ = SaveAsync(SettingKeys.CustomBgColor, "");
+        _ = SaveAsync(SettingKeys.CustomTextColor, "");
+        _ = SaveAsync(SettingKeys.CustomHighlightTextColor, "");
+        _ = SaveAsync(SettingKeys.CustomButtonColor, "");
         StatusText = "Custom colors reset to theme defaults.";
     }
 
     // MPV settings — saved to DB, applied on next restart
     partial void OnMpvHardwareDecodeChanged(bool value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvHwDecode, value ? "auto" : "no"));
+        _ = SaveAsync(SettingKeys.MpvHwDecode, value ? "auto" : "no");
         _mpvAdapter.SetLiveProperty("hwdec", value ? "auto" : "no");
     }
 
     partial void OnMpvGpuApiIndexChanged(int value)
     {
         var api = value switch { 1 => "d3d11", 2 => "vulkan", 3 => "opengl", _ => "auto" };
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvGpuApi, api));
+        _ = SaveAsync(SettingKeys.MpvGpuApi, api);
         StatusText = "The GPU rendering API changes after a restart.";
     }
 
     partial void OnMpvDebandChanged(bool value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvDeband, value ? "true" : "false"));
+        _ = SaveAsync(SettingKeys.MpvDeband, value ? "true" : "false");
         _mpvAdapter.SetLiveProperty("deband", value ? "yes" : "no");
     }
 
     partial void OnMpvDemuxerCacheMbChanged(int value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvDemuxerCacheMb, value.ToString()));
+        _ = SaveAsync(SettingKeys.MpvDemuxerCacheMb, value.ToString());
         _mpvAdapter.SetLiveProperty("demuxer-max-bytes", (value * 1024L * 1024L).ToString());
     }
 
@@ -958,7 +977,7 @@ public partial class SettingsViewModel : ObservableObject
         // Standard filter selected
         _lastStandardScaleIndex = value;
         var scale = ScaleName(value);
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvScale, scale));
+        _ = SaveAsync(SettingKeys.MpvScale, scale);
         _mpvAdapter.UpdateScale(scale);
 
         // Clear any active AI shader
@@ -970,26 +989,26 @@ public partial class SettingsViewModel : ObservableObject
 
     partial void OnMpvLoudnormChanged(bool value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvLoudnorm, value ? "true" : "false"));
+        _ = SaveAsync(SettingKeys.MpvLoudnorm, value ? "true" : "false");
         _mpvAdapter.SetLiveProperty("af", value ? "loudnorm" : "");
     }
 
     partial void OnMpvIccProfileChanged(bool value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvIccProfile, value ? "true" : "false"));
+        _ = SaveAsync(SettingKeys.MpvIccProfile, value ? "true" : "false");
         StatusText = "The ICC color profile changes after a restart.";
     }
 
     partial void OnMpvToneMappingIndexChanged(int value)
     {
         var tm = value switch { 1 => "bt.2446a", 2 => "hable", 3 => "reinhard", 4 => "clip", _ => "auto" };
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvToneMapping, tm));
+        _ = SaveAsync(SettingKeys.MpvToneMapping, tm);
         _mpvAdapter.SetLiveProperty("tone-mapping", tm);
     }
 
     partial void OnMpvVolumeMaxChanged(int oldValue, int newValue)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvVolumeMax, newValue.ToString()));
+        _ = SaveAsync(SettingKeys.MpvVolumeMax, newValue.ToString());
         _mpvAdapter.UpdateVolumeMax(newValue);
         _playerViewModel.RescaleVolume((double)oldValue / newValue);
     }
@@ -997,57 +1016,57 @@ public partial class SettingsViewModel : ObservableObject
     partial void OnMpvVoBackendIndexChanged(int value)
     {
         var backend = value == 1 ? "gpu-next" : "gpu";
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvVoBackend, backend));
+        _ = SaveAsync(SettingKeys.MpvVoBackend, backend);
         StatusText = "The video renderer changes after a restart.";
     }
 
     partial void OnMpvVideoSyncChanged(bool value) =>
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvVideoSync, value.ToString().ToLower()));
+        _ = SaveAsync(SettingKeys.MpvVideoSync, value.ToString().ToLower());
 
     partial void OnMpvDitherChanged(bool value) =>
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvDither, value.ToString().ToLower()));
+        _ = SaveAsync(SettingKeys.MpvDither, value.ToString().ToLower());
 
     partial void OnMpvSubAutoChanged(bool value) =>
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvSubAuto, value.ToString().ToLower()));
+        _ = SaveAsync(SettingKeys.MpvSubAuto, value.ToString().ToLower());
 
     partial void OnMpvPitchCorrectionChanged(bool value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvPitchCorrection, value.ToString().ToLower()));
+        _ = SaveAsync(SettingKeys.MpvPitchCorrection, value.ToString().ToLower());
         _mpvAdapter.SetPitchCorrection(value);
     }
 
     partial void OnSaveLastPositionChanged(bool value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.SaveLastPosition, value.ToString().ToLower()));
+        _ = SaveAsync(SettingKeys.SaveLastPosition, value.ToString().ToLower());
         _playerViewModel.UpdateSaveLastPosition(value); // also for the video that is open
     }
 
     partial void OnRestoreQueueOnStartupChanged(bool value) =>
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.RestoreQueueOnStartup, value.ToString().ToLower()));
+        _ = SaveAsync(SettingKeys.RestoreQueueOnStartup, value.ToString().ToLower());
 
     partial void OnWatchedThresholdPercentChanged(int value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.WatchedThresholdPercent, value.ToString()));
+        _ = SaveAsync(SettingKeys.WatchedThresholdPercent, value.ToString());
         _playerViewModel.UpdateWatchedThreshold(value);
     }
 
     partial void OnGaplessPrepareSecondsChanged(int value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.GaplessPrepareSeconds, value.ToString()));
+        _ = SaveAsync(SettingKeys.GaplessPrepareSeconds, value.ToString());
         _playerViewModel.UpdateGaplessPrepareSeconds(value);
     }
 
     partial void OnFullscreenAutoHideSecondsChanged(int value)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.FullscreenAutoHideSeconds, value.ToString()));
+        _ = SaveAsync(SettingKeys.FullscreenAutoHideSeconds, value.ToString());
         _playerViewModel.AutoHideSeconds = Math.Max(1, value);
     }
 
     partial void OnThumbnailWidthChanged(int value) =>
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ThumbnailWidth, value.ToString()));
+        _ = SaveAsync(SettingKeys.ThumbnailWidth, value.ToString());
 
     partial void OnThumbnailHeightChanged(int value) =>
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ThumbnailHeight, value.ToString()));
+        _ = SaveAsync(SettingKeys.ThumbnailHeight, value.ToString());
 
     partial void OnShowNavButtonsChanged(bool value)    => SaveBoolAndPushToPlayer(SettingKeys.ShowNavButtons,    value, p => p.ShowNavButtons    = value);
     partial void OnShowFullscreenBtnChanged(bool value) => SaveBoolAndPushToPlayer(SettingKeys.ShowFullscreenBtn, value, p => p.ShowFullscreenBtn = value);
@@ -1061,7 +1080,7 @@ public partial class SettingsViewModel : ObservableObject
 
     private void SaveBoolAndPushToPlayer(string key, bool value, Action<PlayerViewModel> apply)
     {
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(key, value.ToString().ToLower()));
+        _ = SaveAsync(key, value.ToString().ToLower());
         if (_playerViewModel != null) apply(_playerViewModel);
     }
 
@@ -1070,13 +1089,13 @@ public partial class SettingsViewModel : ObservableObject
         if (value == 0 && MpvScaleIndex == 5)
         {
             // User chose "None" in the AI sub-selector — exit AI mode entirely
-            _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvGlslShaderPreset, "None"));
+            _ = SaveAsync(SettingKeys.MpvGlslShaderPreset, "None");
             MpvScaleIndex = _lastStandardScaleIndex; // triggers OnMpvScaleIndexChanged which clears shaders
             return;
         }
 
         var presetEnum = (GlslShaderPreset)value;
-        _ = _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.MpvGlslShaderPreset, presetEnum.ToString()));
+        _ = SaveAsync(SettingKeys.MpvGlslShaderPreset, presetEnum.ToString());
         _mpvAdapter.UpdateShadersLive(presetEnum);
         StatusText = presetEnum switch
         {
@@ -1323,8 +1342,15 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveConnectionKey()
     {
-        await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ConnectionKey, ConnectionKey));
-        ConnectionKeyHint = string.IsNullOrWhiteSpace(ConnectionKey) ? "Key removed." : "Key saved.";
+        await SaveKeyAsync();
+    }
+
+    private async Task<bool> SaveKeyAsync()
+    {
+        var saved = await SaveAsync(SettingKeys.ConnectionKey, ConnectionKey);
+        ConnectionKeyHint = !saved ? "Could not save the key. Try again."
+            : string.IsNullOrWhiteSpace(ConnectionKey) ? "Key removed." : "Key saved.";
+        return saved;
     }
 
     /// <summary>Saves the key and connects, so a first-time user does not have to go back to the player.</summary>
@@ -1336,7 +1362,7 @@ public partial class SettingsViewModel : ObservableObject
             ConnectionKeyHint = "Enter your connection key first.";
             return;
         }
-        await SaveConnectionKey();
+        if (!await SaveKeyAsync()) return;
         // The video that asked for the key goes on behind this page, and the device would join it unseen.
         await _coordinator.PauseForSleepAsync(_playerViewModel.IsOpeningVideoOrScript);
         ConnectionKeyHint = "Connecting...";
@@ -1366,7 +1392,7 @@ public partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task SaveIntifaceUrl()
     {
-        await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.IntifaceUrl, IntifaceUrl));
+        await SaveAsync(SettingKeys.IntifaceUrl, IntifaceUrl);
     }
 
     private readonly CancellationTokenSource _closing = new();
@@ -2127,29 +2153,16 @@ public partial class SettingsViewModel : ObservableObject
         _keybindingMap = new KeybindingMap();
         KeyCaptureMessage = "";
         RefreshKeybindingEntries();
-        await SaveKeybindingsAsync();
-        StatusText = "The shortcuts are the standard ones again.";
+        if (await SaveKeybindingsAsync()) StatusText = "The shortcuts are the standard ones again.";
     }
 
-    private async Task SaveKeybindingsAsync()
+    private async Task<bool> SaveKeybindingsAsync()
     {
-        try
-        {
-            var json = _keybindingMap.ToJson();
-            await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.Keybindings, json));
-
-            // Hot-reload into MainWindow
-            if (GetWindow != null)
-            {
-                var window = GetWindow();
-                if (window is Views.MainWindow mw)
-                    mw.ReloadKeybindings(_keybindingMap);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to save keybindings");
-        }
+        var saving = SaveAsync(SettingKeys.Keybindings, _keybindingMap.ToJson());
+        // The new keys work at once, also while the save waits or when it fails.
+        if (GetWindow?.Invoke() is Views.MainWindow mw)
+            mw.ReloadKeybindings(_keybindingMap);
+        return await saving;
     }
 }
 

@@ -251,7 +251,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
 
     public Task MarkWatchedAsync(int id, DateTime? watchedAt) => MarkWatchedAsync([id], watchedAt);
 
-    public async Task MarkWatchedAsync(IReadOnlyCollection<int> ids, DateTime? watchedAt)
+    public Task MarkWatchedAsync(IReadOnlyCollection<int> ids, DateTime? watchedAt) => config.Writes.Run(async () =>
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
@@ -260,9 +260,9 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         cmd.Parameters.AddWithValue("@ids", $"[{string.Join(',', ids)}]");
         cmd.Parameters.AddWithValue("@watchedAt", watchedAt.HasValue ? watchedAt.Value.ToString("o") : DBNull.Value);
         await cmd.ExecuteNonQueryAsync();
-    }
+    });
 
-    public async Task SaveLastPositionAsync(int id, long? positionMs)
+    public Task SaveLastPositionAsync(int id, long? positionMs) => config.Writes.Run(async () =>
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
@@ -271,9 +271,9 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         cmd.Parameters.AddWithValue("@id", id);
         cmd.Parameters.AddWithValue("@pos", positionMs.HasValue ? positionMs.Value : DBNull.Value);
         await cmd.ExecuteNonQueryAsync();
-    }
+    });
 
-    public async Task SaveDurationAsync(int id, long? fileSize, long durationMs)
+    public Task SaveDurationAsync(int id, long? fileSize, long durationMs) => config.Writes.Run(async () =>
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
@@ -283,7 +283,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         cmd.Parameters.AddWithValue("@size", fileSize.HasValue ? fileSize.Value : DBNull.Value);
         cmd.Parameters.AddWithValue("@duration", durationMs);
         await cmd.ExecuteNonQueryAsync();
-    }
+    });
 
     public async Task UpdateFileHashAsync(int id, string hash)
     {

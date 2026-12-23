@@ -46,6 +46,27 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         return vm;
     }
 
+    [Fact]
+    public async Task ASettingThatCannotBeSaved_IsSaidOnThePage()
+    {
+        var vm = Create();
+        _dispatcher.SendAsync(Arg.Any<SaveSettingCommand>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<Unit>(new IOException("read-only")));
+
+        avalonia.RunOnUiThread(() =>
+        {
+            vm.SeekStepSeconds = 25;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        });
+        Assert.Equal(SettingsViewModel.NotSavedText, vm.StatusText);
+
+        vm.StatusText = "";
+        await vm.ResetKeybindingsCommand.ExecuteAsync(null);
+        await vm.SaveIntifaceUrlCommand.ExecuteAsync(null);
+        await vm.SaveKeyAndConnectCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("standard ones again", vm.StatusText);
+    }
+
     [Theory]
     [InlineData("""{"Version":3,"MpvSettings":{"Scale":"bilinear"},"Playlists":[{"Name":"P"}],"Presets":[{"Name":"X","RangeMin":"ten"}]}""")]
     [InlineData("""{"Version":3,"MpvSettings":{"Scale":"bilinear"},"Playlists":[{"Title":"P"}]}""")]
