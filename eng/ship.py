@@ -67,7 +67,8 @@ def main():
         for name in SCRIPT_TESTS:  # about three minutes; the validation does not run them
             run("pwsh", "-NoProfile", "-File", f"tests/{name}.Tests.ps1")
         # In no solution, so nothing else notices when they no longer compile.
-        run("dotnet", "build", "benchmarks/HandyPlaylistPlayer.Benchmarks", "-c", "Release", "-m:2", "-nodeReuse:false", "-v", "q")
+        run("dotnet", "build", "benchmarks/HandyPlaylistPlayer.Benchmarks", "-c", "Release", "-m:2", "-nodeReuse:false", "-v", "q",
+            "-p:HandyMultiTarget=true")
         run(sys.executable, "-B", "eng/build.py", "validate", timeout=4 * 3600)  # it can wait two hours for a machine
         if ask("git", "rev-parse", "HEAD") != commit:
             sys.exit("FAILED: this checkout has another commit now than the one that was validated")
