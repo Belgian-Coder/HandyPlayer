@@ -1679,6 +1679,34 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         });
     }
 
+    [Theory]
+    [InlineData(null, null, "Not known yet", "Library Duration")]
+    [InlineData(60_000L, null, "1m 00s", "Library Duration (1 of 2 videos)")]
+    [InlineData(60_000L, 60_000L, "2m 00s", "Library Duration")]
+    public void Statistics_NeverShowsATotalOfUnknownLengths(long? first, long? second, string total, string label)
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var media = Substitute.For<IMediaFileRepository>();
+            media.GetAllVideosAsync().Returns(Task.FromResult(new List<MediaItem> { new() { Id = 1, DurationMs = first }, new() { Id = 2, DurationMs = second } }));
+            media.GetAllScriptsAsync().Returns(Task.FromResult(new List<MediaItem>()));
+            var pairings = Substitute.For<IPairingRepository>();
+            pairings.GetPairedVideoIdsAsync().Returns(Task.FromResult(new HashSet<int>()));
+            var history = Substitute.For<IPlaybackHistoryRepository>();
+            history.GetRecentAsync(50).Returns(Task.FromResult(new List<PlaybackHistoryEntry>()));
+            var playlists = Substitute.For<IPlaylistRepository>();
+            playlists.GetAllAsync().Returns(Task.FromResult(new List<Playlist>()));
+            var vm = new StatsViewModel(media, pairings, history, playlists, NullLogger<StatsViewModel>.Instance);
+
+            WaitFor(vm.Refresh());
+            Settle();
+
+            Assert.Null(vm.ErrorText);
+            Assert.Equal(total, vm.TotalLibraryDuration);
+            Assert.Equal(label, vm.LibraryDurationLabel);
+        });
+    }
+
     [Fact]
     public void QueuePanel_PlayNext_FromBeforeCurrent_AndWhenCurrentIsLast()
     {

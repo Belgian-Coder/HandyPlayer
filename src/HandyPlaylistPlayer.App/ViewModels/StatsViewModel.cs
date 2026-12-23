@@ -26,6 +26,8 @@ public partial class StatsViewModel : ObservableObject
     [ObservableProperty] private string _totalWatchTime = FormatDuration(0);
     [ObservableProperty] private string _totalLibrarySize = FormatSize(0);
     [ObservableProperty] private string _totalLibraryDuration = FormatDuration(0);
+    /// <summary>Says how many videos the duration counts when not every length is known.</summary>
+    [ObservableProperty] private string _libraryDurationLabel = "Library Duration";
     [ObservableProperty] private string? _errorText;
     /// <summary>Only after a load: before it, nobody knows.</summary>
     [ObservableProperty] private bool _hasNoHistory;
@@ -68,6 +70,8 @@ public partial class StatsViewModel : ObservableObject
 
             var watched = videos.Count(v => v.WatchedAt != null);
             var totalSize = videos.Sum(v => v.FileSize ?? 0) + scripts.Sum(s => s.FileSize ?? 0);
+            // A length is only known once a video was opened: an unknown one is not zero.
+            var known = videos.Count(v => v.DurationMs > 0);
             var totalDurMs = videos.Sum(v => v.DurationMs ?? 0);
 
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
@@ -81,7 +85,10 @@ public partial class StatsViewModel : ObservableObject
                 TotalPlays = totalPlays;
                 TotalWatchTime = FormatDuration(totalWatchMs);
                 TotalLibrarySize = FormatSize(totalSize);
-                TotalLibraryDuration = FormatDuration(totalDurMs);
+                TotalLibraryDuration = known == 0 && videos.Count > 0 ? "Not known yet" : FormatDuration(totalDurMs);
+                LibraryDurationLabel = known > 0 && known < videos.Count
+                    ? $"Library Duration ({known} of {videos.Count} videos)"
+                    : "Library Duration";
 
                 RecentHistory.Clear();
                 foreach (var entry in recent) RecentHistory.Add(entry);

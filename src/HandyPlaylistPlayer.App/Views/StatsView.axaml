@@ -74,7 +74,7 @@
                         CornerRadius="{StaticResource RadiusMd}" Padding="{StaticResource CardPadding}" Margin="{StaticResource CardMargin}" MinWidth="140">
                     <StackPanel>
                         <TextBlock Text="{Binding TotalLibraryDuration}" FontSize="{StaticResource FontSizeStat}" FontWeight="Bold" />
-                        <TextBlock Text="Library Duration" FontSize="{StaticResource FontSizeSmall}" Opacity="0.6" />
+                        <TextBlock Text="{Binding LibraryDurationLabel}" FontSize="{StaticResource FontSizeSmall}" Opacity="0.6" />
                     </StackPanel>
                 </Border>
             </WrapPanel>
