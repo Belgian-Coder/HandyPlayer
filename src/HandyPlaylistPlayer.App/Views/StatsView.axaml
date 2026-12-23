@@ -79,9 +79,13 @@
                 </Border>
             </WrapPanel>
 
+            <TextBlock Text="{Binding ErrorText}" IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+
             <!-- Recent playback history -->
             <TextBlock Text="Recent Playback" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
-            <DataGrid ItemsSource="{Binding RecentHistory}"
+            <TextBlock Text="Nothing yet. A video appears here after you watched it." IsVisible="{Binding HasNoHistory}" Opacity="0.7" />
+            <DataGrid ItemsSource="{Binding RecentHistory}" IsVisible="{Binding HasHistory}"
                       AutoGenerateColumns="False" IsReadOnly="True"
                       GridLinesVisibility="Horizontal"
                       MaxHeight="400">

@@ -30,6 +30,12 @@ public partial class PlaylistListView : UserControl
             RenameBox.SelectAll();
         };
 
+        PlaylistItemsList.DoubleTapped += (_, e) => PlayFrom((e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true));
+        PlaylistItemsList.AddHandler(KeyDownEvent, (_, e) => // before the list, which selects with Enter
+        {
+            if (e is { Key: Key.Enter, KeyModifiers: KeyModifiers.None } && PlayFrom(e.Source as ListBoxItem)) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+
         // Drag-drop setup for playlist items reorder
         PlaylistItemsList.AddHandler(PointerPressedEvent, OnItemPointerPressed, RoutingStrategies.Tunnel);
         PlaylistItemsList.AddHandler(PointerMovedEvent, OnItemPointerMoved, RoutingStrategies.Tunnel);
@@ -86,6 +92,13 @@ public partial class PlaylistListView : UserControl
             var dialog = new InputDialog(prompt, defaultValue);
             return await dialog.ShowDialog<string?>(window);
         };
+    }
+
+    private bool PlayFrom(ListBoxItem? row)
+    {
+        if (row?.DataContext is not MediaItem item || DataContext is not PlaylistListViewModel vm || !vm.PlayFromItemCommand.CanExecute(item)) return false;
+        vm.PlayFromItemCommand.Execute(item);
+        return true;
     }
 
     private void OnSelectAllClick(object? sender, RoutedEventArgs e)
@@ -230,9 +243,15 @@ public partial class PlaylistListView : UserControl
         {
             // Above the first row or below the last one. Between two rows the place of the last row counts.
             var last = PlaylistItemsList.ContainerFromIndex(vm.FilteredPlaylistItems.Count - 1);
-            if (last?.TranslatePoint(new Point(0, last.Bounds.Height), PlaylistItemsList) is { } end && pos.Y >= end.Y) _dropInsertIndex = vm.FilteredPlaylistItems.Count - 1;
-            else if (PlaylistItemsList.ContainerFromIndex(0)?.TranslatePoint(default, PlaylistItemsList) is { } start && pos.Y <= start.Y) _dropInsertIndex = 0;
-            HideDropIndicator();
+            if (last?.TranslatePoint(new Point(0, last.Bounds.Height), PlaylistItemsList) is { } end && pos.Y >= end.Y) ShowDropAt(vm.FilteredPlaylistItems.Count - 1, end.Y);
+            else if (PlaylistItemsList.ContainerFromIndex(0)?.TranslatePoint(default, PlaylistItemsList) is { } start && pos.Y <= start.Y) ShowDropAt(0, start.Y);
+
+            void ShowDropAt(int index, double lineY)
+            {
+                _dropInsertIndex = index;
+                DropIndicator.Margin = new Thickness(0, Math.Max(0, lineY), 0, 0);
+                DropIndicator.IsVisible = index != srcIndex;
+            }
         }
     }
 

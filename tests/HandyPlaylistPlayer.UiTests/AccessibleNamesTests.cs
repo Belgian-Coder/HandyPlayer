@@ -42,7 +42,7 @@ public sealed class AccessibleNamesTests(UiFixture ui)
         Assert.Equal("Position in the video", names.Single(n => n.Key.Name == "SeekSlider").Value);
         Assert.Contains(names, n => n is { Key: Slider, Value: "Volume" });
         Assert.Contains(names, n => n is { Key: Slider, Value: "Intensity" });
-        Assert.DoesNotContain(names, n => n is { Key: Slider, Value: "Queue" or "No media loaded" });
+        Assert.DoesNotContain(names, n => n is { Key: Slider, Value: "Queue" or HandyPlaylistPlayer.App.ViewModels.PlayerViewModel.NothingOpenText });
         Assert.True(count > 60, $"only {count} controls found");
         Assert.True(missing.Count == 0, string.Join("\n", missing));
 

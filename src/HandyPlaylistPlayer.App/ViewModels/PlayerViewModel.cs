@@ -63,7 +63,8 @@ public partial class PlayerViewModel : ObservableObject
     private double _watchedThreshold = 0.9;    // fraction (0.0-1.0), written from UI/load thread
     private volatile int _gaplessPrepareMs = 30000;     // ms before end to pre-parse next
 
-    [ObservableProperty] private string _statusText = "No media loaded";
+    [ObservableProperty] private string _statusText = NothingOpenText;
+    internal const string NothingOpenText = "Open a video, or choose one in the Library";
     [ObservableProperty] private string _deviceStatus = "Disconnected";
     [ObservableProperty] private string _timeDisplay = "00:00 / 00:00";
     [ObservableProperty] private string _seekPreviewText = "";
@@ -389,7 +390,7 @@ public partial class PlayerViewModel : ObservableObject
                     PlaybackState.Paused => "",
                     PlaybackState.Stopped => "Stopped",
                     PlaybackState.Buffering => "Buffering...",
-                    _ => "No media loaded"
+                    _ => NothingOpenText
                 };
             });
         };

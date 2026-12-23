@@ -6,6 +6,9 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using HandyPlaylistPlayer.Core;
+using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
+using HandyPlaylistPlayer.Core.Features.Settings.GetSetting;
 using HandyPlaylistPlayer.Core.Dispatching;
 using IDispatcher = HandyPlaylistPlayer.Core.Dispatching.IDispatcher;
 using HandyPlaylistPlayer.Core.Features.Library.SaveVideoDuration;
@@ -159,6 +162,41 @@ public partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private string _title = "Library";
     private void UpdateTitle() => Title = $"Library - {Items.Count} items";
 
+    private bool _hasLook; // what the user chose the last time is shown; from now on a change is saved
+    private static readonly string[] _sortColumns = ["Name", "Watched", "Script", "Duration", "Type", "Folder", "Date Added"];
+
+    private async Task<string?> ReadLookAsync()
+    {
+        try { return await Task.Run(() => _dispatcher.QueryAsync(new GetSettingQuery(SettingKeys.LibraryLook))); }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read how the library was shown");
+            return null;
+        }
+    }
+
+    private void ShowLook(string? look)
+    {
+        if (_hasLook) return;
+        if (look?.Split(';') is [var view, var size, var column, var order])
+        {
+            IsGridView = view == "grid";
+            if (int.TryParse(size, out var step) && step >= 1 && step <= _cardWidthPresets.Length) CardSizeStep = step;
+            if (_sortColumns.Contains(column)) (_sortColumn, _sortAscending) = (column, order != "down");
+            NotifySortIndicators();
+        }
+        _hasLook = true;
+    }
+
+    private async Task SaveLookAsync()
+    {
+        if (!_hasLook) return;
+        try { await _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.LibraryLook, $"{(IsGridView ? "grid" : "list")};{CardSizeStep};{_sortColumn};{(_sortAscending ? "up" : "down")}")); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Could not save how the library is shown"); }
+    }
+
+    partial void OnCardSizeStepChanged(int value) => _ = SaveLookAsync();
+
     private int _loadsStarted, _loadShown;
     private readonly Dictionary<int, int> _removed = []; // the last load that can still have read this video
 
@@ -173,8 +211,11 @@ public partial class LibraryViewModel : ObservableObject
             var pairings = await Task.Run(() => _pairingRepo.GetAllPairingsAsync());
             var playlists = await Task.Run(() => _playlistRepo.GetAllAsync());
 
+            var look = _hasLook ? null : await ReadLookAsync();
+
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
+                ShowLook(look);
                 // Opening the page and a scan can both load: a slower, older list must not replace a newer one.
                 if (load < _loadShown) return;
                 _loadShown = load;
@@ -426,8 +467,8 @@ public partial class LibraryViewModel : ObservableObject
         try { if (item.IsPaired) script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id)); }
         catch (Exception ex) { _logger.LogError(ex, "Failed to find the paired script; it stays"); }
         var message = script != null
-            ? $"Delete '{item.DisplayName}' and its paired script from disk?\n\nThis cannot be undone."
-            : $"Delete '{item.DisplayName}' from disk?\n\nThis cannot be undone.";
+            ? $"Delete '{item.DisplayName}' and its paired script from disk?\n\nThis cannot be undone. Its history and its places in playlists are removed too."
+            : $"Delete '{item.DisplayName}' from disk?\n\nThis cannot be undone. Its history and its places in playlists are removed too.";
 
         if (ConfirmAction != null && !await ConfirmAction(message))
             return;
@@ -859,8 +900,8 @@ public partial class LibraryViewModel : ObservableObject
             }
 
             var message = scriptCount > 0
-                ? $"Delete {selected.Count} items and {scriptCount} paired {(scriptCount == 1 ? "script" : "scripts")} from disk?\n\nThis cannot be undone."
-                : $"Delete {selected.Count} items from disk?\n\nThis cannot be undone.";
+                ? $"Delete {selected.Count} items and {scriptCount} paired {(scriptCount == 1 ? "script" : "scripts")} from disk?\n\nThis cannot be undone. Their history and their places in playlists are removed too."
+                : $"Delete {selected.Count} items from disk?\n\nThis cannot be undone. Their history and their places in playlists are removed too.";
             if (ConfirmAction != null && !await ConfirmAction(message))
                 return;
 
@@ -929,6 +970,7 @@ public partial class LibraryViewModel : ObservableObject
             _sortColumn = column;
             _sortAscending = true;
         }
+        _ = SaveLookAsync();
 
         NotifySortIndicators();
         var selected = SelectedItem;
@@ -992,7 +1034,9 @@ public partial class LibraryViewModel : ObservableObject
     private void UpdateEmpty()
     {
         IsEmpty = Items.Count == 0;
-        EmptyText = Roots.Count == 0 ? "Add a folder with videos to begin." : "No items found. Try adjusting your search or scan your library.";
+        EmptyText = Roots.Count == 0 ? "Add a folder with videos to begin."
+            : _allItems.Count > 0 ? "No video matches your search."
+            : $"No videos in your library folders. HandyPlayer finds {string.Join(", ", LibraryIndexer.VideoTypes)}.";
     }
 
     private void UpdateLastSyncText(List<LibraryRoot> roots)
@@ -1062,6 +1106,7 @@ public partial class LibraryViewModel : ObservableObject
 
     partial void OnIsGridViewChanged(bool value)
     {
+        _ = SaveLookAsync();
         foreach (var item in _cards.Keys.ToList())
         {
             if (value) StartLoading(item, _cards[item].Views);

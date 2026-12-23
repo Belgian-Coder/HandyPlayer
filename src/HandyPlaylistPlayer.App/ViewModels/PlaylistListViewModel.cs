@@ -35,6 +35,7 @@ public partial class PlaylistListViewModel : ObservableObject
     [ObservableProperty] private string _newPlaylistName = string.Empty;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStaticPlaylist))]
+    [NotifyPropertyChangedFor(nameof(PlaylistInfo))]
     private Playlist? _selectedPlaylist;
     [ObservableProperty] private MediaItem? _selectedPlaylistItem;
     [ObservableProperty] private bool _isRenaming;
@@ -52,6 +53,36 @@ public partial class PlaylistListViewModel : ObservableObject
 
     /// <summary>Folder and smart playlists make their list themselves, so it cannot be edited.</summary>
     public bool IsStaticPlaylist => SelectedPlaylist?.Type == PlaylistTypes.Static;
+
+    private static readonly (string Name, string Filter)[] _smartFilters =
+    [
+        ("Unwatched", """{"watched":"no"}"""),
+        ("Watched", """{"watched":"yes"}"""),
+        ("With a script", """{"paired":"yes"}"""),
+        ("Without a script", """{"paired":"no"}"""),
+        ("With more than one script", """{"paired":"multiple"}""")
+    ];
+
+    /// <summary>What a folder or smart playlist holds. Nothing else says why it cannot be edited.</summary>
+    public string? PlaylistInfo => SelectedPlaylist switch
+    {
+        { Type: PlaylistTypes.Folder } p => $"Always the library videos in {p.FolderPath}",
+        { Type: PlaylistTypes.Smart } p when _smartFilters.FirstOrDefault(f => f.Filter == p.FilterJson).Name is { } name => $"Always the library videos of this kind: {name.ToLowerInvariant()}",
+        _ => null
+    };
+
+    /// <summary>Why the list on the right is empty; nothing while it loads.</summary>
+    [ObservableProperty] private string _emptyText = string.Empty;
+
+    private void UpdateEmptyText() => EmptyText = this switch
+    {
+        { SelectedPlaylist: null, Playlists.Count: 0 } => "Make a playlist on the left, or import an M3U file.",
+        { SelectedPlaylist: null } => "Choose a playlist on the left.",
+        { FilteredPlaylistItems.Count: > 0 } => "",
+        { SelectedPlaylistItems.Count: > 0 } => "No video matches your search.",
+        { IsStaticPlaylist: true } => "This playlist is empty. Right-click a video in the Library to add it.",
+        _ => "No video in the library fits this playlist now."
+    };
 
     public PlaylistListViewModel(
         IDispatcher dispatcher,
@@ -103,7 +134,11 @@ public partial class PlaylistListViewModel : ObservableObject
                     SelectedPlaylist = Playlists.FirstOrDefault(p => p.Id == selectedId);
                 }
                 finally { _reloading = false; }
-                if (SelectedPlaylist == null) OnSelectedPlaylistChanged(null);
+                if (SelectedPlaylist == null)
+                {
+                    OnSelectedPlaylistChanged(null);
+                    UpdateEmptyText();
+                }
                 StatusText = $"Playlists ({Playlists.Count})";
             });
         }
@@ -162,6 +197,7 @@ public partial class PlaylistListViewModel : ObservableObject
         Interlocked.Increment(ref _loadItemsVersion);
         SelectedPlaylistItems.Clear();
         FilteredPlaylistItems.Clear();
+        EmptyText = string.Empty;
         if (value != null) _ = LoadPlaylistItemsAsync(value);
     }
 
@@ -175,6 +211,7 @@ public partial class PlaylistListViewModel : ObservableObject
             : SelectedPlaylistItems.Where(i =>
                 TextMatch.Contains(i.Filename, filter) || TextMatch.Contains(i.FullPath, filter)).ToList();
         FilteredPlaylistItems.ReplaceAll(filtered);
+        UpdateEmptyText();
     }
 
     private async Task LoadPlaylistItemsAsync(Playlist playlist)
@@ -249,6 +286,7 @@ public partial class PlaylistListViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to remove playlist item");
+            StatusText = $"Remove failed: {ex.Message}";
         }
     }
 
@@ -307,6 +345,7 @@ public partial class PlaylistListViewModel : ObservableObject
         {
             _logger.LogError(ex, "Failed to persist playlist reorder");
             StatusText = $"Move failed: {ex.Message}";
+            if (SelectedPlaylist is { } shown && shown.Id == playlistId) await LoadPlaylistItemsAsync(shown); // the order that is saved
         }
         finally { moving.SetResult(); }
     }
@@ -338,8 +377,17 @@ public partial class PlaylistListViewModel : ObservableObject
         await PlaySelectedPlaylistAsync(shuffle: true);
     }
 
-    private async Task PlaySelectedPlaylistAsync(bool shuffle)
+    /// <summary>The whole playlist goes in the queue, as with Play All, and starts at this video.</summary>
+    [RelayCommand]
+    private async Task PlayFromItem(MediaItem? item)
     {
+        if (item != null) await PlaySelectedPlaylistAsync(shuffle: false, item);
+    }
+
+    private async Task PlaySelectedPlaylistAsync(bool shuffle, MediaItem? first = null)
+    {
+        var start = first == null ? 0 : SelectedPlaylistItems.IndexOf(first);
+        if (start < 0) return;
         if (SelectedPlaylistItems.Count == 0) return;
         var stops = _coordinator.StopCount;
         var playlist = SelectedPlaylist; // another one can be selected during the lookup
@@ -355,7 +403,8 @@ public partial class PlaylistListViewModel : ObservableObject
             _queue.ShuffleMode = ShuffleMode.ShuffleOnce;
             _queue.Shuffle();
         }
-        _queue.Next();
+        if (first != null) _queue.JumpTo(start);
+        else _queue.Next();
         OnPlaybackStarted?.Invoke();
     }
 
@@ -367,6 +416,7 @@ public partial class PlaylistListViewModel : ObservableObject
         try { script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.Id)); }
         catch { /* pairing may not exist */ }
         _queue.EnqueueNext(new QueueItem { Video = item, Script = script });
+        StatusText = $"'{item.Filename}' will play next";
     }
 
     [RelayCommand]
@@ -383,37 +433,19 @@ public partial class PlaylistListViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to create folder playlist");
+            StatusText = $"Could not make the playlist: {ex.Message}";
         }
     }
 
     [RelayCommand]
-    private async Task CreateSmartPlaylist()
+    private async Task CreateSmartPlaylist(string kind)
     {
         try
         {
-            var filterType = PromptAction != null
-                ? await PromptAction(
-                    "Filter type:\n0 = Unwatched\n1 = Has script\n2 = No script\n3 = Multiple scripts\n4 = Watched",
-                    "0")
-                : "0";
-            if (filterType == null) return;
-            var filter = filterType.Trim() switch
-            {
-                "0" => """{"watched":"no"}""",
-                "1" => """{"paired":"yes"}""",
-                "2" => """{"paired":"no"}""",
-                "3" => """{"paired":"multiple"}""",
-                "4" => """{"watched":"yes"}""",
-                _ => null
-            };
-            if (filter == null)
-            {
-                StatusText = "Invalid filter type — enter a number from 0 to 4";
-                return;
-            }
-            var defaultName = string.IsNullOrWhiteSpace(NewPlaylistName) ? "Smart Playlist" : NewPlaylistName.Trim();
+            var filter = _smartFilters.First(f => f.Name == kind).Filter;
+            var defaultName = string.IsNullOrWhiteSpace(NewPlaylistName) ? kind : NewPlaylistName.Trim();
             var name = PromptAction != null
-                ? await PromptAction("Enter name for smart playlist:", defaultName)
+                ? await PromptAction("Name of the smart playlist:", defaultName)
                 : defaultName;
             if (name == null || string.IsNullOrWhiteSpace(name)) return;
             name = name.Trim();
@@ -425,6 +457,7 @@ public partial class PlaylistListViewModel : ObservableObject
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to create smart playlist");
+            StatusText = $"Could not make the playlist: {ex.Message}";
         }
     }
 

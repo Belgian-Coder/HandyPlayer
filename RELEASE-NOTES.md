@@ -13,6 +13,12 @@ no new dependencies.
 - Another thumbnail size also counts for the videos that you already have.
 - A paused pattern says so and can be stopped.
 - A video that you drop above the first row of the queue or a playlist goes to the top.
+- Playlists: double-click a video, or press Enter, to play from there. "+ Smart" shows what you can choose.
+  An empty playlist says why it is empty, and a smart or folder playlist says what it holds.
+- The library is shown as you left it: grid or list, the size of the pictures and the order.
+- The app says so when The Handy refuses to start a script, and a full disk or a busy database no longer
+  closes the app.
+- The question before you delete a video says that its history and its places in playlists go too.
 - Closing the app is up to 2 seconds faster.
 
 # HandyPlayer 1.1.15

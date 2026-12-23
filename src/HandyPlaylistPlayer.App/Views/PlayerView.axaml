@@ -105,7 +105,7 @@
                                    IsVisible="{Binding IsVideoVisible}" />
                         </Grid>
                     </Border>
-                    <TextBlock Text="{Binding StatusText}"
+                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" TextAlignment="Center"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource PlaceholderTextBrush}" FontSize="{StaticResource FontSizeTitle}"

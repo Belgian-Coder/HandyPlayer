@@ -23,9 +23,13 @@ public partial class StatsViewModel : ObservableObject
     [ObservableProperty] private int _watchedCount;
     [ObservableProperty] private int _playlistCount;
     [ObservableProperty] private int _totalPlays;
-    [ObservableProperty] private string _totalWatchTime = "0:00";
-    [ObservableProperty] private string _totalLibrarySize = "0 MB";
-    [ObservableProperty] private string _totalLibraryDuration = "0:00";
+    [ObservableProperty] private string _totalWatchTime = FormatDuration(0);
+    [ObservableProperty] private string _totalLibrarySize = FormatSize(0);
+    [ObservableProperty] private string _totalLibraryDuration = FormatDuration(0);
+    [ObservableProperty] private string? _errorText;
+    /// <summary>Only after a load: before it, nobody knows.</summary>
+    [ObservableProperty] private bool _hasNoHistory;
+    [ObservableProperty] private bool _hasHistory;
 
     public ObservableCollection<PlaybackHistoryEntry> RecentHistory { get; } = [];
 
@@ -81,11 +85,18 @@ public partial class StatsViewModel : ObservableObject
 
                 RecentHistory.Clear();
                 foreach (var entry in recent) RecentHistory.Add(entry);
+                HasHistory = recent.Count > 0;
+                HasNoHistory = !HasHistory;
+                ErrorText = null;
             });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to load statistics");
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (load == Volatile.Read(ref _loads)) ErrorText = $"The statistics could not be read, so these numbers can be old: {ex.Message}";
+            });
         }
     }
 

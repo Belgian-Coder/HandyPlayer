@@ -20,6 +20,8 @@ public static class SettingKeys
     public const string ThumbnailWidth             = "thumbnail_width";
     public const string ThumbnailHeight            = "thumbnail_height";
 
+    public const string LibraryLook                = "library_look"; // grid or list, size of the cards, order
+
     // Queue persistence
     public const string QueueState = "queue_state";
     public const string ScriptSettings = "script_settings";

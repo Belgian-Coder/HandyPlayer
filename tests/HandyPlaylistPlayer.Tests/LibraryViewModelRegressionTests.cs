@@ -1,3 +1,4 @@
+using HandyPlaylistPlayer.Core.Features.Settings.GetSetting;
 using HandyPlaylistPlayer.Core.Features.Presets.GetAllPresets;
 using HandyPlaylistPlayer.Core.Features.Settings.SaveSetting;
 using HandyPlaylistPlayer.Core.Features.Library.AddLibraryRoot;
@@ -69,11 +70,12 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     private static (LibraryViewModel Vm, IDispatcher Dispatcher, IPairingRepository PairingRepo, IQueueService Queue)
-        CreateLibraryVm(List<MediaItem>? videos = null, IPlaylistRepository? playlistRepo = null)
+        CreateLibraryVm(List<MediaItem>? videos = null, IPlaylistRepository? playlistRepo = null, string? look = null)
     {
         var dispatcher = Substitute.For<IDispatcher>();
         dispatcher.QueryAsync(Arg.Any<GetLibraryItemsQuery>()).Returns(videos ?? []);
         dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns(new List<LibraryRoot>());
+        dispatcher.QueryAsync(Arg.Any<GetSettingQuery>()).Returns(look);
         var pairingRepo = Substitute.For<IPairingRepository>();
         pairingRepo.GetAllPairingsAsync().Returns(new Dictionary<int, Pairing>());
         playlistRepo ??= Substitute.For<IPlaylistRepository>();
@@ -1098,36 +1100,101 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     [Fact]
-    public void PlaylistList_CreateSmartPlaylist_PromptOrder_CancelStops_InvalidShowsError()
+    public void PlaylistList_CreateSmartPlaylist_AsksAName_AndCancelStops()
     {
         _avalonia.RunOnUiThread(() =>
         {
             var (vm, _, playlistRepo) = CreatePlaylistVm();
-            var prompts = new List<(string Prompt, string Default)>();
+            playlistRepo.CreateAsync(default!, default!, default).ReturnsForAnyArgs(7);
 
-            // Cancel on first dialog stops.
-            vm.PromptAction = (prompt, def) =>
-            {
-                prompts.Add((prompt, def));
-                return Task.FromResult<string?>(null);
-            };
-            WaitFor(vm.CreateSmartPlaylistCommand.ExecuteAsync(null));
-            Assert.Single(prompts);
-            Assert.Contains("0 = Unwatched", prompts[0].Prompt);
-            Assert.Equal("0", prompts[0].Default);
-            playlistRepo.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>());
+            vm.PromptAction = (_, _) => Task.FromResult<string?>(null);
+            WaitFor(vm.CreateSmartPlaylistCommand.ExecuteAsync("With a script"));
+            playlistRepo.DidNotReceiveWithAnyArgs().CreateAsync(default!, default!, default);
 
-            // Unknown number shows error and does not create.
-            vm.PromptAction = (_, _) => Task.FromResult<string?>("9");
-            WaitFor(vm.CreateSmartPlaylistCommand.ExecuteAsync(null));
-            Assert.Contains("Invalid filter type", vm.StatusText);
-            playlistRepo.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>());
+            vm.PromptAction = (_, suggested) => Task.FromResult<string?>(suggested);
+            WaitFor(vm.CreateSmartPlaylistCommand.ExecuteAsync("With a script"));
+            playlistRepo.Received().CreateAsync("With a script", PlaylistTypes.Smart, null);
+            playlistRepo.Received().UpdateFilterAsync(7, """{"paired":"yes"}""");
+        });
+    }
 
-            // Cancel on second dialog stops.
-            int step = 0;
-            vm.PromptAction = (_, _) => Task.FromResult<string?>(step++ == 0 ? "1" : null);
-            WaitFor(vm.CreateSmartPlaylistCommand.ExecuteAsync(null));
-            playlistRepo.DidNotReceive().CreateAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>());
+    /// <summary>A playlist could only play from its first video.</summary>
+    [Fact]
+    public void PlaylistList_PlaysFromOneVideo_WithTheRestAroundIt()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var queue = new QueueService { ShuffleMode = ShuffleMode.ShuffleOnce };
+            var playlist = new Playlist { Id = 1, Name = "A" };
+            var (vm, dispatcher, _) = CreatePlaylistVm([playlist], queue: queue);
+            dispatcher.QueryAsync(Arg.Any<GetPlaylistItemsQuery>()).Returns(
+                new List<MediaItem> { new() { Id = 10, Filename = "a" }, new() { Id = 11, Filename = "b" }, new() { Id = 12, Filename = "c" } });
+            Assert.Contains("Choose", vm.EmptyText);
+            vm.SelectedPlaylist = playlist;
+            Settle();
+            Assert.Equal("", vm.EmptyText);
+            vm.PlaylistItemFilter = "b";
+
+            WaitFor(vm.PlayFromItemCommand.ExecuteAsync(vm.FilteredPlaylistItems.Single()));
+
+            Assert.Equal([10, 11, 12], queue.Items.Select(q => q.Video.Id));
+            Assert.Equal(11, queue.CurrentItem?.Video.Id);
+            vm.PlaylistItemFilter = "nothing";
+            Assert.Contains("search", vm.EmptyText);
+        });
+    }
+
+    /// <summary>After every restart the library was a list again, in the order of the names.</summary>
+    [Theory]
+    [InlineData("grid;5;Duration;down", true, 5, "Duration \u25BC")]
+    [InlineData("grid;9;Size;up", true, 3, "Name \u25B2")] // of another version
+    [InlineData("x", false, 3, "Name \u25B2")]
+    [InlineData(null, false, 3, "Name \u25B2")]
+    public void Library_LooksAsTheLastTime(string? saved, bool grid, int size, string order)
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, _, _) = CreateLibraryVm(look: saved);
+            Assert.Equal((grid, size), (vm.IsGridView, vm.CardSizeStep));
+            Assert.Contains(order, new[] { vm.SortIndicator_Duration, vm.SortIndicator_Name });
+            dispatcher.DidNotReceive().SendAsync(Arg.Any<SaveSettingCommand>());
+
+            vm.IsGridView = !grid;
+            vm.SortByCommand.Execute("Folder");
+            dispatcher.Received().SendAsync(new SaveSettingCommand(SettingKeys.LibraryLook, $"{(grid ? "list" : "grid")};{size};Folder;up"));
+        });
+    }
+
+    [Fact]
+    public void Library_SaysWhyItIsEmpty()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var (vm, dispatcher, _, _) = CreateLibraryVm();
+            Assert.Contains("Add a folder", vm.EmptyText);
+            dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns([new LibraryRoot { Id = 1, Path = "X:/a" }]);
+            WaitFor(vm.RefreshAsync());
+            Assert.Contains(".mp4", vm.EmptyText);
+            dispatcher.QueryAsync(Arg.Any<GetLibraryItemsQuery>()).Returns([new MediaItem { Id = 1, Filename = "a", FullPath = "X:/a/a.mp4" }]);
+            WaitFor(vm.RefreshAsync());
+            vm.SearchText = "nothing";
+            Assert.Contains("search", vm.EmptyText);
+        });
+    }
+
+    [Fact]
+    public void Stats_SayThatTheyCouldNotBeRead()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var media = Substitute.For<IMediaFileRepository>();
+            media.GetAllVideosAsync().Returns<List<MediaItem>>(_ => throw new InvalidOperationException("busy"));
+            var vm = new StatsViewModel(media, Substitute.For<IPairingRepository>(), Substitute.For<IPlaybackHistoryRepository>(),
+                Substitute.For<IPlaylistRepository>(), NullLogger<StatsViewModel>.Instance);
+            WaitFor(vm.Refresh());
+            Settle();
+            Assert.Contains("busy", vm.ErrorText);
+            Assert.False(vm.HasNoHistory);
         });
     }
 

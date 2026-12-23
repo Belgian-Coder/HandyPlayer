@@ -155,8 +155,8 @@ public partial class QueuePanelViewModel : ObservableObject
         var script = item.QueueItem.Script;
 
         var message = script != null
-            ? $"Delete '{item.DisplayName}' and its paired script from disk?\n\nThis cannot be undone."
-            : $"Delete '{item.DisplayName}' from disk?\n\nThis cannot be undone.";
+            ? $"Delete '{item.DisplayName}' and its paired script from disk?\n\nThis cannot be undone. Its history and its places in playlists are removed too."
+            : $"Delete '{item.DisplayName}' from disk?\n\nThis cannot be undone. Its history and its places in playlists are removed too.";
 
         if (ConfirmAction != null && !await ConfirmAction(message))
             return;

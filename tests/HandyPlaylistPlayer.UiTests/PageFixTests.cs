@@ -170,6 +170,41 @@ public sealed class PageFixTests(UiFixture ui)
         await d.ClickAsync("Player.EmergencyStop");
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task PlaylistRow_PlaysFromThere(bool withEnter) => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.Playlists");
+        var vm = d.Service<PlaylistListViewModel>();
+        var queue = d.Service<HandyPlaylistPlayer.Core.Runtime.IQueueService>();
+        var list = d.FindByName<ListBox>("PlaylistItemsList");
+        var videos = new[] { 901, 902, 903 }.Select(id => new HandyPlaylistPlayer.Core.Models.MediaItem { Id = id, Filename = $"{id}", FullPath = $"X:/{id}.mp4" }).ToList();
+        try
+        {
+            foreach (var video in videos) vm.SelectedPlaylistItems.Add(video);
+            vm.FilteredPlaylistItems.ReplaceAll(videos);
+            UiDriver.Pump();
+            var row = (ListBoxItem)list.ContainerFromIndex(1)!;
+            if (withEnter)
+            {
+                row.Focus();
+                d.Press(Key.Enter, PhysicalKey.Enter);
+            }
+            else DoubleClick(d, row.TranslatePoint(new(row.Bounds.Width / 2, row.Bounds.Height / 2), d.Window)!.Value);
+
+            await d.WaitUntilAsync(() => queue.Items.Count == 3, "the playlist is in the queue");
+            Assert.Equal(902, queue.CurrentItem?.Video.Id);
+        }
+        finally
+        {
+            queue.Clear();
+            vm.SelectedPlaylistItems.Clear();
+            vm.FilteredPlaylistItems.ReplaceAll([]);
+        }
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
     private static void DoubleClick(UiDriver d, Point point)
     {
         for (var i = 0; i < 2; i++)
