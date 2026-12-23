@@ -283,11 +283,11 @@ public partial class PlayerView : UserControl
 
     private async void OnCopyErrorClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is PlayerViewModel vm && !string.IsNullOrEmpty(vm.ErrorText))
+        if (DataContext is PlayerViewModel vm && !string.IsNullOrEmpty(vm.BannerText))
         {
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clipboard != null)
-                await clipboard.SetTextAsync(vm.ErrorText);
+                await clipboard.SetTextAsync(vm.BannerText);
         }
     }
 

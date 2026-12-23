@@ -536,6 +536,25 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         if (what == "warning") Assert.Contains("speed limit", _player.ErrorText);
     }
 
+    /// <summary>Muted, a new highest volume was not kept: unmuted after a restart it was twice as loud.</summary>
+    [Fact]
+    public async Task ANewHighestVolume_WhileMuted_IsKeptForTheNextStart()
+    {
+        CreateViewModel();
+        await Pump();
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.Volume = 0.4;
+            _player.HandleToggleMute();
+        });
+        await _player.SaveVolumeAsync();
+
+        avalonia.RunOnUiThread(() => _player.RescaleVolume(0.5));
+        await _player.SaveVolumeAsync();
+
+        await _dispatcher.Received(1).SendAsync(new SaveSettingCommand("player_volume", "-0.2"), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>A muted start lost the level, and the save waited on the thread of the window.</summary>
     [Fact]
     public async Task Mute_KeepsTheLevel_AndTheVolumeIsSavedAtCloseAwayFromTheWindow()
@@ -600,6 +619,37 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _player.OverrideControls.SaveSettingsAsync();
         await Pump();
         Assert.Equal("", _player.ErrorText);
+    }
+
+    /// <summary>Two writes ran beside each other: the older range could land last, and was used after a restart.</summary>
+    [Fact]
+    public async Task ScriptSettings_AreWrittenOneAfterAnother()
+    {
+        var first = new TaskCompletionSource<HandyPlaylistPlayer.Core.Dispatching.Unit>();
+        var written = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        _dispatcher.SendAsync(Arg.Is<SaveSettingCommand>(c => c.Key == SettingKeys.ScriptSettings), Arg.Any<CancellationToken>())
+            .Returns(ci =>
+            {
+                written.Enqueue(ci.Arg<SaveSettingCommand>().Value);
+                return written.Count == 1 ? first.Task : Task.FromResult(default(HandyPlaylistPlayer.Core.Dispatching.Unit));
+            });
+        CreateViewModel();
+        await Pump();
+        Task older = null!, newer = null!;
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.OverrideControls.RangeMax = 70;
+            older = _player.OverrideControls.SaveSettingsAsync();
+            _player.OverrideControls.RangeMax = 50;
+            newer = _player.OverrideControls.SaveSettingsAsync();
+        });
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Single(written);
+
+        first.SetResult(default);
+        await Task.WhenAll(older, newer);
+        Assert.Equal(2, written.Count);
+        Assert.Contains("\"RangeMax\":50", written.Last());
     }
 
     /// <summary>The range and the speed limit were not read: the defaults must not be saved over them.</summary>
@@ -1403,8 +1453,10 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Pump();
         avalonia.RunOnUiThread(() => settings.EndCalibration(moveToBottom: false));
 
-        Assert.True(api.Moves.TryPeek(out var body));
-        Assert.Equal(50_000, System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("duration").GetInt32());
+        // A stroke would take longer than the 10 seconds that the device accepts
+        Assert.Empty(api.Moves);
+        Assert.False(settings.IsCalibrationRunning);
+        Assert.Contains("speed limit", settings.CalibrationStatusText);
     }
 
     /// <summary>Only Emergency Stop said that a stop did not arrive. After Pause the device played on without a word.</summary>
@@ -1427,24 +1479,29 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             var stop = handy.StopPlaybackAsync(TestContext.Current.CancellationToken);
             await Task.Delay(700, TestContext.Current.CancellationToken);
             await Pump();
-            Assert.Equal(PlayerViewModel.StopMissingText, _player.ErrorText);
+            Assert.Equal(PlayerViewModel.StopMissingText, _player.BannerText);
 
-            // Another error stays readable, and Dismiss stays dismissed, also when the Handy never answers again.
+            // Another message shows beside it, and takes nothing away
             avalonia.RunOnUiThread(() => _player.ErrorText = "Failed to open video");
             await Task.Delay(300, TestContext.Current.CancellationToken);
             await Pump();
-            Assert.Equal("Failed to open video", _player.ErrorText);
-            avalonia.RunOnUiThread(() => _player.ErrorText = PlayerViewModel.StopMissingText);
+            Assert.Equal($"{PlayerViewModel.StopMissingText} Failed to open video", _player.BannerText);
+
+            // Dismiss holds, also when the Handy never answers again, until the user stops once more
             avalonia.RunOnUiThread(() => _player.DismissErrorCommand.Execute(null));
             await Task.Delay(300, TestContext.Current.CancellationToken);
             await Pump();
-            Assert.Equal("", _player.ErrorText);
+            Assert.Equal("", _player.BannerText);
+            avalonia.RunOnUiThread(() => _player.EmergencyStopActionCommand.Execute(null));
+            await Task.Delay(300, TestContext.Current.CancellationToken);
+            await Pump();
+            Assert.Equal(PlayerViewModel.StopMissingText, _player.BannerText);
 
             answer.SetResult();
             await stop;
             await Task.Delay(800, TestContext.Current.CancellationToken);
             await Pump();
-            Assert.Equal("", _player.ErrorText);
+            Assert.Equal("", _player.BannerText);
             await handy.DisconnectAsync();
         }
         finally { PlayerViewModel.StopWarningDelay = delay; }

@@ -18,8 +18,8 @@
                         ToolTip.Tip="Connect to device" />
                 <ProgressBar Width="60" Height="4" IsIndeterminate="True" VerticalAlignment="Center" IsVisible="{Binding Player.IsConnecting}" />
             </StackPanel>
-            <TextBlock Text="{Binding Player.ErrorText}" TextWrapping="Wrap" AutomationProperties.AutomationId="Pattern.Problem" AutomationProperties.LiveSetting="Polite"
-                       IsVisible="{Binding Player.ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Text="{Binding Player.BannerText}" TextWrapping="Wrap" AutomationProperties.AutomationId="Pattern.Problem" AutomationProperties.LiveSetting="Polite"
+                       IsVisible="{Binding Player.BannerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
             <!-- Pattern Type -->
             <StackPanel Spacing="4">

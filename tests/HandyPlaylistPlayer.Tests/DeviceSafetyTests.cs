@@ -460,6 +460,24 @@ public class DeviceSafetyTests
         Assert.True(client.IsDeviceMoving);
     }
 
+    /// <summary>With another key saved, the warning about the first device went away while it could still play.</summary>
+    [Fact]
+    public async Task ADeviceThatWasLeft_WithoutItsStop_IsStillMissing()
+    {
+        var api = new FakeApi();
+        var down = "";
+        api.Unreachable = key => down.Contains(key);
+        var client = Create(api, HandyProtocol.HSSP);
+        Assert.True(await client.ConnectAsync(Ct));
+        await client.StartPlaybackAsync(0, Ct);
+        down = "test-key";
+        client.SetConnectionKey("second-key");
+
+        Assert.True(client.IsAnyStopMissing);
+        down = "";
+        await WaitFor(() => !client.IsAnyStopMissing, "the stop to reach the first device");
+    }
+
     /// <summary>The stop went out before the play was answered, and then the connect failed: nothing tried again.</summary>
     [Fact]
     public async Task AFailedConnect_AfterAStopThatWentBeforeThePlay_SendsTheStopAgain()

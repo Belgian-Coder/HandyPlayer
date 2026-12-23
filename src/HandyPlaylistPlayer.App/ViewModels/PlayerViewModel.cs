@@ -95,7 +95,20 @@ public partial class PlayerViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScriptName))]
     private bool _isScriptUnreadable;
-    [ObservableProperty] private string _errorText = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BannerText))]
+    private string _errorText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BannerText))]
+    private bool _isStopWarningShown;
+
+    /// <summary>
+    /// What the red bar says. The missing stop is beside the other message, not in it:
+    /// so no other message can cover it or take it away.
+    /// </summary>
+    public string BannerText => !IsStopWarningShown ? ErrorText
+        : ErrorText.Length == 0 ? StopMissingText : $"{StopMissingText} {ErrorText}";
     [ObservableProperty] private bool _isVideoVisible = true;
     [ObservableProperty] private bool _isFullscreen;
 
@@ -825,7 +838,7 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     /// <summary>A stop did not reach the device, so it can still move while the player is paused.</summary>
-    public bool IsDeviceStopMissing => _handyClient.IsStopMissing;
+    public bool IsDeviceStopMissing => _handyClient.IsAnyStopMissing;
 
     /// <summary>Also on its way down after a pause.</summary>
     public bool IsDeviceMoving => _handyClient.IsDeviceMoving;
@@ -890,6 +903,7 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     private async Task Stop()
     {
+        _isStopWarningDismissed = false;
         try
         {
             await _dispatcher.SendAsync(new StopPlaybackCommand());
@@ -904,6 +918,7 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task EmergencyStopAction()
     {
+        _isStopWarningDismissed = false;
         try
         {
             await _dispatcher.SendAsync(new EmergencyStopCommand());
@@ -924,27 +939,17 @@ public partial class PlayerViewModel : ObservableObject
     private async Task WatchForMissingStopAsync()
     {
         var missing = new Stopwatch();
-        var isShown = false;
         while (true)
         {
             await Task.Delay(TimeSpan.FromTicks(Math.Min(StopWarningDelay.Ticks, TimeSpan.TicksPerSecond / 2)));
-            if (_handyClient.IsStopMissing)
-            {
-                missing.Start();
-                if (missing.Elapsed < StopWarningDelay) continue;
-                // Over nothing and over another device text ("connection lost" counts less). Another error stays readable,
-                // and after Dismiss it stays away: a Handy that is switched off never answers.
-                if (!_isStopWarningDismissed && ErrorText != StopMissingText
-                    && (!isShown || ErrorText == ScriptSettingsWarning || ErrorText == _deviceProblem))
-                    ShowDeviceProblem(StopMissingText);
-                isShown = true;
-            }
+            if (_handyClient.IsAnyStopMissing) missing.Start();
             else
             {
                 missing.Reset();
-                if (isShown && _deviceProblem == StopMissingText) ShowDeviceProblem(null);
-                isShown = _isStopWarningDismissed = false;
+                _isStopWarningDismissed = false;
             }
+            // After Dismiss it stays away until the next stop: a Handy that is switched off never answers.
+            IsStopWarningShown = missing.IsRunning && missing.Elapsed >= StopWarningDelay && !_isStopWarningDismissed;
         }
     }
 
@@ -1222,7 +1227,8 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     private void DismissError()
     {
-        if (ErrorText == StopMissingText) _isStopWarningDismissed = true;
+        if (IsStopWarningShown) _isStopWarningDismissed = true;
+        IsStopWarningShown = false;
         _deviceProblem = null;
         ErrorText = string.Empty;
     }
@@ -1822,6 +1828,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         _preMuteVolume = Math.Min(1.0, _preMuteVolume * factor);
         Volume = Math.Min(1.0, Volume * factor);
+        if (_volumeRestored && Volume == 0) _ = SaveVolumeSoonAsync(); // muted: only the level before changed
     }
 
     public void HandleVolumeUp() => Volume = Math.Min(1.0, Volume + 0.05);

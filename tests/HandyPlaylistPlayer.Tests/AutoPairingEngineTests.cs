@@ -132,26 +132,6 @@ public class AutoPairingEngineTests
         Assert.Equal(0, count);
     }
 
-    /// <summary>"Scene (2)" got the script of the other video "Scene" beside it. A second download has the same size.</summary>
-    [Theory]
-    [InlineData(20, false, "Scene")]
-    [InlineData(10, true, "Scene")]
-    [InlineData(20, false, "Scene.mp4")] // "Scene.mp4.funscript"
-    [InlineData(20, false, "Scene", "/scripts")]
-    [InlineData(20, true, "Scene", "/videos", "Scene [180]")] // a format, not a second file of that name
-    public async Task ANumberedVideo_SharesTheScriptOfTheOtherOne_OnlyWhenTheyAreOfOneSize(long size, bool shares, string script,
-        string scripts = "/videos", string other = "Scene (2)")
-    {
-        var videos = new[] { MakeVideo(1, "/videos", "Scene"), MakeVideo(2, "/videos", other) };
-        (videos[0].FileSize, videos[1].FileSize) = (10, size);
-        _mediaRepo.GetAllVideosAsync().Returns([.. videos]);
-        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, scripts, script)]);
-        List<(int, int)> pairs = [];
-        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
-        await _engine.RunPairingAsync();
-        Assert.Equal(shares ? [(1, 3), (2, 3)] : [(1, 3)], pairs.Order());
-    }
-
     /// <summary>A script of its own folder goes before one with exactly the same name in another folder.</summary>
     [Fact]
     public async Task TheScriptBesideTheVideo_GoesFirst()

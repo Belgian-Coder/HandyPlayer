@@ -313,8 +313,8 @@
                                             ToolTip.Tip="Let the app choose the offset from the network delay" />
                                 </StackPanel>
 
-                                <TextBlock Text="{Binding Player.ErrorText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                                           IsVisible="{Binding Player.ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                <TextBlock Text="{Binding Player.BannerText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                                           IsVisible="{Binding Player.BannerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
                                 <TextBlock Text="{Binding CalibrationStatusText}" AutomationProperties.LiveSetting="Polite"
                                            FontSize="{StaticResource FontSizeBody}" Opacity="0.8" TextWrapping="Wrap" />

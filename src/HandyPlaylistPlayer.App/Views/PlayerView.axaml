@@ -11,9 +11,9 @@
         <!-- Error bar — expandable, copyable, animated -->
         <Border DockPanel.Dock="Top" Background="{DynamicResource ErrorBgBrush}" Padding="8,4"
                 Classes="error-slide"
-                Classes.open="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                Classes.open="{Binding BannerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <Grid ColumnDefinitions="*,Auto,Auto">
-                <TextBlock Grid.Column="0" Text="{Binding ErrorText}" AutomationProperties.AutomationId="Player.Error" AutomationProperties.LiveSetting="Assertive" Foreground="{DynamicResource ErrorFgBrush}"
+                <TextBlock Grid.Column="0" Text="{Binding BannerText}" AutomationProperties.AutomationId="Player.Error" AutomationProperties.LiveSetting="Assertive" Foreground="{DynamicResource ErrorFgBrush}"
                            FontSize="{StaticResource FontSizeBody}" TextWrapping="Wrap" VerticalAlignment="Center"
                            MaxLines="5" />
                 <Button Grid.Column="1" Content="Copy" FontSize="{StaticResource FontSizeCaption}" Margin="8,0,4,0"

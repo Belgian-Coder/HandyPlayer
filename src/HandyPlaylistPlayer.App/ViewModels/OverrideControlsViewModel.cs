@@ -141,20 +141,20 @@ public partial class OverrideControlsViewModel : ObservableObject
         // The same as the last one: wait for that write, if it still runs.
         // After a failed write also the old value is written again: only a write that works takes the warning away.
         if (!_isRestored || SettingsJson() is var json && json == _savedJson && !NotSaved) return _writing;
-        var before = _savedJson;
         _savedJson = json;
-        return _writing = WriteAsync(json, before);
+        return _writing = WriteAsync(json, _writing);
     }
 
-    private async Task WriteAsync(string json, string before)
+    private async Task WriteAsync(string json, Task earlier)
     {
+        // One after another: of two writes beside each other the older one can be the last.
+        await earlier.ConfigureAwait(false);
         // Closing the app waits for this on the UI thread, so the rest must not need that thread.
         var failed = false;
         try { await Task.Run(() => _dispatcher.SendAsync(new SaveSettingCommand(SettingKeys.ScriptSettings, json))).ConfigureAwait(false); }
         catch (Exception ex)
         {
-            failed = true;
-            _savedJson = before; // tried again at the next change
+            failed = true; // NotSaved: written again at the next save, also when nothing changed
             _logger.LogWarning(ex, "The script settings could not be saved");
         }
         if (failed == NotSaved) return;

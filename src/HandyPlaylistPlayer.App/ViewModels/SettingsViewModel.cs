@@ -1169,8 +1169,13 @@ public partial class SettingsViewModel : ObservableObject
             _calibrationTimer = null;
         }
 
-        // Not MoveToBottomMs: it ends at 10 seconds, which is faster than a limit below 10 a second.
-        _calibrationHalfCycleMs = Math.Max(1500, _coordinator.TransformSettings?.SpeedLimit is > 0 and var limit ? (int)(100_000 / limit) : 0);
+        // A stroke takes 10 seconds at most, which is faster than a limit below 10 a second.
+        if (_coordinator.TransformSettings?.SpeedLimit is > 0 and < 10)
+        {
+            CalibrationStatusText = "Calibration needs a speed limit of 10 or more (under Script).";
+            return;
+        }
+        _calibrationHalfCycleMs = Math.Max(1500, _coordinator.TransformSettings?.MoveToBottomMs ?? 0);
         _calibrationGoingUp = true;
         _calibrationStopCount = _coordinator.StopCount;
         _calibrationStopwatch = Stopwatch.StartNew();
