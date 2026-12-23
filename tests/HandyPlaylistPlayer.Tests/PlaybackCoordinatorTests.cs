@@ -706,6 +706,46 @@ public class PlaybackCoordinatorTests
         await _backend.Received(1).StartPlaybackAsync(3000, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// In HDSP a move that failed is sent again. After a seek before the first action no newer move follows, so the old
+    /// one moved the device.
+    /// </summary>
+    [Fact]
+    public async Task Seek_WithHdsp_EndsTheMovesThatAreSentAgain()
+    {
+        _backend.IsStreamingMode.Returns(true);
+        await LoadScriptAsync();
+        _player.State.Returns(PlaybackState.Playing);
+        await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+        var seek = new TaskCompletionSource();
+        _player.SeekAsync(0).Returns(seek.Task);
+
+        var seeking = _coordinator.SeekAsync(0);
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>()); // before the video is there
+        seek.SetResult();
+        await seeking;
+    }
+
+    /// <summary>The same after the end of the video, while the way down still waits for earlier moves.</summary>
+    [Fact]
+    public async Task MediaEnded_WithHdsp_EndsTheMovesThatAreSentAgain()
+    {
+        _backend.IsStreamingMode.Returns(true);
+        await LoadScriptAsync();
+        _player.State.Returns(PlaybackState.Playing);
+        await _coordinator.PlayAsync();
+        _backend.ClearReceivedCalls();
+        var ended = false;
+        _coordinator.MediaEnded += (_, _) => ended = true;
+
+        _player.MediaEnded += Raise.Event<EventHandler>(_player, EventArgs.Empty);
+        await Waits.Until(() => ended, "the end of the video");
+
+        await _backend.Received(1).StopPlaybackAsync(Arg.Any<CancellationToken>());
+    }
+
     /// <summary>In HSSP the device plays by itself. It went on at the old place while a slow video was still seeking.</summary>
     [Fact]
     public async Task Seek_StopsTheDeviceFirst_AndOnlyTheNewestSeekStartsIt()

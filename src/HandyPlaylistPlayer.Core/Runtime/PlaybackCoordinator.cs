@@ -653,6 +653,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             // The device plays the script by itself: it must not go on at the old place while a slow video seeks.
             // Only when playing: seeking while paused or stopped just shows another frame.
             if (DevicePlaysTheScript) StopDeviceUntilTheVideoGoesOn();
+            // HDSP: a move that failed is sent again until a newer one follows, and at the new place maybe none does.
+            else if (IsStreamingMode && _deviceBackend is { } streamed) _ = CatchAsync(() => streamed.StopPlaybackAsync());
 
             if (_pattern is { } pattern)
                 await pattern.Clock.SeekAsync(positionMs);
@@ -1099,9 +1101,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         {
             try
             {
-                // Stop device playback in HSSP mode
-                if (!IsStreamingMode)
-                    await _deviceBackend!.StopPlaybackAsync();
+                // HSSP: the device plays by itself. HDSP: a move that failed must not be sent again.
+                await _deviceBackend!.StopPlaybackAsync();
                 // Send device to bottom position
                 await MoveToBottomAsync(intent);
             }

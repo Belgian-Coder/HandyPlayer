@@ -10,6 +10,7 @@ Small fixes. No new dependencies.
 - The warning that the Handy may still move now shows on every page, above Emergency Stop.
 - A video that Open Video still looks for no longer replaces what you chose meanwhile, or starts after a stop.
 - Escape now also stops the Handy while it is still on its way down after a pause (HSSP).
+- In HDSP mode, an old move is no longer sent again after a seek or after the end of the video.
 
 # HandyPlayer 1.1.21
 
