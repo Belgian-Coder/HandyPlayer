@@ -378,6 +378,7 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             rename.Transaction = transaction;
             rename.CommandText = """
                 UPDATE media_files SET library_root_id = @root, full_path = @path, filename = @name, extension = @ext,
+                    file_hash = CASE WHEN modified_at IS @time AND file_size IS @size THEN file_hash END,
                     file_size = @size, modified_at = @time WHERE id = @id
                 """;
             rename.Parameters.AddWithValue("@root", to.LibraryRootId);

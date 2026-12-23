@@ -185,6 +185,26 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         public void Report(ScanProgress value) => action();
     }
 
+    /// <summary>The path was there twice: as the row that got other capitals, and as a new file.</summary>
+    [Fact]
+    public async Task AMovedVideo_InThePlaceOfOneWithOtherCapitals_KeepsItsData()
+    {
+        if (OperatingSystem.IsLinux()) return; // there these are two files
+        await Root("one");
+        Write("one/x/Clip.mp4", "a longer video");
+        Write("one/y/clip.mp4");
+        Write("one/chosen.funscript", "{}");
+        await Indexer.ScanAllAsync();
+        await GiveData("one/y/clip.mp4", "one/chosen.funscript");
+
+        File.Delete(At("one/x/Clip.mp4"));
+        File.Move(At("one/y/clip.mp4"), At("one/x/clip.mp4"));
+        await Indexer.ScanAllAsync();
+
+        Assert.Equal("online", Assert.Single(await _roots.GetAllAsync()).Status);
+        await AssertData("one/x/clip.mp4", "one/chosen.funscript");
+    }
+
     /// <summary>Two copies in one first scan: neither of them is a new name of the other one.</summary>
     [Fact]
     public async Task ACopy_IsNotTakenForTheMovedVideo()

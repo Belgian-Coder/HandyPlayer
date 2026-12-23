@@ -146,7 +146,7 @@ public class LibraryIndexer(
                 return null;
             }
 
-            await RenameCaseChangesAsync(root.Id, mediaFiles.Select(f => f.Path).ToList());
+            var recased = await RenameCaseChangesAsync(root.Id, mediaFiles.Select(f => f.Path).ToList());
 
             var errorFiles = new List<string>();
             const int batchSize = 50;
@@ -174,7 +174,7 @@ public class LibraryIndexer(
                         ModifiedAt = fileInfo.LastWriteTimeUtc,
                         IsScript = IsScriptFile(ext)
                     };
-                    var isHeld = !before.Paths.Contains(filePath) && before.ByKey[KeyOf(item)].Any(p => !here.Contains(p));
+                    var isHeld = !before.Paths.Contains(filePath) && !recased.Contains(filePath) && before.ByKey[KeyOf(item)].Any(p => !here.Contains(p));
                     (isHeld ? held : batch).Add(item);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -252,13 +252,15 @@ public class LibraryIndexer(
     /// <summary>
     /// A file whose name only changed in upper or lower case keeps its row, and with it its pairing and history.
     /// </summary>
-    private async Task RenameCaseChangesAsync(int rootId, List<string> foundPaths)
+    /// <returns>The new paths, which have their row.</returns>
+    private async Task<HashSet<string>> RenameCaseChangesAsync(int rootId, List<string> foundPaths)
     {
         var rows = await mediaRepo.GetAllAsync();
         var known = rows.Select(r => r.FullPath).ToHashSet(StringComparer.Ordinal);
         var found = foundPaths.ToHashSet(StringComparer.Ordinal);
         var foundAnyCase = foundPaths.ToLookup(p => p, StringComparer.OrdinalIgnoreCase);
 
+        var renamed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             // On Linux two library folders can differ only in case, so only this folder's own rows count there.
@@ -272,7 +274,9 @@ public class LibraryIndexer(
 
             await mediaRepo.RenamePathAsync(row.Id, newPath, rootId);
             known.Add(newPath);
+            renamed.Add(newPath);
         }
+        return renamed;
     }
 
     /// <summary>

@@ -444,7 +444,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
 
         FilePath("lib", "b.mp4"); // the folder is there: now a.mp4 is really gone
         await Scan(rootId);
-        Assert.Null(await _media.GetByIdAsync(id));
+        Assert.Null(await _media.GetByPathAsync(path));
     }
 
     /// <summary>
@@ -488,7 +488,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         for (var scan = 0; scan < 2; scan++) // the second one knows no more than the first
         {
             await Scan(rootId);
-            Assert.Equal(stays, await _media.GetByIdAsync(id) != null);
+            Assert.Equal(stays, await _media.GetByPathAsync(path) != null); // its row can be that of the other file now
             Assert.Equal(status, Assert.Single(await _roots.GetAllAsync()).Status);
         }
         if (!stays) return;
