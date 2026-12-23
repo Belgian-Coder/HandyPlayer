@@ -137,7 +137,7 @@ public partial class MainWindow : Window
         {
             if (action != nameof(KeybindingMap.Escape)) return;
             // Emergency Stop on a letter key must not fire while typing.
-            if (e.Source is TextBox && e.Key != Key.Escape) return;
+            if (e.Source is TextBox && e.Key != Key.Escape && !covered && !mainVm.ShowShortcutHelp) return; // typing
             // With nothing moving, Escape first closes an open list or menu, and it does nothing to a text.
             if (!IsMoving(mainVm) && e.Source is (ComboBoxItem or ComboBox { IsDropDownOpen: true } or MenuItem or Avalonia.Controls.ContextMenu or MenuFlyoutPresenter or TextBox)) return;
         }

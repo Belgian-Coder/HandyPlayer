@@ -14,6 +14,7 @@ Small follow-ups. No new dependencies.
 - The offset and Script settings keys work only on Now Playing.
 - Previous after a replay of the same video goes to the video before it.
 - A step back after a stop keeps your place in the video.
+- Emergency Stop also works while a pattern or another script is still being loaded.
 - Save and Connect pauses a video that plays behind Settings.
 - Pause also holds back a video that is still opening behind another page or the list of shortcuts.
 - An Emergency Stop key of your own stops at the first press in full screen. Escape still only leaves full screen.

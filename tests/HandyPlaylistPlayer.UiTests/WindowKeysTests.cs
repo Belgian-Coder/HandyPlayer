@@ -278,6 +278,63 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
     });
 
+    /// <summary>While the pattern was uploaded nothing counted as moving: Escape was ignored, and the pattern started.</summary>
+    [Fact]
+    public Task Escape_StopsWhileAPatternIsStarting() => ui.RunAsync(async d =>
+    {
+        var upload = new TaskCompletionSource();
+        await d.ClickAsync("Nav.Patterns");
+        try
+        {
+            ui.Device.Calls.Clear();
+            ui.Device.Upload = upload.Task;
+            _ = d.Service<PatternModeViewModel>().PlayPatternCommand.ExecuteAsync(null);
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("SetupScript"), "the upload");
+            d.Press(Key.Escape, PhysicalKey.Escape);
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+        }
+        finally
+        {
+            ui.Device.Upload = null;
+            upload.TrySetResult();
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    });
+
+    /// <summary>With the focus in a box under the list of shortcuts, a stop key of one letter only typed there.</summary>
+    [Fact]
+    public Task AStopKeyOfOneLetter_StopsUnderTheHelp_AlsoFromAHiddenTextBox() => ui.RunAsync(async d =>
+    {
+        SettingsViewModel? settings = null;
+        try
+        {
+            await WithKeyCaptureAsync(d, (page, entry, _) =>
+            {
+                settings = page;
+                d.Press(Key.K, PhysicalKey.K);
+                return Task.CompletedTask;
+            }, "Escape");
+            await d.ClickAsync("Nav.NowPlaying");
+            await PlayAsync(d, ui);
+            await d.ClickAsync("Nav.Library");
+            var box = d.Window.GetVisualDescendants().OfType<LibraryView>().Last().GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible);
+            Assert.True(box.Focus());
+            d.Main.ShowShortcutHelp = true;
+            ui.Device.Calls.Clear();
+            d.Press(Key.K, PhysicalKey.K);
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+        }
+        finally
+        {
+            d.Main.ShowShortcutHelp = false;
+            if (settings != null) settings.ConfirmAction = _ => Task.FromResult(true);
+            settings?.ResetKeybindingsCommand.Execute(null);
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    });
+
     /// <summary>The video was still opening: Space was ignored, and it then played with the device, unseen.</summary>
     [Fact]
     public Task Space_UnderTheHelp_HoldsBackAVideoThatIsStillOpening() => ui.RunAsync(async d =>
