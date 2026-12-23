@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -17,11 +18,14 @@ namespace HandyPlaylistPlayer.App.Views;
 public partial class MainWindow : Window
 {
     private KeybindingMap _keybindings = new();
+    private readonly HashSet<Key> _heldKeys = [];
 
     public MainWindow()
     {
         InitializeComponent();
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => _heldKeys.Remove(e.Key), RoutingStrategies.Tunnel, handledEventsToo: true);
+        Deactivated += (_, _) => _heldKeys.Clear(); // let go in another window
         _ = LoadKeybindingsAsync();
     }
 
@@ -66,6 +70,13 @@ public partial class MainWindow : Window
     private async void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not MainViewModel mainVm) return;
+        var repeated = !_heldKeys.Add(e.Key); // a key that is held down arrives again and again
+        // Enter held on a button would press it again and again: Play, Next.
+        if (repeated && e.Key == Key.Enter && e.Source is Button and not RepeatButton)
+        {
+            e.Handled = true;
+            return;
+        }
         // Settings keybind capture owns the keyboard: global shortcuts must not intercept it. Only Emergency Stop
         // goes first while something moves; with nothing moving, Escape cancels the capture.
         if (mainVm.OverlayPage is SettingsViewModel { IsCapturingKey: true } settings)
@@ -130,10 +141,21 @@ public partial class MainWindow : Window
                 or nameof(KeybindingMap.NudgePlus) or nameof(KeybindingMap.NudgeMinus) or nameof(KeybindingMap.ToggleOverrides)
             || (action == nameof(KeybindingMap.PlayPause) && !IsAboutToMove(mainVm)))) return;
 
-        // Don't intercept keys when focus is in input controls or interactive widgets.
-        // A list keeps the keys that it uses itself: after a click in the sidebar or the queue the other shortcuts must work.
+        // Don't intercept keys when focus is in input controls or interactive widgets. A list, a slider and a closed
+        // drop-down keep only the keys that they use themselves: after a click there the other shortcuts must work.
         // Emergency Stop is the exception: it must work wherever the focus is.
-        if (e.Source is TextBox or Slider or ComboBox or ComboBoxItem or MenuItem or Avalonia.Controls.ContextMenu or MenuFlyoutPresenter || (e.Source is ListBoxItem && IsListKey(e.Key, mainVm.OverlayPage == null)))
+        var keeps = e.Source switch
+        {
+            TextBox or ComboBoxItem or MenuItem or Avalonia.Controls.ContextMenu or MenuFlyoutPresenter => true,
+            ComboBox { IsDropDownOpen: true } => true,
+            // Enter also opens the list, so after a click Space plays or pauses; after Tab it opens the list.
+            ComboBox list => e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Enter or Key.F4
+                || (e.Key == Key.Space && list.Classes.Contains(":focus-visible")),
+            Slider => e.Key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown,
+            ListBoxItem => IsListKey(e.Key, mainVm.OverlayPage == null),
+            _ => false,
+        };
+        if (keeps)
         {
             if (action != nameof(KeybindingMap.Escape)) return;
             // Emergency Stop on a letter key must not fire while typing.
@@ -143,6 +165,13 @@ public partial class MainWindow : Window
         }
         // On another page with nothing moving, it would only close the paused video, out of sight.
         if (e.Key == Key.Escape && action == nameof(KeybindingMap.Escape) && mainVm.OverlayPage != null && !mainVm.IsFullscreen && !IsMoving(mainVm)) return;
+
+        // Held down, Play/Pause would toggle and Next would skip again and again.
+        if (repeated && action is nameof(KeybindingMap.PlayPause) or nameof(KeybindingMap.NextTrack) or nameof(KeybindingMap.PrevTrack))
+        {
+            e.Handled = true;
+            return;
+        }
 
         try
         {

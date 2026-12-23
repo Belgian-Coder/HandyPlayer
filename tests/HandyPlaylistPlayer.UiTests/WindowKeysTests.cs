@@ -140,6 +140,48 @@ public sealed class WindowKeysTests(UiFixture ui)
         await d.ClickAsync("Nav.NowPlaying");
     });
 
+    /// <summary>After a click on the volume or a list, Space did nothing; a held Space paused and played again and again.</summary>
+    [Fact]
+    public Task Space_WorksAfterASliderOrAClosedList_AndAHeldKeyCountsOnce() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        await PlayAsync(d, ui);
+        var player = d.Window.GetVisualDescendants().OfType<PlayerView>().First();
+        var volume = player.GetVisualDescendants().OfType<Slider>().First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Volume" && s.IsEffectivelyVisible);
+        var list = new ComboBox { ItemsSource = new[] { "one", "two" }, SelectedIndex = 0 };
+        var panel = (Panel)volume.GetVisualParent()!;
+        panel.Children.Add(list);
+        UiDriver.Pump();
+        try
+        {
+            foreach (var control in new Control[] { volume, list })
+            {
+                Assert.True(control.Focus(NavigationMethod.Pointer));
+                var played = d.Main.Player.IsPlaying;
+                d.Press(Key.Space, PhysicalKey.Space);
+                await d.WaitUntilAsync(() => d.Main.Player.IsPlaying != played, $"Space on the {control.GetType().Name}");
+            }
+            Assert.False(list.IsDropDownOpen);
+
+            var before = d.Main.Player.IsPlaying;
+            d.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            await d.WaitUntilAsync(() => d.Main.Player.IsPlaying != before, "the first press");
+            d.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null); // held down
+            d.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            await Task.Delay(100); // the repeat must do nothing: a moment in which it could
+            UiDriver.Pump();
+            Assert.NotEqual(before, d.Main.Player.IsPlaying);
+            d.Window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            d.Press(Key.Space, PhysicalKey.Space); // released and pressed again: it counts
+            await d.WaitUntilAsync(() => d.Main.Player.IsPlaying == before, "the next press");
+        }
+        finally
+        {
+            panel.Children.Remove(list);
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+        }
+    });
+
     /// <summary>"-" typed on the library moved the script, unseen.</summary>
     [Fact]
     public Task OnAnotherPage_TheOffsetKeysDoNothing() => ui.RunAsync(async d =>

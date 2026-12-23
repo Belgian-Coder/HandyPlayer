@@ -6,6 +6,7 @@ Small fixes. No new dependencies.
 
 - A video that cannot be opened no longer shows the length of the one before.
 - "Empty the Library" now removes everything or, after an error, nothing.
+- Space plays and pauses also after a click on a slider or a list, and a held key counts once.
 
 # HandyPlayer 1.1.21
 
