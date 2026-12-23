@@ -120,6 +120,26 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
     });
 
+    /// <summary>Full screen and back leaves the focus on the player under the page: Space started it unseen.</summary>
+    [Fact]
+    public Task AFocusedControlOfTheCoveredPlayer_IsNotPressed() => ui.RunAsync(async d =>
+    {
+        var queue = d.Service<IQueueService>();
+        queue.Clear();
+        queue.Enqueue([new() { Video = new MediaItem { Filename = "a", FullPath = "/none/a.mp4", Extension = ".mp4" } }]);
+        await d.ClickAsync("Nav.NowPlaying");
+        var play = d.Find("Player.PlayPause");
+        await d.ClickAsync("Nav.Library");
+        Assert.True(play.Focus());
+        d.Press(Key.Space, PhysicalKey.Space);
+        d.Press(Key.Enter, PhysicalKey.Enter);
+        await Task.Delay(100);
+        UiDriver.Pump();
+        Assert.Equal(-1, queue.CurrentIndex);
+        queue.Clear();
+        await d.ClickAsync("Nav.NowPlaying");
+    });
+
     /// <summary>"-" typed on the library moved the script, unseen.</summary>
     [Fact]
     public Task OnAnotherPage_TheOffsetKeysDoNothing() => ui.RunAsync(async d =>

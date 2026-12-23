@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using HandyPlaylistPlayer.App.ViewModels;
 using HandyPlaylistPlayer.Core;
 using HandyPlaylistPlayer.Core.Dispatching;
@@ -85,7 +87,10 @@ public partial class MainWindow : Window
         // Under the list of shortcuts the focus stays on a hidden control, often a Play button or the sidebar: the window
         // takes the key, so that it cannot press or move that one. Emergency Stop goes on below; Tab moves the focus.
         var combined = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0;
-        if (mainVm.ShowShortcutHelp && action != nameof(KeybindingMap.Escape) && e.Key != Key.Tab
+        // The same for Space and Enter on the player under another page: full screen and back leaves the focus there.
+        var covered = mainVm.OverlayPage != null && e.Source is Visual source && source.FindAncestorOfType<PlayerView>(includeSelf: true) != null;
+        if ((mainVm.ShowShortcutHelp && e.Key != Key.Tab || covered && e.Key is (Key.Space or Key.Enter))
+            && action != nameof(KeybindingMap.Escape)
             && (!combined || e.Key is Key.Space or Key.Enter) // Alt+F4 still closes the window
             && !(e.Key is (Key.Space or Key.Enter) && IsStopButton(e.Source)))
         {
