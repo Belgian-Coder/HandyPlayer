@@ -778,6 +778,22 @@ public class PlaybackCoordinatorTests
     /// one moved the device.
     /// </summary>
     [Fact]
+    public async Task Seek_WithHdsp_WhilePaused_LeavesTheWayDownAlone()
+    {
+        // A stop of the sends would end the retry of the pause's move down, and the running stroke would be finished.
+        _backend.IsStreamingMode.Returns(true);
+        await LoadScriptAsync();
+        _player.State.Returns(PlaybackState.Playing);
+        await _coordinator.PlayAsync();
+        await _coordinator.PauseAsync();
+        _backend.ClearReceivedCalls();
+
+        await _coordinator.SeekAsync(0);
+
+        await _backend.DidNotReceive().StopPlaybackAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Seek_WithHdsp_EndsTheMovesThatAreSentAgain()
     {
         _backend.IsStreamingMode.Returns(true);

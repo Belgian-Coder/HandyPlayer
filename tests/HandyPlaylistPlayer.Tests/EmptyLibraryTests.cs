@@ -1,4 +1,7 @@
 using HandyPlaylistPlayer.App.ViewModels;
+using HandyPlaylistPlayer.Core.Dispatching;
+using HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot;
+using HandyPlaylistPlayer.Core.Models;
 using HandyPlaylistPlayer.Core.Interfaces;
 using HandyPlaylistPlayer.Core.Runtime;
 using HandyPlaylistPlayer.Media.Mpv;
@@ -55,6 +58,34 @@ public sealed class EmptyLibraryTests(AvaloniaTestFixture avalonia) : IClassFixt
             SqliteConnection.ClearAllPools();
             try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>Settings removes a folder as the library does: not on the thread of the window.</summary>
+    [Fact]
+    public async Task RemovingAFolderInSettings_DoesNotRunOnTheWindowsThread()
+    {
+        var dispatcher = CreateDispatcher(new Dictionary<string, string?>());
+        int caller = 0, worker = 0;
+        dispatcher.SendAsync(Arg.Any<RemoveLibraryRootCommand>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            worker = Environment.CurrentManagedThreadId;
+            return Task.FromResult(default(Unit));
+        });
+        Task removing = null!;
+        avalonia.RunOnUiThread(() =>
+        {
+            var handy = CreateHandy();
+            var vm = new SettingsViewModel(dispatcher, handy, CreatePlayer(dispatcher, handy), Substitute.For<IVideoPlayer>(),
+                new DatabaseConfig(":memory:"), Substitute.For<IPlaylistRepository>(), Substitute.For<IPresetRepository>(),
+                Substitute.For<IPlaybackCoordinator>(), NullLogger<SettingsViewModel>.Instance);
+            caller = Environment.CurrentManagedThreadId;
+            removing = vm.RemoveLibraryRootCommand.ExecuteAsync(new LibraryRoot { Id = 1, Path = "/r" });
+        });
+        await Waits.Until(() => removing.IsCompleted, "the removal",
+            () => avalonia.RunOnUiThread(() => Avalonia.Threading.Dispatcher.UIThread.RunJobs()));
+
+        Assert.NotEqual(0, worker);
+        Assert.NotEqual(caller, worker);
     }
 
     private static object? Run(DatabaseConfig config, string sql)

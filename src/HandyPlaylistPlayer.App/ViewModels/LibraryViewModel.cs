@@ -444,7 +444,8 @@ public partial class LibraryViewModel : ObservableObject
 
         try
         {
-            await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
+            // Not on the window's thread: a big folder takes long, and Emergency Stop has to work meanwhile.
+            await Task.Run(() => _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id)));
             await (RemoveGoneFromQueue?.Invoke() ?? _queue.RemoveGoneAsync(_mediaFileRepo));
             await LoadAsync(checkFiles: true);
         }

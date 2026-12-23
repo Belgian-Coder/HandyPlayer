@@ -657,7 +657,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             // Only when playing: seeking while paused or stopped just shows another frame.
             if (DevicePlaysTheScript) StopDeviceUntilTheVideoGoesOn();
             // HDSP: a move that failed is sent again until a newer one follows, and at the new place maybe none does.
-            else if (IsStreamingMode && _deviceBackend is { } streamed) _ = CatchAsync(() => streamed.StopPlaybackAsync());
+            // Not while paused: there it would end the sends of the way down, and the running stroke would be finished.
+            else if (IsStreamingMode && DeviceShouldPlay && _deviceBackend is { } streamed) _ = CatchAsync(() => streamed.StopPlaybackAsync());
 
             if (_pattern is { } pattern)
                 await pattern.Clock.SeekAsync(positionMs);

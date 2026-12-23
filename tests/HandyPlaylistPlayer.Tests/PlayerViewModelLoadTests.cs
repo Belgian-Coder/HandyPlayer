@@ -277,12 +277,18 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         var open = Task.CompletedTask;
         avalonia.RunOnUiThread(() => open = _player.OpenVideoFileAsync(path));
         await Pump();
+        _coordinator.DurationMs.Returns(600_000);
+        _coordinator.PositionChanged += Raise.Event<EventHandler<long>>(_coordinator, 599_000L);
+        await Pump();
+        _media.ClearReceivedCalls(); // saved while it played
         _coordinator.MediaEnded += Raise.Event();
         await Pump();
         Assert.Equal(0, queue.CurrentIndex);
         slow.SetResult(null);
         await Done(open);
         await Pump();
+        // The video had ended: its place near the end must not be saved over the cleared one.
+        await _media.DidNotReceive().SaveLastPositionAsync(2, Arg.Is<long?>(ms => ms != null));
         Assert.Equal(path, queue.CurrentItem?.Video.FullPath);
     }
 
@@ -1023,6 +1029,24 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Until(() => _player.ErrorText.Length > 0, "the error");
 
         Assert.Equal("00:00 / 00:00", _player.TimeDisplay);
+    }
+
+    /// <summary>A restored video on a drive that is back played without its script, and nothing was saved.</summary>
+    [Fact]
+    public async Task Play_AfterAFailedLoad_LoadsTheVideoAgain()
+    {
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        var first = HoldLoad(1);
+        avalonia.RunOnUiThread(() => { queue.Enqueue([Item(1)]); queue.JumpTo(0); });
+        await Pump();
+        first.SetException(new FileNotFoundException("the drive is away"));
+        await Until(() => _player.ErrorText.Length > 0, "the error");
+        _dispatcher.SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(default(Unit)));
+        _dispatcher.ClearReceivedCalls();
+
+        avalonia.RunOnUiThread(() => _player.PlayPauseCommand.Execute(null));
+        await LoadSent();
     }
 
     [Fact]

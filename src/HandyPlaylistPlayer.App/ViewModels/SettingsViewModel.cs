@@ -1417,7 +1417,8 @@ public partial class SettingsViewModel : ObservableObject
 
         try
         {
-            await _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id));
+            // Not on the window's thread: a big folder takes long, and Emergency Stop has to work meanwhile.
+            await Task.Run(() => _dispatcher.SendAsync(new RemoveLibraryRootCommand(root.Id)));
             await _playerViewModel.RemoveGoneFromQueueAsync();
             StatusText = "The folder is removed from the library.";
         }

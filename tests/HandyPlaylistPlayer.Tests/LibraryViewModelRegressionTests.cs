@@ -71,6 +71,40 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         Dispatcher.UIThread.RunJobs();
     }
 
+    /// <summary>Removing a big folder froze the window, and with it Emergency Stop.</summary>
+    [Fact]
+    public void RemovingAFolder_DoesNotRunOnTheWindowsThread() => _avalonia.RunOnUiThread(() =>
+    {
+        var (vm, dispatcher, _, _) = CreateLibraryVm();
+        var worker = 0;
+        dispatcher.SendAsync(Arg.Any<HandyPlaylistPlayer.Core.Features.Library.RemoveLibraryRoot.RemoveLibraryRootCommand>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            worker = Environment.CurrentManagedThreadId;
+            return Task.FromResult(default(Unit));
+        });
+        var caller = Environment.CurrentManagedThreadId;
+
+        WaitFor(vm.RemoveRootCommand.ExecuteAsync(new LibraryRoot { Id = 1, Path = "/r" }));
+
+        Assert.NotEqual(0, worker);
+        Assert.NotEqual(caller, worker);
+    });
+
+    /// <summary>After a scan the row can point to another copy of the file: the question has to say which one goes.</summary>
+    [Fact]
+    public void DeleteFromDiskInTheQueue_NamesTheFileThatGoes() => _avalonia.RunOnUiThread(() =>
+    {
+        var panel = new QueuePanelViewModel(new QueueService(), Substitute.For<IDispatcher>());
+        var asked = "";
+        panel.ConfirmAction = question => { asked = question; return Task.FromResult(false); };
+        var path = Path.GetFullPath("other/copy/clip.mp4");
+
+        WaitFor(panel.DeleteFromDiskCommand.ExecuteAsync(new QueueItemViewModel(
+            new QueueItem { Video = new MediaItem { Id = 1, FullPath = path, Filename = "clip.mp4", Extension = ".mp4" } }, false)));
+
+        Assert.Contains(path, asked);
+    });
+
     private static (LibraryViewModel Vm, IDispatcher Dispatcher, IPairingRepository PairingRepo, IQueueService Queue)
         CreateLibraryVm(List<MediaItem>? videos = null, IPlaylistRepository? playlistRepo = null, string? look = null,
             IThumbnailService? thumbs = null, IMediaFileRepository? media = null)

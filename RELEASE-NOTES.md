@@ -6,6 +6,9 @@ Small fixes. No new dependencies.
 
 - A video that cannot be opened no longer shows the length of the one before.
 - "Empty the Library" now removes everything or, after an error, nothing.
+- Removing a library folder no longer blocks the window, so Emergency Stop keeps working.
+- Play after a video could not be opened, such as with its drive away, opens it again with its script.
+- "Delete from Disk" in the queue names the file that will be deleted.
 - Space plays and pauses also after a click on a slider or a list, and a held key counts once.
 - The warning that the Handy may still move now shows on every page, above Emergency Stop.
 - A video that Open Video still looks for no longer replaces what you chose meanwhile, or starts after a stop.

@@ -501,10 +501,10 @@ public partial class PlayerViewModel : ObservableObject
 
                 // Advance to next track in queue. Not after a stop that came meanwhile: the next video would move the device.
                 // Nor over a video that the user chose and that is still looked up.
-                if (_queue.Items.Count > 0 && _coordinator.StopCount == stops && _videoLookups == 0)
+                if (_queue.Items.Count > 0 && _coordinator.StopCount == stops)
                 {
-                    _mediaJustEnded = true;
-                    _queue.Next();
+                    _mediaJustEnded = true; // also when the next video is one the user chose: this one is over
+                    if (_videoLookups == 0) _queue.Next();
                 }
             });
         };
@@ -925,6 +925,12 @@ public partial class PlayerViewModel : ObservableObject
                 else StatusText = "Open a video first";
                 return;
             }
+            // The video could not be opened, such as with its drive away: open it again, with its script.
+            if (!isCurrentlyPlaying && _loadFailed && !IsLoading && !_coordinator.IsPatternMode && _queue.CurrentItem != null)
+            {
+                _queue.JumpTo(_queue.CurrentIndex);
+                return;
+            }
             await _dispatcher.SendAsync(new PlayPauseCommand(isCurrentlyPlaying));
 
             // Sync button state with actual coordinator state after command completes,
@@ -1071,6 +1077,7 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     private int _videoLookups;
+    private bool _loadFailed;
 
     private async Task<QueueItem> LookUpVideoAsync(string videoPath)
     {
@@ -1521,6 +1528,7 @@ public partial class PlayerViewModel : ObservableObject
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ClearMediaError();
         _opening = (item, paused, stops);
+        _loadFailed = false;
         try
         {
             await _dispatcher.SendAsync(new LoadMediaCommand(
@@ -1528,6 +1536,7 @@ public partial class PlayerViewModel : ObservableObject
         }
         catch when (load == _loadVersion)
         {
+            _loadFailed = true;
             ForgetScriptAndTracks();
             SeekMaximum = 100; // the length of the video before would stay
             TimeDisplay = "00:00 / 00:00";
