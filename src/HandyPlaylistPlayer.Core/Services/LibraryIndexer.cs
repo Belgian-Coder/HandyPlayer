@@ -30,41 +30,69 @@ public class LibraryIndexer(
             return;
         }
 
-        var known = await KnownPathsAsync();
-        if (await ReadRootAsync(root, roots, progress, ct) is not { } scanned) return;
+        var before = await ReadLibraryAsync();
+        if (await ReadRootAsync(root, roots, before, progress, ct) is not { } scanned) return;
         // A file that is gone here can have been moved to another library folder: that one must have it first.
+        var elsewhere = new List<MediaItem>();
         var others = roots.Where(r => r.IsEnabled && r.Id != root.Id).ToList();
         if (others.Count > 0 && (await mediaRepo.GetByLibraryRootAsync(root.Id)).Any(r => !scanned.Found.Contains(r.FullPath) && !fileSystem.File.Exists(r.FullPath)))
-            foreach (var other in others) await ReadRootAsync(other, roots, null, ct);
-        await CleanUpRootAsync(scanned, known, ct);
+            foreach (var other in others)
+                if (await ReadRootAsync(other, roots, before, null, ct) is { } read) elsewhere.AddRange(read.Held);
+        // What stays held in the other folders can be a new name of a file there. Their own scan finds out.
+        if (await CleanUpRootAsync(scanned, before, [.. scanned.Held, .. elsewhere], ct)) await AddAsync(scanned.Held);
     }
 
     public async Task ScanAllAsync(IProgress<ScanProgress>? progress = null, CancellationToken ct = default)
     {
         var roots = await rootRepo.GetAllAsync();
-        var known = await KnownPathsAsync();
+        var before = await ReadLibraryAsync();
         var scanned = new ConcurrentBag<ScannedRoot>();
 
         // Up to 4 library folders beside each other. SQLite puts the writes in a row.
         await Parallel.ForEachAsync(roots.Where(r => r.IsEnabled),
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
-            async (root, token) => { if (await ReadRootAsync(root, roots, progress, token) is { } read) scanned.Add(read); });
+            async (root, token) => { if (await ReadRootAsync(root, roots, before, progress, token) is { } read) scanned.Add(read); });
+        ct.ThrowIfCancellationRequested();
 
         // Only when every folder is read: a video can have moved from one library folder to another.
-        foreach (var read in scanned.OrderBy(r => r.Root.Id)) await CleanUpRootAsync(read, known, ct);
+        var held = scanned.SelectMany(r => r.Held).ToList();
+        foreach (var read in scanned.OrderBy(r => r.Root.Id))
+            if (!await CleanUpRootAsync(read, before, held, ct))
+            {
+                // Its rows did not give their data away yet, so the next scan must still see these files as new ones.
+                var rows = (await mediaRepo.GetByLibraryRootAsync(read.Root.Id)).Where(r => !read.Found.Contains(r.FullPath)).Select(KeyOf).ToHashSet();
+                held.RemoveAll(h => rows.Contains(KeyOf(h)));
+            }
+        await AddAsync(held);
+    }
+
+    /// <summary>The library as it was before the scan.</summary>
+    /// <param name="Paths">A path that is not in it is a new file, or an old one with a new name.</param>
+    /// <param name="ByKey">The paths of the files of the same kind and size.</param>
+    private sealed record LibraryBefore(HashSet<string> Paths, ILookup<(bool, long, string), string> ByKey);
+
+    private async Task<LibraryBefore> ReadLibraryAsync()
+    {
+        var rows = await mediaRepo.GetAllAsync() ?? [];
+        return new(rows.Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal), rows.Where(m => m.FileSize > 0).ToLookup(KeyOf, m => m.FullPath));
+    }
+
+    private static (bool, long, string) KeyOf(MediaItem file) => (file.IsScript, file.FileSize ?? 0, file.Extension.ToLowerInvariant());
+
+    private async Task AddAsync(IEnumerable<MediaItem> files)
+    {
+        foreach (var batch in files.Chunk(50)) await mediaRepo.UpsertBatchAsync(batch.ToList());
     }
 
     /// <summary>What a scan read of one library folder. The rows of files that it did not find still have to go.</summary>
+    /// <param name="Held">New files that can be a file of the library with another name or folder. They go in the library together
+    /// with the data of that one: a scan that breaks off before must not leave them there as files that are known.</param>
     private sealed record ScannedRoot(LibraryRoot Root, DateTime Started, HashSet<string> Found, List<string> UnreadableDirs,
-        List<(string Dir, string ReadAs)> RepeatedDirs, HashSet<string> InUse);
-
-    /// <summary>The library before the scan: a path that is not in it is a new file, or an old one with a new name.</summary>
-    private async Task<HashSet<string>> KnownPathsAsync() =>
-        (await mediaRepo.GetAllAsync() ?? []).Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal);
+        List<(string Dir, string ReadAs)> RepeatedDirs, HashSet<string> InUse, List<MediaItem> Held);
 
     /// <summary>Null when the folder could not be read; then nothing of it may be removed.</summary>
     private async Task<ScannedRoot?> ReadRootAsync(
-        LibraryRoot root, List<LibraryRoot> roots, IProgress<ScanProgress>? progress, CancellationToken ct)
+        LibraryRoot root, List<LibraryRoot> roots, LibraryBefore before, IProgress<ScanProgress>? progress, CancellationToken ct)
     {
         logger.LogInformation("Scanning library root: {Path}", root.Path);
         var started = DateTime.UtcNow; // what changes during the scan is newer than the scan
@@ -119,6 +147,8 @@ public class LibraryIndexer(
             var errorFiles = new List<string>();
             const int batchSize = 50;
             var batch = new List<MediaItem>(batchSize);
+            var held = new List<MediaItem>();
+            var here = mediaFiles.Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
 
             foreach (var (filePath, ext) in mediaFiles)
             {
@@ -130,7 +160,7 @@ public class LibraryIndexer(
                 try
                 {
                     var fileInfo = fileSystem.FileInfo.New(filePath);
-                    batch.Add(new MediaItem
+                    var item = new MediaItem
                     {
                         LibraryRootId = root.Id,
                         FullPath = filePath,
@@ -139,7 +169,9 @@ public class LibraryIndexer(
                         FileSize = fileInfo.Length,
                         ModifiedAt = fileInfo.LastWriteTimeUtc,
                         IsScript = IsScriptFile(ext)
-                    });
+                    };
+                    var isHeld = !before.Paths.Contains(filePath) && before.ByKey[KeyOf(item)].Any(p => !here.Contains(p));
+                    (isHeld ? held : batch).Add(item);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -164,9 +196,10 @@ public class LibraryIndexer(
                 await mediaRepo.UpsertBatchAsync(batch);
                 processedCount += batch.Count;
             }
+            processedCount += held.Count;
             progress?.Report(new ScanProgress(totalFiles, processedCount + errorCount, errorCount, null, errorFiles));
 
-            return new ScannedRoot(root, started, discoveredPaths, unreadableDirs, repeatedDirs, inUse);
+            return new ScannedRoot(root, started, discoveredPaths, unreadableDirs, repeatedDirs, inUse, held);
         }
         catch (Exception ex) { await ScanFailedAsync(root, ex); return null; }
     }
@@ -182,9 +215,11 @@ public class LibraryIndexer(
         await rootRepo.UpdateStatusAsync(root.Id, "error");
     }
 
-    private async Task CleanUpRootAsync(ScannedRoot scanned, HashSet<string> known, CancellationToken ct)
+    /// <param name="held">Of all folders that were read. What this adds to the library is no longer in it afterwards.</param>
+    /// <returns>False when it failed.</returns>
+    private async Task<bool> CleanUpRootAsync(ScannedRoot scanned, LibraryBefore before, List<MediaItem> held, CancellationToken ct)
     {
-        var (root, started, discoveredPaths, unreadableDirs, repeatedDirs, inUse) = scanned;
+        var (root, started, discoveredPaths, unreadableDirs, repeatedDirs, inUse, _) = scanned;
         try
         {
             // Preserve existing entries inside folders that could not be read.
@@ -198,15 +233,16 @@ public class LibraryIndexer(
                 }
             }
 
-            var isPartGone = await KeepDataOfOtherRowsAsync(root, discoveredPaths, repeatedDirs, inUse, known, ct);
+            var isPartGone = await KeepDataOfOtherRowsAsync(root, discoveredPaths, repeatedDirs, inUse, before.Paths, held, ct);
 
             await mediaRepo.DeleteByRootAsync(root.Id, discoveredPaths);
 
             await rootRepo.UpdateStatusAsync(root.Id, isPartGone || unreadableDirs.Any(IsForUsers) ? "partial" : "online", started);
             logger.LogInformation("Scan complete for {Path}: {Count} files, {SkippedDirs} unreadable folders",
                 root.Path, discoveredPaths.Count, unreadableDirs.Count);
+            return true;
         }
-        catch (Exception ex) { await ScanFailedAsync(root, ex); }
+        catch (Exception ex) { await ScanFailedAsync(root, ex); return false; }
     }
 
     /// <summary>
@@ -241,7 +277,7 @@ public class LibraryIndexer(
     /// Rows of a drive that is gone stay too: then it returns true.
     /// </summary>
     private async Task<bool> KeepDataOfOtherRowsAsync(LibraryRoot root, HashSet<string> found,
-        List<(string Dir, string ReadAs)> repeatedDirs, HashSet<string> inUse, HashSet<string> known, CancellationToken ct)
+        List<(string Dir, string ReadAs)> repeatedDirs, HashSet<string> inUse, HashSet<string> known, List<MediaItem> held, CancellationToken ct)
     {
         var others = (await mediaRepo.GetByLibraryRootAsync(root.Id)).Where(r => !found.Contains(r.FullPath))
             .OrderByDescending(r => r.IsScript).ToList(); // scripts first, so a video finds the script it was paired with
@@ -265,6 +301,7 @@ public class LibraryIndexer(
 
             if (foundAnyCase[path].FirstOrDefault() is { } samePath)
             {
+                if (await AddHeldAsync(h => h.FullPath == samePath)) ids = null;
                 ids ??= (await mediaRepo.GetAllAsync()).ToDictionary(m => m.FullPath, m => m.Id);
                 if (ids.TryGetValue(samePath, out var id)) await mediaRepo.MergeIntoAsync(row.Id, id);
                 else found.Add(row.FullPath); // the file could not be read this time, so this row is all there is
@@ -281,10 +318,20 @@ public class LibraryIndexer(
                 else missing.Add(row);
             }
         }
+        var keys = missing.Select(KeyOf).ToHashSet();
+        await AddHeldAsync(h => keys.Contains(KeyOf(h)));
         await KeepDataOfMovedFilesAsync(missing, known);
         foreach (var folder in gone.Where(g => g.Value))
             logger.LogWarning("Its drive seems to be gone, its videos stay in the library: {Dir}", folder.Key);
         return gone.ContainsValue(true);
+
+        async Task<bool> AddHeldAsync(Predicate<MediaItem> which)
+        {
+            if (held.FindAll(which) is not { Count: > 0 } files) return false;
+            await AddAsync(files);
+            held.RemoveAll(which);
+            return true;
+        }
 
         bool FolderExists(string file)
         {

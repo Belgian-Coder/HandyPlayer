@@ -95,6 +95,12 @@ public sealed class LibraryMovesTests : IAsyncLifetime
     [InlineData("two/a.mp4", "one/x/b.mp4")]
     [InlineData("one/a.mp4", "two/a.mp4", "one folder")]   // the user scans only the old folder
     [InlineData("one/a.mp4", "two/a.mp4", "slow")]         // to another drive: for a while the file is in both places
+    [InlineData("one/a.mp4", "one/b.mp4", "broken off")]       // the app closed during the first scan after it
+    [InlineData("one/a.mp4", "two/b.mp4", "broken off")]
+    [InlineData("one/a.mp4", "one/b.mp4", "broken off, away")] // and then the drive was not connected for a while
+    [InlineData("one/a.mp4", "one/b.mp4", "broken off, copy")] // and there is another copy of the same file
+    [InlineData("two/a.mp4", "two/b.mp4", "one folder")]       // the user scans another folder, that lost a file too
+    [InlineData("one/a.mp4", "one/b.mp4", "failed")]           // the database failed during the clean-up
     [InlineData("one/a.mp4", "one/sub/a.mp4", "time")]     // by a program that gives it a new time
     public async Task AMovedVideo_KeepsItsData(string from, string to, string how = "")
     {
@@ -104,6 +110,7 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         Write("one/other.mp4", "another video", 5);
         Write("two/more.mp4", "one more video", 6);
         Write("one/chosen.funscript", "{}");
+        if (how.EndsWith("copy", StringComparison.Ordinal)) Write("one/copy.mp4"); // the same size and time
         await Indexer.ScanAllAsync();
         await GiveData(from, "one/chosen.funscript");
 
@@ -116,6 +123,32 @@ public sealed class LibraryMovesTests : IAsyncLifetime
             File.Delete(At(from));
         }
         else File.Move(At(from), At(to));
+        if (how == "one folder" && from.StartsWith("two", StringComparison.Ordinal))
+        {
+            File.Delete(At("one/other.mp4"));
+            await Indexer.ScanRootAsync(rootId);
+            await Indexer.ScanAllAsync();
+            await AssertData(to, "one/chosen.funscript");
+            return;
+        }
+        if (how.StartsWith("broken off", StringComparison.Ordinal))
+        {
+            using var closing = new CancellationTokenSource();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Indexer.ScanAllAsync(new AtOnce(closing.Cancel), closing.Token));
+        }
+        if (how == "failed")
+        {
+            var media = System.Reflection.DispatchProxy.Create<IMediaFileRepository, FailsOnce>();
+            ((FailsOnce)media).Inner = _media;
+            await new LibraryIndexer(new FileSystem(), _roots, media, NullLogger<LibraryIndexer>.Instance).ScanAllAsync();
+            Assert.Equal("error", (await _roots.GetAllAsync()).Single(r => r.Id == rootId).Status);
+        }
+        if (how.EndsWith("away", StringComparison.Ordinal))
+        {
+            Directory.Move(At("one"), At("away"));
+            await Indexer.ScanAllAsync();
+            Directory.Move(At("away"), At("one"));
+        }
         if (how == "time") File.SetLastWriteTimeUtc(At(to), _made.AddDays(3));
         await (how == "one folder" ? Indexer.ScanRootAsync(rootId) : Indexer.ScanAllAsync());
         await Pair();
@@ -123,6 +156,25 @@ public sealed class LibraryMovesTests : IAsyncLifetime
         await AssertData(to, "one/chosen.funscript");
         Assert.Null(await Row(from));
         Assert.Null((await Row("one/other.mp4"))!.LastPositionMs);
+    }
+
+    /// <summary>The clean-up of the first folder cannot read its rows.</summary>
+    public class FailsOnce : System.Reflection.DispatchProxy
+    {
+        public IMediaFileRepository Inner { get; set; } = null!;
+        private bool _failed;
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name != nameof(IMediaFileRepository.GetByLibraryRootAsync) || _failed) return method.Invoke(Inner, args);
+            _failed = true;
+            throw new IOException("The database is busy");
+        }
+    }
+
+    private sealed class AtOnce(Action action) : IProgress<ScanProgress>
+    {
+        public void Report(ScanProgress value) => action();
     }
 
     /// <summary>Two copies in one first scan: neither of them is a new name of the other one.</summary>
