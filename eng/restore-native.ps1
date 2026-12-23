@@ -22,7 +22,7 @@ if (-not $IsWindows) { throw 'This native dependency restore requires native Win
 Set-Location -LiteralPath $ProjectRoot
 . (Join-Path $ProjectRoot 'harness-env.ps1')
 . (Join-Path $ProjectRoot 'eng/Native-Dependency.ps1')
-$candidates = if ($ArchivePath) { @((Resolve-Path -LiteralPath $ArchivePath).Path) } else { @() }
+$candidates = @(if ($ArchivePath) { (Resolve-Path -LiteralPath $ArchivePath).Path })
 $receipt = Restore-HandyNativeDependency -CheckoutRoot $ProjectRoot -Specification $lock.'win-x64' `
     -ArchiveCandidates $candidates -EvidencePath $EvidencePath
 $receipt | ConvertTo-Json -Depth 5

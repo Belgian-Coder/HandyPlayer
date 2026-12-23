@@ -73,8 +73,10 @@ $nativeStub = @'
 function Restore-HandyNativeDependency {
     param($CheckoutRoot, $Specification, $ArchiveCandidates, $EvidencePath)
     Write-MockCall 'native-restore'
+    # As typed in the real library: an empty result of an `if` arrives as one $null path, and the download fails on it.
+    if (@($ArchiveCandidates) -contains $null) { throw 'A null archive candidate reaches the native restore.' }
     if ($env:HANDY_PUBLISH_TEST_FAILURE -eq 'native') { throw 'Mock native verification failure.' }
-    '{"schemaVersion":1,"version":"mock","sourceKind":"fixture"}' | Set-Content -LiteralPath $EvidencePath
+    if ($EvidencePath) { '{"schemaVersion":1,"version":"mock","sourceKind":"fixture"}' | Set-Content -LiteralPath $EvidencePath }
     return [pscustomobject]@{ version = 'mock'; sourceKind = 'fixture' }
 }
 '@
@@ -84,6 +86,7 @@ $ErrorActionPreference = 'Stop'
 $env:HANDY_PUBLISH_TEST_FAILURE = $Failure
 $env:HANDY_PUBLISH_TEST_WIX = $Wix
 $env:HANDY_PUBLISH_TEST_INNO = $Inno
+$env:HANDY_NATIVE_ARCHIVE = $null # a clean machine: no archive of its own
 $parameters = @{}
 if ($Profile) { $parameters.PackageProfile = $Profile }
 if ($RequireMsi) { $parameters.RequireMsi = $true }
@@ -153,6 +156,18 @@ function Assert-Artifacts($Case, [bool]$Msi, [bool]$Inno) {
         $parts = $entry -split '  ', 2
         Assert ((Get-FileHash -LiteralPath (Join-Path $release $parts[1]) -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $parts[0]) 'Incorrect artifact checksum.'
     }
+}
+
+# The restore script alone, without an archive: it must get as far as the download.
+if ($IsWindows) {
+    $restoreOnly = Join-Path $fixture 'restore-native'
+    [IO.Directory]::CreateDirectory((Join-Path $restoreOnly 'eng')) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'eng/restore-native.ps1') -Destination (Join-Path $restoreOnly 'eng/restore-native.ps1')
+    Set-Content -LiteralPath (Join-Path $restoreOnly 'harness-env.ps1') -Value $harnessStub
+    Set-Content -LiteralPath (Join-Path $restoreOnly 'eng/Native-Dependency.ps1') -Value $nativeStub
+    @{ schemaVersion = 1; 'win-x64' = @{ version = 'mock' } } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $restoreOnly 'eng/native-dependencies.json')
+    $restoreOutput = @(& $shell -NoProfile -File (Join-Path $restoreOnly 'eng/restore-native.ps1') 2>&1) | Out-String
+    Assert ($LASTEXITCODE -eq 0) "restore-native.ps1 without an archive failed: $restoreOutput"
 }
 
 $full = Invoke-PublisherCase 'default-full'

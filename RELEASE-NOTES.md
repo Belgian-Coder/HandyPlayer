@@ -1,3 +1,11 @@
+# HandyPlayer 1.1.23
+
+Small fixes. No new dependencies.
+
+## New in 1.1.23
+
+- A first Windows build on a clean PC downloads its video library again.
+
 # HandyPlayer 1.1.22
 
 Small fixes. No new dependencies.

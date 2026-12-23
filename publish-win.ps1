@@ -55,7 +55,7 @@ $stageTimer = [Diagnostics.Stopwatch]::StartNew()
 . "$PSScriptRoot/eng/Native-Dependency.ps1"
 $nativeLock = Get-Content -LiteralPath "$PSScriptRoot/eng/native-dependencies.json" -Raw | ConvertFrom-Json
 if ($nativeLock.schemaVersion -ne 1) { throw 'Unsupported native dependency lock schema.' }
-$nativeArchives = if ($env:HANDY_NATIVE_ARCHIVE) { @($env:HANDY_NATIVE_ARCHIVE) } else { @() }
+$nativeArchives = @(if ($env:HANDY_NATIVE_ARCHIVE) { $env:HANDY_NATIVE_ARCHIVE })
 $nativeReceipt = Restore-HandyNativeDependency -CheckoutRoot $PSScriptRoot -Specification $nativeLock.'win-x64' `
     -ArchiveCandidates $nativeArchives -EvidencePath $nativeReceiptPath
 Write-Host "Native dependency verified: $($nativeReceipt.version) ($($nativeReceipt.sourceKind))" -ForegroundColor DarkGray
