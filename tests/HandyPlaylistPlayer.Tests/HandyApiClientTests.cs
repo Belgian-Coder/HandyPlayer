@@ -110,6 +110,46 @@ public class HandyApiClientTests
         Assert.Equal(2, http.PlayBodies().Count());
     }
 
+    /// <summary>A device restart or the mode button: nothing moved and no message showed.</summary>
+    [Fact]
+    public async Task ADeviceThatRefusesItsScript_IsReported_WithoutAReconnectOrANewPlay()
+    {
+        var (refuses, plays) = (true, 0);
+        var http = new ScriptedHandler((request, _) =>
+        {
+            var sync = request.RequestUri!.AbsolutePath.EndsWith("/hssp/synctime", StringComparison.Ordinal);
+            if (request.RequestUri.AbsolutePath.EndsWith("/hssp/play", StringComparison.Ordinal)) plays++;
+            var body = sync && refuses ? """{"error":{"code":1003,"name":"MethodNotFound","connected":true}}""" : """{"result":0}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        });
+        var client = new HandyApiClient(Substitute.For<IScriptHostingService>(), new ServerTimeSyncService(NullLogger<ServerTimeSyncService>.Instance),
+            NullLogger<HandyApiClient>.Instance, () => http);
+        client.SetConnectionKey("test-key");
+        client.SetProtocol(HandyProtocol.HSSP);
+        var changes = 0;
+        client.ScriptRefusedChanged += () => changes++;
+        await client.StartPlaybackAsync(0, TestContext.Current.CancellationToken);
+        var video = System.Diagnostics.Stopwatch.StartNew();
+
+        async Task Resync()
+        {
+            client.ResyncSoon();
+            await Task.Delay(2100, TestContext.Current.CancellationToken); // elapsed times under test: the slider and the retry
+            await client.ResyncAsync(video.ElapsedMilliseconds, TestContext.Current.CancellationToken);
+        }
+
+        await Resync();
+        Assert.False(client.IsScriptRefused); // one can be a glitch
+        await Resync();
+        Assert.True(client.IsScriptRefused);
+        Assert.Equal(1, plays);
+
+        refuses = false;
+        await Resync();
+        Assert.False(client.IsScriptRefused);
+        Assert.Equal(2, changes);
+    }
+
     [Fact]
     public async Task ASpeedAndOffset_ChosenWhilePlayIsOnItsWay_ReachTheDevice()
     {

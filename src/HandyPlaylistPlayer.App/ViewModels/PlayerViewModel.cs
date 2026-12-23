@@ -426,7 +426,12 @@ public partial class PlayerViewModel : ObservableObject
 
         _coordinator.ScriptSetupFailedChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (_coordinator.DeviceState != DeviceConnectionState.Error) ShowDeviceProblem(_coordinator.ScriptSetupFailed ? ScriptNotOnDeviceText : null);
+            if (_coordinator.DeviceState != DeviceConnectionState.Error) ShowDeviceProblem(ScriptProblemText);
+        });
+
+        _handyClient.ScriptRefusedChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_coordinator.DeviceState != DeviceConnectionState.Error) ShowDeviceProblem(ScriptProblemText);
         });
 
         _coordinator.DeviceStateChanged += (_, state) =>
@@ -448,7 +453,7 @@ public partial class PlayerViewModel : ObservableObject
                     _ => "Disconnected"
                 };
                 if (state == DeviceConnectionState.Error) ShowDeviceProblem(userConnects ? CouldNotConnectText(_handyClient.ConnectProblem) : ConnectionLostText);
-                else ShowDeviceProblem(_coordinator.ScriptSetupFailed ? ScriptNotOnDeviceText : null);
+                else ShowDeviceProblem(ScriptProblemText);
 
                 // Update connection health indicator
                 UpdateConnectionHealth(state);
@@ -1754,6 +1759,10 @@ public partial class PlayerViewModel : ObservableObject
     internal const string ConnectionLostText = "The connection with the Handy was lost. The app keeps trying; click Connect to try now.";
     internal const string ScriptNotOnDeviceText =
         "The Handy did not take or start the script, so it does not move. Check your internet connection. HandyPlayer tries again while the video plays.";
+    internal const string ScriptRefusedText =
+        "The Handy stopped following the script, for example after a restart or its mode button. Pause and play to start it again.";
+    private string? ScriptProblemText => _coordinator.ScriptSetupFailed ? ScriptNotOnDeviceText
+        : _handyClient.IsScriptRefused ? ScriptRefusedText : null;
     private string? _deviceProblem;
 
     /// <summary>For another video or script. A lost connection stays lost, so that message stays.</summary>

@@ -467,8 +467,31 @@ public class HandyApiClient : IDeviceBackend
     private int _hsspEpoch;
     private bool _hsspWanted;
 
+    private const int RefusalsForMessage = 2; // one can be a glitch
+    private int _hsspRefusals;
+
+    /// <summary>
+    /// The device refuses to go on with its script, for example after a restart or its mode button. No reconnect: that
+    /// can move a device which the user stopped with that button.
+    /// </summary>
+    public bool IsScriptRefused => Volatile.Read(ref _hsspRefusals) >= RefusalsForMessage;
+
+    /// <summary><see cref="IsScriptRefused"/> changed.</summary>
+    public event Action? ScriptRefusedChanged;
+
+    private void CountRefusal()
+    {
+        if (Interlocked.Increment(ref _hsspRefusals) == RefusalsForMessage) ScriptRefusedChanged?.Invoke();
+    }
+
+    private void ClearRefusals()
+    {
+        if (Interlocked.Exchange(ref _hsspRefusals, 0) >= RefusalsForMessage) ScriptRefusedChanged?.Invoke();
+    }
+
     private int BeginStart()
     {
+        ClearRefusals();
         Interlocked.Exchange(ref _hsspRetryAtTicks, 0);
         _hsspResyncFailures = 0;
         lock (_hsspStateLock) { _hsspWanted = true; return ++_hsspEpoch; }
@@ -476,6 +499,7 @@ public class HandyApiClient : IDeviceBackend
 
     private int BeginStop()
     {
+        ClearRefusals();
         lock (_hsspStateLock) { _hsspWanted = false; _hsspPlaying = false; return ++_hsspEpoch; }
     }
 
@@ -551,6 +575,7 @@ public class HandyApiClient : IDeviceBackend
                 Interlocked.Exchange(ref _hsspLastKnownTimeMs, sentPosition);
                 Interlocked.Exchange(ref _hsspLastUpdateTicks, sentAt);
                 Interlocked.Exchange(ref _hsspLastResyncTicks, sentAt);
+                ClearRefusals();
                 return;
             }
             stopAgain = !_hsspWanted;
@@ -895,6 +920,7 @@ public class HandyApiClient : IDeviceBackend
             var error = HandyApiException.FromResponse(response, await response.Content.ReadAsStringAsync(ct));
             if (error != null) throw error;
             _consecutiveFailures = 0;
+            ClearRefusals();
             Interlocked.Exchange(ref _hsspLastKnownTimeMs, mediaTimeMs);
             Interlocked.Exchange(ref _hsspLastUpdateTicks, measuredAt);
             Interlocked.Exchange(ref _hsspLastResyncTicks, measuredAt);
@@ -916,6 +942,7 @@ public class HandyApiClient : IDeviceBackend
     /// </summary>
     private void OnHsspSendFailed(Exception ex)
     {
+        if (ex is HandyApiException { IsRefused: true }) CountRefusal();
         if (ex is HandyApiException { IsDeviceOffline: true }) TryAutoReconnect();
         else if (ex is not HandyApiException { IsDeviceUnreachable: false }) OnSendFailed();
     }
