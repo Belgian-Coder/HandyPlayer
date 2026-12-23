@@ -42,7 +42,7 @@ public sealed class SidebarTests(UiFixture ui)
             Assert.Contains("K: Play / Pause", vm.ShortcutHints);
             Assert.Contains(".: Emergency Stop", vm.ShortcutHints);
             Assert.Contains(new ShortcutHelpEntry("K", "Play / Pause"), vm.ShortcutHelp);
-            Assert.Contains("Press . to leave", vm.FullscreenHint);
+            Assert.Contains("Press F11 / F to leave", vm.FullscreenHint); // another stop key would also stop
             Assert.Equal("Emergency Stop (.)", ToolTip.GetTip(d.Find("Sidebar.EmergencyStop")));
         }
         finally
