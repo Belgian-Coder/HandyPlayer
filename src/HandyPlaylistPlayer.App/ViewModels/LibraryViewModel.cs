@@ -102,6 +102,18 @@ public partial class LibraryViewModel : ObservableObject
     public Func<string, string, Task<string?>>? PromptAction { get; set; }
     public Func<Task>? OnScanCompleted { get; set; }
 
+    /// <summary>
+    /// Relocate gave the data to the number of the file that a scan had found: the queue goes to that one too.
+    /// </summary>
+    internal async Task MoveQueueToAsync(int oldId, string newPath)
+    {
+        if (await _mediaFileRepo.GetByPathAsync(newPath) is not { } row || row.Id == oldId) return;
+        var queued = _queue.Items.Where(q => q.Video.Id == oldId).ToList();
+        if (queued.Count == 0) return;
+        foreach (var item in queued) item.Video = row;
+        if (RemoveGoneFromQueue != null) await RemoveGoneFromQueue(); // the open one gets its new number
+    }
+
     /// <summary>The player also gives the video that is open its new number.</summary>
     public Func<Task>? RemoveGoneFromQueue { get; set; }
 
@@ -1454,6 +1466,7 @@ public partial class MissingFileViewModel : ObservableObject
             return;
         }
 
+        await _parent.MoveQueueToAsync(MediaItem.Id, file);
         _parent.RemoveMissingFile(this);
         await _parent.RefreshAsync(checkFiles: true);
         _parent.StatusText = $"Relocated '{DisplayName}'";

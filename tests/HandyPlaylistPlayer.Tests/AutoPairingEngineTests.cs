@@ -91,6 +91,18 @@ public class AutoPairingEngineTests
         Assert.Equal(pairs ? 1 : 0, count);
     }
 
+    /// <summary>The only "01" script belongs to the "01" beside it; the one of another series got it too.</summary>
+    [Fact]
+    public async Task ANameOfOnlyANumber_DoesNotTakeTheScriptOfTheVideoBesideIt()
+    {
+        _mediaRepo.GetAllVideosAsync().Returns([MakeVideo(1, "/seriesA", "01"), MakeVideo(2, "/seriesB", "01")]);
+        _mediaRepo.GetAllScriptsAsync().Returns([MakeScript(3, "/seriesA", "01")]);
+        List<(int, int)> pairs = [];
+        await _pairingRepo.ReplaceAutoPairingsAsync(Arg.Do<IReadOnlyList<Pairing>>(p => pairs = [.. p.Select(x => (x.VideoFileId, x.ScriptFileId))]));
+        await _engine.RunPairingAsync();
+        Assert.Equal([(1, 3)], pairs);
+    }
+
     /// <summary>A script of its own folder goes before one with exactly the same name in another folder.</summary>
     [Fact]
     public async Task TheScriptBesideTheVideo_GoesFirst()

@@ -387,9 +387,12 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
     /// <summary>
     /// Its old folder was removed: Play failed on the old path, and what was saved after it went to a number that is gone.
     /// </summary>
-    [Fact]
-    public async Task TheOpenVideo_ThatMoved_IsOpenedAtItsNewPlace_Paused()
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")] // the place is then only on the screen
+    public async Task TheOpenVideo_ThatMoved_IsOpenedAtItsNewPlace_Paused(string savesPlace)
     {
+        _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == SettingKeys.SaveLastPosition), Arg.Any<CancellationToken>()).Returns(savesPlace);
         var file = Path.GetTempFileName();
         try
         {
@@ -400,6 +403,9 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             avalonia.RunOnUiThread(() => { queue.Enqueue([item]); queue.JumpTo(0); });
             await Pump();
             _dispatcher.ClearReceivedCalls();
+            avalonia.RunOnUiThread(() => _player.SeekPosition = 40_000);
+            _coordinator.CurrentPositionMs.Returns(40_000);
+            _coordinator.DurationMs.Returns(600_000);
             var moved = new MediaItem { Id = 9, FullPath = file, Filename = item.Video.Filename, Extension = ".mp4", FileSize = 5 };
             _media.GetByIdsAsync(default!).ReturnsForAnyArgs([]);
             _media.FindByFilenameAsync(item.Video.Filename, false).Returns([moved]);
@@ -415,6 +421,8 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             Assert.Equal(9, _player.OverrideControls.CurrentVideoId);
             await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == file), Arg.Any<CancellationToken>());
             await _dispatcher.DidNotReceive().SendAsync(Arg.Is<PlayPauseCommand>(c => !c.IsCurrentlyPlaying), Arg.Any<CancellationToken>());
+            if (savesPlace == "false")
+                await _dispatcher.Received(1).SendAsync(Arg.Is<SeekCommand>(c => c.PositionMs == 40_000), Arg.Any<CancellationToken>());
         }
         finally { File.Delete(file); }
     }
@@ -449,6 +457,7 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
             await Pump();
 
             await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == file && c.ScriptPath == opened), Arg.Any<CancellationToken>());
+            Assert.Equal(2, queue.CurrentItem!.Script!.Id); // Delete from Disk in the queue must not take the opened file
         }
         finally { File.Delete(file); File.Delete(opened); }
     }

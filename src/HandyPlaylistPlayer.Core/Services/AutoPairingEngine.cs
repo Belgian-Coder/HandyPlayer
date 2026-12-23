@@ -222,15 +222,19 @@ public partial class AutoPairingEngine(
         if (sameFolderNorm != null && !isOfAnother)
             return (sameFolderNorm, 0.9);
 
+        // A script of "01" elsewhere that lies beside an "01" of its own is that one's, not this video's.
+        bool BelongsElsewhere(MediaItem script) => !normalizedVideo.Any(char.IsLetter)
+            && videoNames.Contains((Path.GetDirectoryName(script.FullPath) ?? "", script.Filename));
+
         // The same name in another folder, for example a folder with all scripts
-        if (scripts.FindSameNameAnywhere(video) is { } sameName)
+        if (scripts.FindSameNameAnywhere(video) is { } sameName && !BelongsElsewhere(sameName))
             return (sameName, 0.7);
         if (sameFolderNorm != null)
             return (sameFolderNorm, 0.9);
 
         // Rule 3: Cross-folder, normalized
         var crossFolder = scripts.IsGuess(normalizedVideo) ? null : scripts.FindNormalizedAnywhere(normalizedVideo, video.Filename);
-        if (crossFolder != null)
+        if (crossFolder != null && !BelongsElsewhere(crossFolder))
             return (crossFolder, 0.7);
 
         return null;

@@ -73,7 +73,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
     private static (LibraryViewModel Vm, IDispatcher Dispatcher, IPairingRepository PairingRepo, IQueueService Queue)
         CreateLibraryVm(List<MediaItem>? videos = null, IPlaylistRepository? playlistRepo = null, string? look = null,
-            IThumbnailService? thumbs = null)
+            IThumbnailService? thumbs = null, IMediaFileRepository? media = null)
     {
         var dispatcher = Substitute.For<IDispatcher>();
         dispatcher.QueryAsync(Arg.Any<GetLibraryItemsQuery>()).Returns(videos ?? []);
@@ -83,7 +83,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         pairingRepo.GetAllPairingsAsync().Returns(new Dictionary<int, Pairing>());
         playlistRepo ??= Substitute.For<IPlaylistRepository>();
         playlistRepo.GetAllAsync().Returns(new List<Playlist>());
-        var mediaRepo = Substitute.For<IMediaFileRepository>();
+        var mediaRepo = media ?? Substitute.For<IMediaFileRepository>();
         var parser = Substitute.For<IFunscriptParser>();
         thumbs ??= Substitute.For<IThumbnailService>();
         var queue = new QueueService();
@@ -786,6 +786,25 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             WaitFor(playing);
 
             Assert.Equal(stop ? 0 : 1, queue.Items.Count);
+        });
+    }
+
+    /// <summary>The data went to another number, and the queue kept the old one: Play said "File not found".</summary>
+    [Fact]
+    public void Relocate_ToAFileThatHasItsOwnNumber_MovesTheQueueToIt()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var video = new MediaItem { Id = 7, FullPath = "/missing/a.mp4", Filename = "a" };
+            var media = Substitute.For<IMediaFileRepository>();
+            media.GetByPathAsync("/new/b.mp4").Returns(new MediaItem { Id = 9, FullPath = "/new/b.mp4", Filename = "b" });
+            var (vm, _, _, queue) = CreateLibraryVm([video], media: media);
+            queue.Enqueue([new QueueItem { Video = video }]);
+            vm.PickVideoFileAction = () => Task.FromResult<string?>("/new/b.mp4");
+
+            WaitFor(new MissingFileViewModel(video, vm).RelocateCommand.ExecuteAsync(null));
+
+            Assert.Equal(9, queue.Items[0].Video.Id);
         });
     }
 
