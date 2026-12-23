@@ -11,6 +11,7 @@ Small fixes. No new dependencies.
 - A video that Open Video still looks for no longer replaces what you chose meanwhile, or starts after a stop.
 - Escape now also stops the Handy while it is still on its way down after a pause (HSSP).
 - In HDSP mode, an old move is no longer sent again after a seek or after the end of the video.
+- The script of a removed video is no longer sent to the Handy at a later connect.
 
 # HandyPlayer 1.1.21
 

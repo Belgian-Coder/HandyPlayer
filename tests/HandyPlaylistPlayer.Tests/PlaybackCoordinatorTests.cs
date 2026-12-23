@@ -469,6 +469,73 @@ public class PlaybackCoordinatorTests
         Assert.NotEqual(PlaybackState.Playing, _coordinator.State);
     }
 
+    /// <summary>The script of a removed video still went to the script server at the next connect.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Connect_AfterTheVideoWasForgotten_DoesNotSendItsScript(bool byItself)
+    {
+        _backend.ConnectionState.Returns(DeviceConnectionState.Disconnected);
+        await LoadScriptAsync();
+        _coordinator.ForgetVideo();
+
+        if (byItself) RaiseConnection(DeviceConnectionState.Connected);
+        else
+        {
+            _backend.ConnectAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                _backend.ConnectionState.Returns(DeviceConnectionState.Connected);
+                return Task.FromResult(true);
+            });
+            await _coordinator.ConnectDeviceAsync();
+        }
+        await _coordinator.PlayAsync(); // waits for nothing: the video is gone
+
+        Assert.Null(_coordinator.CurrentScript);
+        await _backend.DidNotReceive().SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>());
+
+        var pattern = new FunscriptDocument { Actions = [new(0, 0), new(60_000, 100)] };
+        await _coordinator.LoadPatternAsync(pattern); // a pattern still works
+        Assert.Same(pattern, _coordinator.CurrentScript);
+        await _backend.Received().SetupScriptAsync(pattern, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>Removed while it still opens, and the next video opens later: neither may send the removed script.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForgottenScript_IsNotSent_WhileAVideoOpens(bool removedWhileItOpens)
+    {
+        if (!removedWhileItOpens)
+        {
+            await LoadScriptAsync();
+            _coordinator.ForgetVideo();
+        }
+        else
+        {
+            _coordinator.SetMediaPlayer(_player);
+            _coordinator.SetDeviceBackend(_backend);
+            _parser.ParseFileAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(new FunscriptDocument { Actions = [new(0, 0), new(60_000, 100)] });
+        }
+        var opening = new TaskCompletionSource();
+        // Held where it has a moment: in the file, or before that in the stop of the video before.
+        if (removedWhileItOpens) _player.LoadAsync("next.mp4").Returns(opening.Task);
+        else _player.PauseAsync().Returns(opening.Task);
+        var load = _coordinator.LoadAsync("next.mp4", removedWhileItOpens ? "video.funscript" : null);
+        if (removedWhileItOpens) _coordinator.ForgetVideo();
+        else
+        {
+            Assert.Null(_coordinator.CurrentScript); // the removed one does not come back while the next one opens
+            RaiseConnection(DeviceConnectionState.Connected);
+        }
+        opening.SetResult();
+        await load;
+
+        Assert.Null(_coordinator.CurrentScript);
+        await _backend.DidNotReceive().SetupScriptAsync(Arg.Any<FunscriptDocument>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Disconnect_WhilePlayWaitsForTheScript_DoesNotStartTheDevice()
     {

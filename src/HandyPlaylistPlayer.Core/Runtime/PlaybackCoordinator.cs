@@ -54,7 +54,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     public long DurationMs => _pattern?.Clock.DurationMs ?? _mediaPlayer?.DurationMs ?? 0;
     public DeviceConnectionState DeviceState => _deviceBackend?.ConnectionState ?? DeviceConnectionState.Disconnected;
     public bool IsStreamingMode => _deviceBackend?.IsStreamingMode ?? false;
-    public FunscriptDocument? CurrentScript => _pattern is { } pattern ? pattern.Script : _videoScript;
+    public FunscriptDocument? CurrentScript => _pattern is { } pattern ? pattern.Script : VideoScript;
+    /// <summary>Not the script of a video that was removed: a later connect must not upload it.</summary>
+    private FunscriptDocument? VideoScript => _isVideoForgotten ? null : _videoScript;
     /// <summary>Also while the pattern still loads: the video before it can go away without ending the pattern.</summary>
     public bool IsPatternMode => _pattern != null || Volatile.Read(ref _patternLoads) > 0;
     private int _patternLoads;
@@ -151,6 +153,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
     public async Task LoadAsync(string videoPath, string? scriptPath, CancellationToken ct = default)
     {
+        if (_isVideoForgotten) _videoScript = null; // before the mark goes: it must not come back while this one opens
         _isVideoForgotten = false;
         if (_mediaPlayer == null) throw new InvalidOperationException("Media player not set");
 
@@ -204,8 +207,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
                 _preparedScriptPath = null;
                 _preparedScript = null;
 
-                if (_videoScript != null && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
-                    await SetUpScriptInLoadAsync(_videoScript, () => load != Volatile.Read(ref _loads), ct);
+                if (VideoScript is { } loaded && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
+                    await SetUpScriptInLoadAsync(loaded, () => load != Volatile.Read(ref _loads), ct);
             }
             else
             {
@@ -959,7 +962,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
 
             var pattern = _pattern;
             var clockSource = pattern?.Clock ?? _mediaPlayer;
-            var script = pattern?.Script ?? _videoScript;
+            var script = pattern?.Script ?? VideoScript;
             if (clockSource == null || _deviceBackend == null || script == null) return;
 
             _tickEngine = new StreamingTickEngine(
