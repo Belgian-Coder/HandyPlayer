@@ -106,6 +106,20 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         _coordinator.Received(1).PauseAsync();
     }
 
+    /// <summary>A video that is still opening would play behind the settings, with the device.</summary>
+    [Fact]
+    public void Calibration_Connect_PausesAlsoWhatIsStillOpening()
+    {
+        var vm = Create();
+        avalonia.RunOnUiThread(() =>
+        {
+            vm.Player.IsLoading = true;
+            vm.ConnectForCalibrationCommand.Execute(null);
+        });
+
+        _coordinator.Received(1).PauseAsync();
+    }
+
     /// <summary>The second connect took the connection away under the first one.</summary>
     [Fact]
     public void Calibration_Connect_WaitsForARunningConnect()
