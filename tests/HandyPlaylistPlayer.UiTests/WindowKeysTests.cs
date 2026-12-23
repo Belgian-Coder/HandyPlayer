@@ -182,6 +182,26 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
     });
 
+    [Fact]
+    public Task AHeldFullscreenKey_SwitchesOnce() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        try
+        {
+            d.Window.KeyPress(Key.F, RawInputModifiers.None, PhysicalKey.F, null);
+            UiDriver.Pump();
+            d.Window.KeyPress(Key.F, RawInputModifiers.None, PhysicalKey.F, null); // held down
+            UiDriver.Pump();
+            Assert.True(d.Main.IsFullscreen);
+        }
+        finally
+        {
+            d.Window.KeyRelease(Key.F, RawInputModifiers.None, PhysicalKey.F, null);
+            d.Press(Key.F, PhysicalKey.F);
+        }
+        Assert.False(d.Main.IsFullscreen);
+    });
+
     /// <summary>"-" typed on the library moved the script, unseen.</summary>
     [Fact]
     public Task OnAnotherPage_TheOffsetKeysDoNothing() => ui.RunAsync(async d =>

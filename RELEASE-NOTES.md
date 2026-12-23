@@ -4,6 +4,8 @@ Small fixes. No new dependencies.
 
 ## New in 1.1.23
 
+- A held Fullscreen key switches once.
+
 - A first Windows build on a clean PC downloads its video library again.
 - After a click on the seek bar while paused, the time shows the new place.
 - Files that change while the app looks through the folders at its start are no longer missed.

@@ -112,7 +112,7 @@ public partial class MainWindow : Window
             e.Handled = true;
             if (combined) return;
             if (action == nameof(KeybindingMap.ShowHelp)) mainVm.ToggleShortcutHelpCommand.Execute(null);
-            else if (action == nameof(KeybindingMap.Fullscreen)) SetFullscreen(mainVm, !mainVm.IsFullscreen);
+            else if (action == nameof(KeybindingMap.Fullscreen)) { if (!repeated) SetFullscreen(mainVm, !mainVm.IsFullscreen); }
             else if (action == nameof(KeybindingMap.VolumeUp)) player.HandleVolumeUp();
             else if (action == nameof(KeybindingMap.VolumeDown)) player.HandleVolumeDown();
             else if (action == nameof(KeybindingMap.ToggleMute)) player.HandleToggleMute();
@@ -196,7 +196,7 @@ public partial class MainWindow : Window
                     await player.EmergencyStopActionCommand.ExecuteAsync(null);
                     break;
                 case nameof(KeybindingMap.Fullscreen):
-                    SetFullscreen(mainVm, !mainVm.IsFullscreen);
+                    if (!repeated) SetFullscreen(mainVm, !mainVm.IsFullscreen); // held down, it switched again and again
                     e.Handled = true;
                     break;
                 case nameof(KeybindingMap.SeekForward):
