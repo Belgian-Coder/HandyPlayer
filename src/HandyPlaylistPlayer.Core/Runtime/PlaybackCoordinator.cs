@@ -1113,6 +1113,12 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         tell();
     }
 
+    private async Task StopPatternOfAGoneDeviceAsync()
+    {
+        try { await StopAsync(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Failed to stop the pattern after the device was gone"); }
+    }
+
     private void OnDeviceStateChanged(object? sender, DeviceConnectionState state)
     {
         if (_deviceBackend is { } device && device.ConnectionState != state) return; // overtaken by a newer state
@@ -1121,6 +1127,9 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             _deviceScript = null; // it can be restarted by now
             _place.Lose();
             _ = StopStreamingEngineAsync(); // the next connection starts a new one
+            // Nothing on screen shows a pattern move: after the next connection the device must not start by itself.
+            if (state is DeviceConnectionState.Disconnected or DeviceConnectionState.Error && _pattern != null && _playRequested)
+                _ = StopPatternOfAGoneDeviceAsync();
         }
         DeviceStateChanged?.Invoke(this, state);
         // The backend reconnected by itself. ConnectDeviceAsync does this step on its own.

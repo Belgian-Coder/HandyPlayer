@@ -195,9 +195,9 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         });
     }
 
-    /// <summary>One click removed a preset for good, and after Save the Delete button took the one chosen before.</summary>
+    /// <summary>One click removed a preset for good.</summary>
     [Fact]
-    public void Presets_AskBeforeRemove_AndTheSavedOneIsChosen()
+    public void Presets_AskBeforeRemove_AndSaveKeepsTheChoice()
     {
         _avalonia.RunOnUiThread(() =>
         {
@@ -216,13 +216,42 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
             overrides.SelectedPreset = overrides.Presets[0];
             overrides.NewPresetName = "New";
             WaitFor(overrides.SavePresetCommand.ExecuteAsync("New"));
-            Assert.Equal((2, ""), (overrides.SelectedPreset?.Id, overrides.NewPresetName));
+            // Choosing the new one would apply it later: to other videos, with its offset and its playlist.
+            Assert.Equal((1, ""), (overrides.SelectedPreset?.Id, overrides.NewPresetName));
 
             var asked = "";
             overrides.ConfirmAction = question => { asked = question; return Task.FromResult(false); };
             WaitFor(overrides.DeletePresetCommand.ExecuteAsync(null));
-            Assert.Contains("New", asked);
+            Assert.Contains("Old", asked);
             dispatcher.DidNotReceive().SendAsync(Arg.Any<DeletePresetCommand>());
+        });
+    }
+
+    /// <summary>Saving chose the new preset, and then the playlist's stronger settings stayed for good.</summary>
+    [Fact]
+    public void Presets_SavedDuringAPlaylistPreset_TheOwnSettingsStillComeBack()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>());
+            var saved = new List<Preset> { new() { Id = 1, Name = "Strong", PlaylistId = 5, RangeMax = 100 } };
+            dispatcher.QueryAsync(Arg.Any<GetAllPresetsQuery>()).Returns(_ => saved.ToList());
+            dispatcher.SendAsync(Arg.Any<CreatePresetCommand>()).Returns(call =>
+            {
+                var preset = call.Arg<CreatePresetCommand>().Preset;
+                preset.Id = 2;
+                saved.Add(preset);
+                return 2;
+            });
+            var overrides = new OverrideControlsViewModel(Substitute.For<IPlaybackCoordinator>(), dispatcher, NullLogger<OverrideControlsViewModel>.Instance);
+            Settle();
+            (overrides.RangeMin, overrides.RangeMax, overrides.SpeedLimit) = (20, 60, 150);
+            overrides.ApplyPlaylistPreset(5);
+            WaitFor(overrides.SavePresetCommand.ExecuteAsync("Copy"));
+
+            overrides.ApplyPlaylistPreset(null);
+
+            Assert.Equal((20, 60, 150), (overrides.RangeMin, overrides.RangeMax, overrides.SpeedLimit));
         });
     }
 

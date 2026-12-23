@@ -376,13 +376,10 @@ public partial class OverrideControlsViewModel : ObservableObject
                 IsExpert = IsExpertMode,
                 PlaylistId = SelectedPlaylistForPreset?.Id
             };
-            var id = await _dispatcher.SendAsync(new CreatePresetCommand(preset));
+            await _dispatcher.SendAsync(new CreatePresetCommand(preset));
             SelectedPlaylistForPreset = null;
             NewPresetName = "";
             await LoadPresetsAsync();
-            _reloading = true; // only show the name: these are the settings already
-            try { SelectedPreset = Presets.FirstOrDefault(p => p.Id == id); }
-            finally { _reloading = false; }
             PresetStatus = $"Saved as '{name}'.";
         }
         catch (ValidationException ex)

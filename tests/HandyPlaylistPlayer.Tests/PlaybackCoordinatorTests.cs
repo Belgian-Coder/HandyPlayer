@@ -1321,4 +1321,32 @@ public class PlaybackCoordinatorTests
             await Task.Delay(10, TestContext.Current.CancellationToken);
         Assert.Equal(PlaybackState.Stopped, _coordinator.State);
     }
+
+    /// <summary>After Disconnect, or the Handy switched off, a later connection moved the device again, without Play.</summary>
+    [Theory]
+    [InlineData(DeviceConnectionState.Disconnected)]
+    [InlineData(DeviceConnectionState.Error)]
+    public async Task APattern_EndsWhenTheDeviceIsGone(DeviceConnectionState gone)
+    {
+        _backend.IsStreamingMode.Returns(true);
+        _coordinator.SetMediaPlayer(_player);
+        _coordinator.SetDeviceBackend(_backend);
+        await _coordinator.LoadPatternAsync(new FunscriptDocument
+        {
+            Actions = [new FunscriptAction(0, 0), new FunscriptAction(30_000, 100)]
+        });
+        await _coordinator.PlayAsync();
+        Assert.True(_coordinator.IsPatternMode);
+
+        RaiseConnection(gone);
+
+        for (var i = 0; i < 300 && _coordinator.IsPatternMode; i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        Assert.False(_coordinator.IsPatternMode);
+        Assert.NotEqual(PlaybackState.Playing, _coordinator.State);
+        _backend.ClearReceivedCalls();
+        RaiseConnection(DeviceConnectionState.Connected);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await _backend.DidNotReceive().SendPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
 }
