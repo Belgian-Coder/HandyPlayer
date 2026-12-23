@@ -914,6 +914,32 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         finally { File.Delete(file); }
     }
 
+    /// <summary>Changes during the startup scan were missed: the folders were watched only after it.</summary>
+    [Fact]
+    public async Task StartupScan_WatchesTheFoldersBeforeItLooks()
+    {
+        var roots = Substitute.For<ILibraryRootRepository>();
+        roots.GetAllAsync().Returns(new List<LibraryRoot>());
+        var watchedAtScan = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>());
+        dispatcher.SendAsync(Arg.Any<ScanLibraryCommand>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            watchedAtScan.TrySetResult(Waits.Calls(roots, nameof(ILibraryRootRepository.GetAllAsync)) > 0);
+            return Unit.Value;
+        });
+        using var watcher = new LibraryWatcher(roots, dispatcher, NullLogger<LibraryWatcher>.Instance);
+        _avalonia.RunOnUiThread(() => _ = new MainViewModel(
+            ViewModelTestHelpers.CreatePlayer(dispatcher, ViewModelTestHelpers.CreateHandy()),
+            CreateLibraryVm().Vm, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher,
+            Substitute.For<IMediaFileRepository>(), new QueueService(), watcher,
+            Substitute.For<IPlaybackCoordinator>(), NullLogger<MainViewModel>.Instance));
+
+        await Waits.Until(() => watchedAtScan.Task.IsCompleted, "the startup scan",
+            () => _avalonia.RunOnUiThread(() => Dispatcher.UIThread.RunJobs()));
+
+        Assert.True(await watchedAtScan.Task);
+    }
+
     /// <summary>With the drive off, the restored queue skipped to the last video and saved that as the place.</summary>
     [Theory]
     [InlineData(true)]

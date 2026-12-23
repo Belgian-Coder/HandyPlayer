@@ -149,6 +149,8 @@ public partial class MainViewModel : ObservableObject
         {
             // Wait for UI to fully render and become responsive before scanning
             await Task.Delay(3000, ct);
+            // The folders are watched before the scan looks: a change during it is then not missed.
+            await _libraryWatcher.StartSoonAsync();
             _logger.LogInformation("Starting background library scan on startup");
             await Task.Run(() => _dispatcher.SendAsync(new ScanLibraryCommand(), ct), ct);
             _logger.LogInformation("Background library scan completed");
@@ -163,8 +165,6 @@ public partial class MainViewModel : ObservableObject
         {
             _logger.LogWarning(ex, "Background library scan failed — not critical");
         }
-        // After the first scan, also when that failed: else no change was seen until the next start.
-        if (!ct.IsCancellationRequested) _ = _libraryWatcher.StartAsync();
     }
 
     /// <summary>False until then: closing must not clear a saved queue that was not brought back yet.</summary>
