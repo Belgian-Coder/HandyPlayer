@@ -201,6 +201,74 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Null(queue.CurrentItem);
     }
 
+    /// <summary>A slow share: the video that was asked for first came after, and replaced, the one chosen meanwhile.</summary>
+    [Fact]
+    public async Task OpenVideo_AnotherChosenWhileItLooksForTheFile_KeepsThatOne()
+    {
+        var path = Path.GetFullPath("x/1.mp4");
+        var slow = new TaskCompletionSource<MediaItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _media.GetByPathAsync(path).Returns(slow.Task);
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        var open = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => open = _player.OpenVideoFileAsync(path));
+        await Pump();
+        Assert.True(_player.IsOpeningVideoOrScript); // so Escape and Stop act on it
+        var chosen = Item(2);
+        avalonia.RunOnUiThread(() => { queue.Enqueue([chosen]); queue.JumpTo(0); });
+        await LoadSent();
+        slow.SetResult(null);
+        await Done(open);
+        await Pump();
+        Assert.Same(chosen, queue.CurrentItem);
+        Assert.False(_player.IsOpeningVideoOrScript);
+    }
+
+    /// <summary>On another page nobody sees the video: one that was still looked up must not start there.</summary>
+    [Fact]
+    public async Task OpenVideo_PageLeftWhileItLooksForTheFile_OpensPaused()
+    {
+        var path = Path.GetFullPath("x/1.mp4");
+        var slow = new TaskCompletionSource<MediaItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _media.GetByPathAsync(path).Returns(slow.Task);
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        var open = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => open = _player.OpenVideoFileAsync(path));
+        await Pump();
+        avalonia.RunOnUiThread(() => _player.IsVideoVisible = false);
+        slow.SetResult(null);
+        await Done(open);
+        await LoadSent();
+        await Pump();
+        Assert.Equal(path, queue.CurrentItem?.Video.FullPath);
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The video before ended during the look: the next one of the queue must not push the chosen one away.</summary>
+    [Fact]
+    public async Task OpenVideo_TheVideoBeforeEndsWhileItLooks_StillOpensTheChosenOne()
+    {
+        var path = Path.GetFullPath("x/1.mp4");
+        var slow = new TaskCompletionSource<MediaItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _media.GetByPathAsync(path).Returns(slow.Task);
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        avalonia.RunOnUiThread(() => { queue.Enqueue([Item(2), Item(3)]); queue.JumpTo(0); });
+        await LoadSent();
+        await Pump();
+        var open = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => open = _player.OpenVideoFileAsync(path));
+        await Pump();
+        _coordinator.MediaEnded += Raise.Event();
+        await Pump();
+        Assert.Equal(0, queue.CurrentIndex);
+        slow.SetResult(null);
+        await Done(open);
+        await Pump();
+        Assert.Equal(path, queue.CurrentItem?.Video.FullPath);
+    }
+
     /// <summary>After an emergency stop the length is unknown: a step forward made the place 0, and Play began again.</summary>
     [Fact]
     public async Task SeekForward_AfterAnEmergencyStop_KeepsThePlace()

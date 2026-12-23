@@ -496,7 +496,8 @@ public partial class PlayerViewModel : ObservableObject
                 }
 
                 // Advance to next track in queue. Not after a stop that came meanwhile: the next video would move the device.
-                if (_queue.Items.Count > 0 && _coordinator.StopCount == stops)
+                // Nor over a video that the user chose and that is still looked up.
+                if (_queue.Items.Count > 0 && _coordinator.StopCount == stops && _videoLookups == 0)
                 {
                     _mediaJustEnded = true;
                     _queue.Next();
@@ -1021,13 +1022,30 @@ public partial class PlayerViewModel : ObservableObject
 
     internal async Task OpenVideoFileAsync(string videoPath)
     {
-        var stops = _coordinator.StopCount;
+        var (stops, load) = (_coordinator.StopCount, _loadVersion);
+        QueueItem item;
+        _videoLookups++; // counts as opening: Escape, Stop and a pause must act on it
+        try { item = await LookUpVideoAsync(videoPath); }
+        finally { _videoLookups--; }
+        // Stopped, or another video chosen, while a slow drive looked for the file.
+        if (_coordinator.StopCount != stops || _loadVersion != load) return;
+        OverrideControls.ApplyPlaylistPreset(null);
+        _queue.Clear();
+        if (!IsVideoVisible) LoadNextItemPaused = true; // left for another page: nothing starts unseen
+        _queue.Enqueue([item]);
+        _queue.JumpTo(0);
+    }
+
+    private int _videoLookups;
+
+    private async Task<QueueItem> LookUpVideoAsync(string videoPath)
+    {
         // Try to auto-find a paired .funscript
         var baseName = Path.Combine(Path.GetDirectoryName(videoPath) ?? "", Path.GetFileNameWithoutExtension(videoPath));
         var scriptPath = await Task.Run(() => new[] { baseName + ".funscript", videoPath + ".funscript" }.FirstOrDefault(File.Exists));
 
         // What the library knows of it: the script that the user chose, the offset and the place.
-        var item = await FindInLibraryAsync(videoPath, hasScriptBeside: scriptPath != null) ?? new QueueItem
+        return await FindInLibraryAsync(videoPath, hasScriptBeside: scriptPath != null) ?? new QueueItem
         {
             Video = new MediaItem
             {
@@ -1043,11 +1061,6 @@ public partial class PlayerViewModel : ObservableObject
                 IsScript  = true,
             },
         };
-        if (_coordinator.StopCount != stops) return; // stopped while a slow drive looked for the file
-        OverrideControls.ApplyPlaylistPreset(null);
-        _queue.Clear();
-        _queue.Enqueue([item]);
-        _queue.JumpTo(0);
     }
 
     private async Task<QueueItem?> FindInLibraryAsync(string videoPath, bool hasScriptBeside)
@@ -1133,7 +1146,7 @@ public partial class PlayerViewModel : ObservableObject
     private int _scriptsOpening;
 
     /// <summary>A pattern that starts now would leave the video half opened.</summary>
-    public bool IsOpeningVideoOrScript => IsLoading || _scriptsOpening > 0;
+    public bool IsOpeningVideoOrScript => IsLoading || _scriptsOpening > 0 || _videoLookups > 0;
 
     /// <summary>
     /// Connect on a page that hides the video: a device that connects would join it unseen. So the video is paused
