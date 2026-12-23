@@ -145,6 +145,34 @@ public sealed class FileIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SwappedVideosAndScripts_ScannedAsOneFolder_StayWhereTheyAre()
+    {
+        Write("a.funscript", "{}", 6);
+        Write("b.funscript", "{ \"b\": 1 }", 7);
+        await Two();
+        Swap("a.mp4", "b.mp4");
+        Swap("a.funscript", "b.funscript");
+
+        await Indexer().ScanRootAsync((await _media.GetByPathAsync(At("a.mp4")))!.LibraryRootId);
+
+        Assert.Equal(1, await Place(At("a.mp4")));
+        Assert.Equal(2, await Place(At("b.mp4")));
+    }
+
+    [Fact]
+    public async Task ASwapWithAVideoThatHasATwin_MovesNeither()
+    {
+        Write("twin.mp4", "second video", 2);
+        await Two();
+        Swap("a.mp4", "b.mp4");
+
+        await Scan();
+
+        Assert.Equal(1, await Place(At("a.mp4")));
+        Assert.Equal(2, await Place(At("b.mp4")));
+    }
+
+    [Fact]
     public async Task ACopy_LeavesTheDataWithTheOriginal()
     {
         await Two();

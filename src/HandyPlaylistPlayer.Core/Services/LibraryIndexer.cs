@@ -35,7 +35,7 @@ public class LibraryIndexer(
         // Content of another video is here now: only the scan of everything can tell where each one went.
         // So does a video with another time beside other folders: its old content can be in one of them.
         if (root.IsEnabled && (scanned.Deferred.Concat(scanned.Held).Any(f => RowsWithContentOf(before, f).Any(r => r.FullPath != f.FullPath))
-            || roots.Count(r => r.IsEnabled) > 1 && scanned.Deferred.Any(f => before.VideoAt.TryGetValue(f.FullPath, out var old) && !IsSameTime(old, f))))
+            || roots.Count(r => r.IsEnabled) > 1 && scanned.Deferred.Any(f => before.RowAt.TryGetValue(f.FullPath, out var old) && !IsSameTime(old, f))))
         {
             await ScanAllAsync(progress, ct);
             return;
@@ -119,7 +119,7 @@ public class LibraryIndexer(
     private async Task FollowContentAsync(List<ScannedRoot> scanned, LibraryBefore before, List<MediaItem> deferred, List<MediaItem> held)
     {
         var files = deferred.Concat(held).Where(f => !f.IsScript).ToList();
-        var changed = deferred.Where(f => before.VideoAt.ContainsKey(f.FullPath)).Select(f => f.FullPath).ToHashSet(StringComparer.Ordinal);
+        var changed = deferred.Where(f => before.RowAt.ContainsKey(f.FullPath)).Select(f => f.FullPath).ToHashSet(StringComparer.Ordinal);
         var moves = new List<(int Id, MediaItem To)>();
         foreach (var file in files)
         {
@@ -131,6 +131,10 @@ public class LibraryIndexer(
             if (!changed.Contains(row.FullPath) && !IsSeenToBeGone(read, row.FullPath)) continue;
             moves.Add((row.Id, file));
         }
+        // A row does not lose its path to another one while its own content is in a file and it cannot go there, as
+        // with a twin of it: then both stay. One move that is dropped can hold up the next.
+        while (moves.RemoveAll(m => before.RowAt.TryGetValue(m.To.FullPath, out var there) && moves.All(o => o.Id != there.Id)
+            && files.Any(f => f.FileSize == there.FileSize && IsSameTime(f, there))) > 0) { }
         if (moves.Count == 0 || !before.Scripts.All(IsUnchanged)) return;
 
         await mediaRepo.MoveAsync(moves, []);
@@ -152,8 +156,8 @@ public class LibraryIndexer(
     /// <param name="Missing">Rows marked missing, by their path; on Windows and macOS in any case of letters.</param>
     private sealed record LibraryBefore(HashSet<string> Paths, ILookup<(bool, long, string), string> ByKey, ILookup<string, MediaItem> Missing)
     {
-        /// <summary>The videos that were there, by their path.</summary>
-        public required Dictionary<string, MediaItem> VideoAt { get; init; }
+        /// <summary>The videos and scripts that were there, by their path.</summary>
+        public required Dictionary<string, MediaItem> RowAt { get; init; }
         public required ILookup<long, MediaItem> VideosBySize { get; init; }
         public required List<MediaItem> Scripts { get; init; }
     }
@@ -164,7 +168,7 @@ public class LibraryIndexer(
         return new(rows.Select(m => m.FullPath).ToHashSet(StringComparer.Ordinal), rows.Where(m => m.FileSize > 0).ToLookup(KeyOf, m => m.FullPath),
             rows.Where(m => m.MissingSince != null && m.FileSize != null && m.ModifiedAt != null).ToLookup(m => m.FullPath, PathComparer))
         {
-            VideoAt = rows.Where(m => !m.IsScript && m.MissingSince == null && m.FileSize > 0 && m.ModifiedAt != null).ToDictionary(m => m.FullPath, StringComparer.Ordinal),
+            RowAt = rows.Where(m => m.MissingSince == null && m.FileSize > 0 && m.ModifiedAt != null).ToDictionary(m => m.FullPath, StringComparer.Ordinal),
             VideosBySize = rows.Where(m => !m.IsScript && m.FileSize > 0).ToLookup(m => m.FileSize!.Value),
             Scripts = rows.Where(m => m.IsScript && m.MissingSince == null).ToList()
         };
@@ -272,9 +276,9 @@ public class LibraryIndexer(
                     bool isKnown;
                     lock (before.Paths) isKnown = before.Paths.Contains(filePath); // folders are read beside each other
                     var isHeld = !isKnown && !recased.Contains(filePath) && before.ByKey[KeyOf(item)].Any(p => !here.Contains(p));
-                    // Other content at the path of a video, or a second file with the content of one: it waits until all
-                    // folders are read, so that no row is overwritten before it is known where its file went.
-                    var isDeferred = !isHeld && !item.IsScript && (before.VideoAt.TryGetValue(filePath, out var old)
+                    // Other content at the path of a video or script, or a second file with the content of a video: it waits
+                    // until all folders are read, so that no row is overwritten before it is known where its file went.
+                    var isDeferred = !isHeld && (before.RowAt.TryGetValue(filePath, out var old)
                         ? old.FileSize != item.FileSize || !IsSameTime(old, item)
                         : !isKnown && !recased.Contains(filePath) && RowsWithContentOf(before, item).Any());
                     (isHeld ? held : isDeferred ? deferred : batch).Add(item);
