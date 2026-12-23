@@ -428,6 +428,11 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
             WHERE video_file_id = @target
               AND EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id
                 AND (pairings.offset_ms = 0 OR (pairings.is_manual = 0 AND p.is_manual = 1 AND p.offset_ms <> 0)));
+            UPDATE pairings SET is_manual = 0
+            WHERE video_file_id = @target AND is_manual = 1
+              AND script_file_id IN (SELECT id FROM media_files WHERE missing_since IS NOT NULL)
+              AND EXISTS (SELECT 1 FROM pairings p JOIN media_files s ON s.id = p.script_file_id
+                WHERE p.video_file_id = @id AND p.is_manual = 1 AND s.missing_since IS NULL);
             UPDATE pairings SET is_manual = 1, confidence = 1
             WHERE video_file_id = @target AND NOT EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @target AND p.is_manual = 1)
               AND EXISTS (SELECT 1 FROM pairings p WHERE p.video_file_id = @id AND p.script_file_id = pairings.script_file_id AND p.is_manual = 1);

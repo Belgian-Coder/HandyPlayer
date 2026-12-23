@@ -429,4 +429,25 @@ public sealed class MissingRowTests : IAsyncLifetime
 
         Assert.Equal([ids[3], ids[1], ids[2], ids[0]], (await _playlists.GetItemsAsync(list)).Select(m => m.Id));
     }
+
+    [Fact]
+    public async Task MergingARow_KeepsItsManualScript_WhenThatOfTheTargetIsMissing()
+    {
+        var target = Write("lib", "new.mp4", "new");
+        var source = Write("lib", "old.mp4", "older one");
+        var lost = Write("lib", "lost.funscript", "lost");
+        var works = Write("lib", "works.funscript", "the one that works");
+        await Scan();
+        var (to, from, script) = ((await Row(target)).Id, (await Row(source)).Id, (await Row(works)).Id);
+        await _pairings.UpsertAsync(to, (await Row(lost)).Id, isManual: true);
+        await _pairings.UpsertAsync(from, script, isManual: true);
+        File.Delete(lost);
+        await Scan();
+
+        await _media.MergeIntoAsync(from, to);
+
+        var pair = await _pairings.GetForVideoAsync(to);
+        Assert.Equal((script, true), (pair?.ScriptFileId, pair?.IsManual));
+        Assert.Equal(1L, await Sql($"SELECT COUNT(*) FROM pairings WHERE video_file_id = {to} AND is_manual = 1"));
+    }
 }
