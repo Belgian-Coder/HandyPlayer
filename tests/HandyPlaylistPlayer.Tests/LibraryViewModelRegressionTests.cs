@@ -554,6 +554,8 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
 
             var first = vm.MoveItemDownCommand.ExecuteAsync(vm.SelectedPlaylistItems[0]);
             vm.MoveItem(1, 2);
+            Assert.True(SpinWait.SpinUntil(() => saved.Count > 0, 5000)); // it is saved on another thread
+            Thread.Sleep(20);
             Assert.Single(saved); // the second one waits for the first
             slow.SetResult();
             WaitFor(first);
