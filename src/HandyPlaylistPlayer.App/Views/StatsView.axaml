@@ -92,7 +92,7 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Filename" Binding="{Binding Filename}" Width="3*" />
                     <DataGridTextColumn Header="Played" Binding="{Binding StartedAt, StringFormat=\{0:g\}}" Width="160" />
-                    <DataGridTextColumn Header="Duration" Binding="{Binding DurationMs, Converter={x:Static vm:StatsViewModel.MsDurationConverter}}" Width="100" />
+                    <DataGridTextColumn Header="Time Watched" Binding="{Binding DurationMs, Converter={x:Static vm:StatsViewModel.MsDurationConverter}}" Width="130" />
                 </DataGrid.Columns>
             </DataGrid>
         </StackPanel>
