@@ -351,7 +351,7 @@ public partial class MainViewModel : ObservableObject
         ShortcutHelp =
         [
             new(Keys(map.PlayPause), "Play / Pause"),
-            new(Keys(map.Escape), "Emergency Stop. In fullscreen: leave fullscreen first"),
+            new(Keys(map.Escape), map.Escape == "Escape" ? "Emergency Stop. In fullscreen: leave fullscreen first" : "Emergency Stop"),
             new(Keys(map.Fullscreen, map.FullscreenAlt), "Fullscreen on / off"),
             new(Keys(map.SeekBackward, map.SeekForward), "Seek backward / forward"),
             new(Keys(map.VolumeUp, map.VolumeDown), "Volume up / down"),
@@ -362,7 +362,7 @@ public partial class MainViewModel : ObservableObject
             new(Keys(map.SetLoopA, map.SetLoopB, map.ClearLoop), "Loop start / end / remove"),
             new(Keys(map.ShowHelp), "This list"),
         ];
-        FullscreenHint = $"Move the mouse to the bottom of the screen to show the controls. Press {Keys(map.Escape)} to leave fullscreen.";
+        FullscreenHint = $"Move the mouse to the bottom of the screen to show the controls. Press {(map.Escape == "Escape" ? Keys(map.Escape) : Keys(map.Fullscreen, map.FullscreenAlt))} to leave fullscreen.";
     }
 
     // The video is a window of the system on Windows and Linux: it would cover the list.

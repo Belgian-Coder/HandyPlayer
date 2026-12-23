@@ -87,9 +87,9 @@ public partial class MainWindow : Window
         // Under the list of shortcuts the focus stays on a hidden control, often a Play button or the sidebar: the window
         // takes the key, so that it cannot press or move that one. Emergency Stop goes on below; Tab moves the focus.
         var combined = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0;
-        // The same for Space and Enter on the player under another page: full screen and back leaves the focus there.
+        // The same on the player under another page: full screen and back can leave the focus there, on a button or slider.
         var covered = mainVm.OverlayPage != null && e.Source is Visual source && source.FindAncestorOfType<PlayerView>(includeSelf: true) != null;
-        if ((mainVm.ShowShortcutHelp && e.Key != Key.Tab || covered && e.Key is (Key.Space or Key.Enter))
+        if ((mainVm.ShowShortcutHelp && e.Key != Key.Tab || covered && e.Key != Key.Tab)
             && action != nameof(KeybindingMap.Escape)
             && (!combined || e.Key is Key.Space or Key.Enter) // Alt+F4 still closes the window
             && !(e.Key is (Key.Space or Key.Enter) && IsStopButton(e.Source)))
@@ -101,7 +101,7 @@ public partial class MainWindow : Window
             else if (action == nameof(KeybindingMap.VolumeUp)) player.HandleVolumeUp();
             else if (action == nameof(KeybindingMap.VolumeDown)) player.HandleVolumeDown();
             else if (action == nameof(KeybindingMap.ToggleMute)) player.HandleToggleMute();
-            else if (action == nameof(KeybindingMap.PlayPause) && player.IsPlaying) await player.PauseUnseenAsync();
+            else if (action == nameof(KeybindingMap.PlayPause) && (player.IsPlaying || player.IsOpeningVideoOrScript)) await player.PauseUnseenAsync();
             return;
         }
         if (action == null) return;
@@ -128,7 +128,7 @@ public partial class MainWindow : Window
                 or nameof(KeybindingMap.SeekForward) or nameof(KeybindingMap.SeekBackward)
                 or nameof(KeybindingMap.SetLoopA) or nameof(KeybindingMap.SetLoopB) or nameof(KeybindingMap.ClearLoop)
                 or nameof(KeybindingMap.NudgePlus) or nameof(KeybindingMap.NudgeMinus) or nameof(KeybindingMap.ToggleOverrides)
-            || (action == nameof(KeybindingMap.PlayPause) && !player.IsPlaying))) return;
+            || (action == nameof(KeybindingMap.PlayPause) && !player.IsPlaying && !player.IsOpeningVideoOrScript))) return;
 
         // Don't intercept keys when focus is in input controls or interactive widgets.
         // A list keeps the keys that it uses itself: after a click in the sidebar or the queue the other shortcuts must work.
@@ -157,9 +157,13 @@ public partial class MainWindow : Window
                 case nameof(KeybindingMap.Escape):
                     e.Handled = true;
                     if (mainVm.IsFullscreen)
+                    {
+                        var moving = IsMoving(mainVm); // before leaving
                         SetFullscreen(mainVm, false);
-                    else
-                        await player.EmergencyStopActionCommand.ExecuteAsync(null);
+                        // Escape only leaves full screen, as everywhere. A key chosen for Emergency Stop also stops.
+                        if (e.Key == Key.Escape || !moving) break;
+                    }
+                    await player.EmergencyStopActionCommand.ExecuteAsync(null);
                     break;
                 case nameof(KeybindingMap.Fullscreen):
                     SetFullscreen(mainVm, !mainVm.IsFullscreen);

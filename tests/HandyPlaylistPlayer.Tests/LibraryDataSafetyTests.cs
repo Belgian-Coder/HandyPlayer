@@ -133,9 +133,9 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         Assert.Equal((newPath, 90_000), (row.FullPath, row.LastPositionMs));
     }
 
-    /// <summary>A copy got the data of a video whose drive was only unplugged.</summary>
+    /// <summary>The emptied folder was deleted on the disk first, and removing it lost the data of the video.</summary>
     [Fact]
-    public async Task RemovingAFolderThatIsAway_MovesNothingToAnotherName()
+    public async Task RemovingADeletedFolder_AfterAMoveAndARename_KeepsTheData()
     {
         var oldPath = FilePath("a", "clip.mp4");
         var (a, copy) = await TwoFolders(oldPath, "copy.mp4");
@@ -144,8 +144,7 @@ public sealed class LibraryDataSafetyTests : IAsyncLifetime
         await Remove(a);
 
         var row = Assert.Single(await _media.GetAllAsync());
-        Assert.Equal(copy, row.FullPath);
-        Assert.NotEqual(90_000, row.LastPositionMs);
+        Assert.Equal((copy, 90_000), (row.FullPath, row.LastPositionMs));
     }
 
     /// <summary>A stale entry of a second copy made it "two fit", and the data of the moved file was lost.</summary>

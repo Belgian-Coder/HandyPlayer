@@ -140,6 +140,21 @@ public sealed class ImportTests(AvaloniaTestFixture avalonia) : IClassFixture<Av
         connecting.SetResult(default);
     }
 
+    /// <summary>The video that asked for a key goes on behind the settings: the device joined it unseen.</summary>
+    [Fact]
+    public void SaveAndConnect_PausesTheVideoFirst()
+    {
+        var vm = Create();
+        avalonia.RunOnUiThread(() =>
+        {
+            vm.ConnectionKey = "key";
+            vm.SaveKeyAndConnectCommand.Execute(null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        });
+
+        _coordinator.Received(1).PauseForSleepAsync(false);
+    }
+
     /// <summary>The next key then changed a shortcut that the list showed as the standard one.</summary>
     [Fact]
     public void ResetOfTheShortcuts_EndsTheWaitForAKey()

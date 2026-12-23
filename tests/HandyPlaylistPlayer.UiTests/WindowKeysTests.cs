@@ -225,6 +225,89 @@ public sealed class WindowKeysTests(UiFixture ui)
         }
     });
 
+    /// <summary>A key of its own for Emergency Stop only left full screen, and the device went on.</summary>
+    [Fact]
+    public Task AnotherStopKey_InFullScreen_StopsAtTheFirstPress() => ui.RunAsync(async d =>
+    {
+        SettingsViewModel? settings = null;
+        try
+        {
+            await WithKeyCaptureAsync(d, (page, entry, _) =>
+            {
+                settings = page;
+                d.Press(Key.K, PhysicalKey.K);
+                return Task.CompletedTask;
+            }, "Escape");
+            await d.ClickAsync("Nav.NowPlaying");
+            await PlayAsync(d, ui);
+            ((MainWindow)d.Window).SetFullscreen(d.Main, true);
+            UiDriver.Pump();
+            ui.Device.Calls.Clear();
+            d.Press(Key.K, PhysicalKey.K);
+            await d.WaitUntilAsync(() => ui.Device.Calls.Contains("EmergencyStop"), "the emergency stop");
+            Assert.False(d.Main.IsFullscreen);
+        }
+        finally
+        {
+            ((MainWindow)d.Window).SetFullscreen(d.Main, false);
+            if (settings != null) settings.ConfirmAction = _ => Task.FromResult(true);
+            settings?.ResetKeybindingsCommand.Execute(null);
+            await d.Service<IPlaybackCoordinator>().StopAsync();
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    });
+
+    /// <summary>The video was still opening: Space was ignored, and it then played with the device, unseen.</summary>
+    [Fact]
+    public Task Space_UnderTheHelp_HoldsBackAVideoThatIsStillOpening() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        var loading = typeof(PlayerViewModel).GetField("_loading", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var coordinator = d.Service<IPlaybackCoordinator>();
+        d.Main.ShowShortcutHelp = true;
+        try
+        {
+            loading.SetValue(d.Main.Player, 1);
+            var stops = coordinator.StopCount;
+            d.Press(Key.Space, PhysicalKey.Space);
+            await d.WaitUntilAsync(() => coordinator.StopCount != stops, "the pause");
+        }
+        finally
+        {
+            loading.SetValue(d.Main.Player, 0);
+            d.Main.ShowShortcutHelp = false;
+            await coordinator.StopAsync();
+        }
+    });
+
+    /// <summary>Full screen and back can leave the focus on a slider under the page: the arrows moved the range.</summary>
+    [Fact]
+    public Task Arrows_DoNotMoveASliderOfTheCoveredPlayer() => ui.RunAsync(async d =>
+    {
+        await d.ClickAsync("Nav.NowPlaying");
+        var overrides = d.Main.Player.OverrideControls;
+        var (shown, range) = (overrides.IsPanelVisible, overrides.RangeMax);
+        try
+        {
+            overrides.IsPanelVisible = true;
+            overrides.RangeMax = 80;
+            UiDriver.Pump();
+            var slider = d.Window.GetVisualDescendants().OfType<Slider>()
+                .First(s => Avalonia.Automation.AutomationProperties.GetName(s) == "Highest position");
+            await d.ClickAsync("Nav.Library");
+            Assert.True(slider.Focus());
+            d.Press(Key.Left, PhysicalKey.ArrowLeft);
+            UiDriver.Pump();
+            Assert.Equal(80, overrides.RangeMax);
+        }
+        finally
+        {
+            overrides.RangeMax = range;
+            overrides.IsPanelVisible = shown;
+            await d.ClickAsync("Nav.NowPlaying");
+        }
+    });
+
     /// <summary>Space is the only key for a check box, and it played the video.</summary>
     [Fact]
     public Task Space_ChangesACheckBox_ThatWasReachedWithTab() => ui.RunAsync(async d =>

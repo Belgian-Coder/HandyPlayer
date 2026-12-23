@@ -1324,6 +1324,8 @@ public partial class SettingsViewModel : ObservableObject
             return;
         }
         await SaveConnectionKey();
+        // The video that asked for the key goes on behind this page, and the device would join it unseen.
+        await _coordinator.PauseForSleepAsync(_playerViewModel.IsOpeningVideoOrScript);
         ConnectionKeyHint = "Connecting...";
         // Wait for a connect that is already running, then stop the device on the old key before using the new one.
         if (_playerViewModel.ConnectDeviceCommand.ExecutionTask is { IsCompleted: false } running) await running;

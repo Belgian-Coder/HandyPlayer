@@ -5,7 +5,7 @@ Small follow-ups. No new dependencies.
 ## New in 1.1.18
 
 - A video that you move and rename keeps its history, position and places in playlists also when you then
-  remove its old, emptied folder.
+  remove its old folder.
 - Connect on the Patterns page pauses a video that plays behind it.
 - A pattern that ends because the connection is lost says so.
 - A library sorted by length keeps the selected video while the lengths are being read.
@@ -14,6 +14,9 @@ Small follow-ups. No new dependencies.
 - The offset and Script settings keys work only on Now Playing.
 - Previous after a replay of the same video goes to the video before it.
 - A step back after a stop keeps your place in the video.
+- Save and Connect pauses a video that plays behind Settings.
+- Pause also holds back a video that is still opening behind another page or the list of shortcuts.
+- An Emergency Stop key of your own stops at the first press in full screen. Escape still only leaves full screen.
 
 # HandyPlayer 1.1.17
 

@@ -53,13 +53,13 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
 
     /// <summary>
     /// Videos that were moved and renamed: a move keeps the size and the time. Not scripts, of which two with one size
-    /// and time can differ. Only while the old folder is there, else its drive is away and nothing says that a file
-    /// moved. And only when one file fits one.
+    /// and time can differ. Only when the old file is gone and one file fits one; the old folder may be deleted or its
+    /// drive away, since removing it deletes the data otherwise.
     /// </summary>
     private static List<(int Id, int TargetId)> Renamed(string folder, List<MediaItem> renamed, List<MediaItem> videos)
     {
         var moves = new List<(int Id, int TargetId)>();
-        if (!Directory.Exists(folder)) return moves;
+        var gone = !Directory.Exists(folder); // then not one slow question for each file of a network drive
         static (long?, string) Kind(MediaItem m) => (m.FileSize, m.Extension.ToLowerInvariant());
         var targets = videos.ToLookup(Kind);
         var olds = renamed.ToLookup(Kind);
@@ -67,7 +67,7 @@ public class RemoveLibraryRootHandler(ILibraryRootRepository repo, LibraryWatche
         {
             var fits = targets[Kind(file)].Where(m => LibraryIndexer.IsSameTime(m, file)).ToList();
             if (fits.Count > 1) fits = fits.Where(m => File.Exists(m.FullPath)).ToList(); // a stale entry is no copy
-            if (fits is [var one] && olds[Kind(file)].Count(f => LibraryIndexer.IsSameTime(one, f)) == 1 && !File.Exists(file.FullPath))
+            if (fits is [var one] && olds[Kind(file)].Count(f => LibraryIndexer.IsSameTime(one, f)) == 1 && (gone || !File.Exists(file.FullPath)))
                 moves.Add((file.Id, one.Id));
         }
         return moves;
