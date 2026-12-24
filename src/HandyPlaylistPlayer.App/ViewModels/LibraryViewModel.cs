@@ -459,6 +459,8 @@ public partial class LibraryViewModel : ObservableObject
     [RelayCommand]
     private Task PlayItem(LibraryItemViewModel item) => PlayVideoAsync(item.MediaItem, item.IsPaired);
 
+    public int StopCount => _coordinator.StopCount;
+
     /// <summary>Plays this video alone, with its script when it has one.</summary>
     public async Task PlayVideoAsync(MediaItem video, bool paired = true)
     {

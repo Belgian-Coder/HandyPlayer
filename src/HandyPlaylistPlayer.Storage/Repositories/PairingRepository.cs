@@ -7,6 +7,7 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
 {
     public async Task<Pairing?> GetForVideoAsync(int videoFileId)
     {
+        await config.Writes.Pending.ConfigureAwait(false); // a choice made just before is part of the answer
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
@@ -64,6 +65,7 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
 
     public async Task<Dictionary<int, Pairing>> GetAllPairingsAsync()
     {
+        await config.Writes.Pending.ConfigureAwait(false); // a choice made just before is part of the answer
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();

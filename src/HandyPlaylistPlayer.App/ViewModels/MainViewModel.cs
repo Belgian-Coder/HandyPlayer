@@ -57,6 +57,7 @@ public partial class MainViewModel : ObservableObject
 
     /// <summary>A video was chosen on another page, and the player does not have it yet.</summary>
     public bool IsStartingAVideo => _playlistListViewModel.IsStarting || _libraryViewModel.PlayItemCommand.IsRunning
+        || _statsViewModel?.PlayAgainCommand.IsRunning == true
         || _patternModeViewModel.PlayPatternCommand.IsRunning; // its script is uploaded first, and then it moves
     private readonly PatternModeViewModel _patternModeViewModel;
     private readonly SettingsViewModel _settingsViewModel;
@@ -104,7 +105,11 @@ public partial class MainViewModel : ObservableObject
             SelectedNavIndex = 1;
         };
         _libraryViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
-        if (statsViewModel != null) statsViewModel.PlayRequested = video => _libraryViewModel.PlayVideoAsync(video); // null in some tests
+        if (statsViewModel != null) // null in some tests
+        {
+            statsViewModel.PlayRequested = video => _libraryViewModel.PlayVideoAsync(video);
+            statsViewModel.StopCount = () => _libraryViewModel.StopCount;
+        }
         _libraryViewModel.OnPlaylistEnds = () => _playerViewModel.OverrideControls.ApplyPlaylistPreset(null);
         _playerViewModel.OnConnectionKeyMissing = () =>
         {

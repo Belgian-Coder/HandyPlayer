@@ -38,13 +38,18 @@ public partial class StatsViewModel : ObservableObject
     /// <summary>Set by the main window: plays the video and shows it.</summary>
     public Func<MediaItem, Task>? PlayRequested { get; set; }
 
+    /// <summary>Set with it: how often something was stopped.</summary>
+    public Func<int>? StopCount { get; set; }
+
     [RelayCommand]
     private async Task PlayAgain(PlaybackHistoryEntry? entry)
     {
         if (entry == null || PlayRequested == null) return;
         try
         {
+            var stops = StopCount?.Invoke();
             var video = await Task.Run(() => _mediaFileRepo.GetByIdAsync(entry.MediaFileId));
+            if (StopCount?.Invoke() != stops) return; // stopped meanwhile
             if (video is null or { MissingSince: not null })
             {
                 ErrorText = $"'{entry.Filename}' is not in the library anymore.";

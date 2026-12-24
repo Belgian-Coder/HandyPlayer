@@ -75,11 +75,14 @@ public class StreamingTickEngine : IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>A stop and a send do not cross: once a stop is called, every move of this stream is on its way or never sent.</summary>
+    private readonly object _sendGate = new();
+
     public async Task StopAsync()
     {
         if (!_isRunning) return;
         _isRunning = false;
-        _cts?.Cancel();
+        lock (_sendGate) _cts?.Cancel();
 
         if (_tickTask != null)
         {
@@ -96,7 +99,7 @@ public class StreamingTickEngine : IDisposable
     public void Stop()
     {
         _isRunning = false;
-        _cts?.Cancel();
+        lock (_sendGate) _cts?.Cancel();
     }
 
     private async Task TickLoopAsync(CancellationToken ct)
@@ -192,10 +195,17 @@ public class StreamingTickEngine : IDisposable
                 try
                 {
                     // A tick can wait long for the video engine: after a stop it must not move the device any more.
-                    ct.ThrowIfCancellationRequested();
                     // What is sent is not cancelled by a pause: nobody would know where the device is. The move to 0 replaces it.
-                    await _device.SendPositionAsync(transformedPos, durationMs, CancellationToken.None);
-                    motion.Sent(durationMs);
+                    Task sending;
+                    lock (_sendGate)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        sending = _device.SendPositionAsync(transformedPos, durationMs, CancellationToken.None);
+                    }
+                    await sending;
+                    // After a stop the move down is the newer one: where the device is, is then not known.
+                    if (ct.IsCancellationRequested) Place.Lose();
+                    else motion.Sent(durationMs);
                     sendCount++;
                     sendResult = "ok";
                 }

@@ -27,5 +27,10 @@ public partial class StatsView : UserControl
         }, RoutingStrategies.Tunnel);
     }
 
-    private void PlaySelected() => (DataContext as StatsViewModel)?.PlayAgainCommand.Execute(HistoryGrid.SelectedItem as PlaybackHistoryEntry);
+    private void PlaySelected()
+    {
+        var entry = HistoryGrid.SelectedItem as PlaybackHistoryEntry;
+        // Not again while one is on its way: a held Enter would start it over and over.
+        if (DataContext is StatsViewModel vm && vm.PlayAgainCommand.CanExecute(entry)) vm.PlayAgainCommand.Execute(entry);
+    }
 }
