@@ -7,7 +7,7 @@ namespace HandyPlaylistPlayer.Tests;
 
 public class MpvOptionTests
 {
-    /// <summary>Else a file dropped on the picture plays behind the app's back, with the old script on the device.</summary>
+    /// <summary>A spare guard: a file that mpv loads by itself would play with the old script on the device.</summary>
     [Fact]
     public void TheVideoWindow_TakesNoDroppedFiles()
     {

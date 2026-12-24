@@ -218,6 +218,31 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         Assert.Null(queue.CurrentItem);
     }
 
+    /// <summary>Dropped just after a video: the script went to the video before it, and the device followed it there.</summary>
+    [Fact]
+    public async Task UseScript_WhileTheNextVideoIsLookedFor_LeavesTheOpenOne()
+    {
+        var path = Path.GetFullPath("x/1.mp4");
+        var slow = new TaskCompletionSource<MediaItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _media.GetByPathAsync(path).Returns(slow.Task);
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        avalonia.RunOnUiThread(() => { queue.Enqueue([Item(2)]); queue.JumpTo(0); });
+        await LoadSent();
+        await Pump();
+        _dispatcher.ClearReceivedCalls();
+        var open = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => open = _player.OpenVideoFileAsync(path));
+        await Pump();
+        var use = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => use = _player.UseScriptAsync("/s/new.funscript"));
+        await Done(use);
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+        Assert.Contains("still opening", _player.ErrorText);
+        slow.SetResult(null);
+        await Done(open);
+    }
+
     /// <summary>A slow share: the video that was asked for first came after, and replaced, the one chosen meanwhile.</summary>
     [Fact]
     public async Task OpenVideo_AnotherChosenWhileItLooksForTheFile_KeepsThatOne()

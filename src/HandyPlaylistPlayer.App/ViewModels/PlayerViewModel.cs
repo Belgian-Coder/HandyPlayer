@@ -1089,7 +1089,7 @@ public partial class PlayerViewModel : ObservableObject
         // Stopped, or another video chosen, while a slow drive looked for the file.
         if (_coordinator.StopCount != stops || _loadVersion != load) return;
         // A script that was dropped with the video goes before the one that is beside it or in the library.
-        if (chosenScript != null && !string.Equals(item.Script?.FullPath, chosenScript, StringComparison.OrdinalIgnoreCase))
+        if (chosenScript != null && !Core.Services.LibraryIndexer.PathComparer.Equals(item.Script?.FullPath, chosenScript))
             item.Script = new MediaItem { FullPath = chosenScript, Filename = Path.GetFileName(chosenScript), Extension = ".funscript", IsScript = true };
         OverrideControls.ApplyPlaylistPreset(null);
         _queue.Clear();
@@ -1241,6 +1241,12 @@ public partial class PlayerViewModel : ObservableObject
 
     private async Task UseScriptCoreAsync(string scriptPath)
     {
+        // The next video is still being looked for: the script would go to the one that is open now.
+        if (_videoLookups > 0)
+        {
+            ErrorText = "The video is still opening. Choose the script again when it is open.";
+            return;
+        }
         if (string.IsNullOrEmpty(CurrentVideoPath))
         {
             ErrorText = "Open a video first, then its script.";

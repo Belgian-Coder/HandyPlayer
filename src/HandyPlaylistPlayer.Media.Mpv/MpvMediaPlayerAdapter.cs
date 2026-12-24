@@ -113,7 +113,7 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         MpvInterop.SetOptionString(_mpv, "hr-seek",               "yes");   // accurate seeks
         MpvInterop.SetOptionString(_mpv, "input-default-bindings","no");
         MpvInterop.SetOptionString(_mpv, "input-vo-keyboard",     "no");
-        // mpv's own window must not load a dropped file: the app would not know, and the old script would go on.
+        // A spare guard: mpv must never load a dropped file, the app would not know. On Windows drops skip its window.
         MpvInterop.SetOptionString(_mpv, "drag-and-drop",         "no");
         MpvInterop.SetOptionString(_mpv, "osc",                   "no");    // no on-screen controls
         MpvInterop.SetOptionString(_mpv, "osd-level",             "0");     // no OSD

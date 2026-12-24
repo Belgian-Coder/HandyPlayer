@@ -459,7 +459,7 @@ public partial class LibraryViewModel : ObservableObject
                 StatusText = "The file is not there. Its drive may not be connected.";
                 return;
             }
-            StartProcess(FileManagerFor(path));
+            StartProcess(FileManagerFor(Path.GetFullPath(path))); // never read as an option
         }
         catch (Exception ex)
         {
