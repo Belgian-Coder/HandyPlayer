@@ -108,96 +108,47 @@ public class LibraryIndexer(
     }
 
     private static IEnumerable<MediaItem> RowsWithContentOf(LibraryBefore before, MediaItem file) =>
-        file.FileSize is not > 0 ? [] : before.BySize[file.FileSize.Value].Where(r => r.IsScript == file.IsScript && IsSameTime(r, file));
-
-    private static bool SameContent(MediaItem a, MediaItem b) => a.IsScript == b.IsScript && a.FileSize == b.FileSize && IsSameTime(a, b);
+        file.IsScript || file.FileSize is not > 0 ? [] : before.VideosBySize[file.FileSize.Value].Where(r => IsSameTime(r, file));
 
     /// <summary>
     /// Videos that swapped names, were renamed over another one or made room for a new file: the row, with all its data,
-    /// goes to the path that has its size and time now. Only when exactly one row and one file have them. A script row
-    /// moves only with a video that is paired with it: a script that was only replaced keeps applying at its path.
-    /// The case table is docs/plans/B24-file-identity.md.
+    /// goes to the path that has its size and time now. Only when exactly one row and one file have them, and every
+    /// script file still holds its own content, so a video never ends up beside a script that moved too.
     /// </summary>
     /// <param name="deferred">Files at the path of a row with other content, and copies. What moved leaves it.</param>
     private async Task FollowContentAsync(List<ScannedRoot> scanned, LibraryBefore before, List<MediaItem> deferred, List<MediaItem> held)
     {
-        var files = deferred.Concat(held).ToList();
+        var files = deferred.Concat(held).Where(f => !f.IsScript).ToList();
         var changed = deferred.Where(f => before.RowAt.ContainsKey(f.FullPath)).Select(f => f.FullPath).ToHashSet(StringComparer.Ordinal);
-
-        // A folder that was not read says nothing about its files.
-        (int Id, MediaItem To)? MoveOf(MediaItem file)
+        var moves = new List<(int Id, MediaItem To)>();
+        foreach (var file in files)
         {
-            if (OnlyRowOf(before, files, file) is not { } row) return null;
-            if (scanned.Find(s => s.Root.Id == row.LibraryRootId) is not { } read) return null;
-            return changed.Contains(row.FullPath) || IsSeenToBeGone(read, row.FullPath) ? (row.Id, file) : null;
+            if (RowsWithContentOf(before, file).Take(2).ToList() is not [var row] || row.FullPath == file.FullPath) continue;
+            if (files.Count(f => f.FileSize == row.FileSize && IsSameTime(f, row)) > 1) continue;
+            // A plain rename is left to the passes below. A folder that was not read says nothing about its videos.
+            if (!changed.Contains(file.FullPath) && !changed.Contains(row.FullPath)) continue;
+            if (scanned.Find(s => s.Root.Id == row.LibraryRootId) is not { } read) continue;
+            if (!changed.Contains(row.FullPath) && !IsSeenToBeGone(read, row.FullPath)) continue;
+            moves.Add((row.Id, file));
         }
-
-        var found = files.Select(f => (Move: MoveOf(f), f.IsScript)).Where(m => m.Move != null).Select(m => (m.Move!.Value.Id, m.Move.Value.To, m.IsScript)).ToList();
-        var videos = found.Where(m => !m.IsScript).Select(m => (m.Id, m.To)).ToList();
-        if (videos.Count == 0) return;
-
-        var pairs = await mediaRepo.GetPairedScriptsAsync([.. videos.Select(m => m.Id)]);
-        var scriptRows = before.RowAt.Values.Where(r => r.IsScript).ToDictionary(r => r.Id);
-        IEnumerable<MediaItem> ScriptsOf(int videoId) =>
-            pairs.Where(p => p.VideoId == videoId && scriptRows.ContainsKey(p.ScriptId)).Select(p => scriptRows[p.ScriptId]);
-        var pathsOf = before.RowAt.Values.ToDictionary(r => r.Id, r => r.FullPath);
-        // A plain rename is left to the passes below, unless another file took the name of the video's script.
-        videos.RemoveAll(v => !changed.Contains(v.To.FullPath) && !(pathsOf.TryGetValue(v.Id, out var old) && changed.Contains(old))
-            && !ScriptsOf(v.Id).Any(s => changed.Contains(s.FullPath)));
-
-        List<(int Id, MediaItem To)> scripts;
-        do
-        {
-            KeepWhatCannotBeLeft(videos, before, files);
-            var moving = videos.Select(v => v.Id).ToHashSet();
-            // A script goes along only to the new name of its video (a backup of a replaced script has another one), and
-            // only when no video that stays uses it too.
-            scripts = found.Where(s => s.IsScript && pairs.Any(p => p.ScriptId == s.Id)
-                    && pairs.Where(p => p.ScriptId == s.Id).All(p => moving.Contains(p.VideoId))
-                    && videos.Any(v => Stem(v.To) == Stem(s.To) && pairs.Any(p => p.ScriptId == s.Id && p.VideoId == v.Id)))
-                .Select(s => (s.Id, s.To)).ToList();
-            KeepWhatCannotBeLeft(scripts, before, files);
-        }
-        // A video stays when its script cannot go with it and would be another one: its content is at another path,
-        // or its folder cannot be read now.
-        while (videos.RemoveAll(v => ScriptsOf(v.Id).Any(script => scripts.All(s => s.Id != script.Id)
-            && (changed.Contains(script.FullPath) ? files.Any(f => SameContent(f, script)) : !IsReachable(script)))) > 0);
-        if (videos.Count == 0) return;
-        List<(int Id, MediaItem To)> moves = [.. videos, .. scripts];
+        // A row does not lose its path to another one while its own content is in a file and it cannot go there, as
+        // with a twin of it: then both stay. One move that is dropped can hold up the next.
+        while (moves.RemoveAll(m => before.RowAt.TryGetValue(m.To.FullPath, out var there) && moves.All(o => o.Id != there.Id)
+            && files.Any(f => f.FileSize == there.FileSize && IsSameTime(f, there))) > 0) { }
+        if (moves.Count == 0 || !before.Scripts.All(IsUnchanged)) return;
 
         await mediaRepo.MoveAsync(moves, []);
         var moved = moves.Select(m => m.To).ToHashSet();
         deferred.RemoveAll(moved.Contains);
         held.RemoveAll(moved.Contains);
-        logger.LogInformation("{Count} files are at another path; their data went with them", moves.Count);
-    }
-
-    private bool IsReachable(MediaItem script) => fileSystem.File.Exists(script.FullPath)
-        || fileSystem.Directory.Exists(fileSystem.Path.GetDirectoryName(script.FullPath));
-
-    private string Stem(MediaItem file) => fileSystem.Path.GetFileNameWithoutExtension(file.FullPath).ToUpperInvariant();
-
-    /// <summary>The one row whose content this file is, at another path. An old missing row does not count while a
-    /// present one has the content. Null when rows or files are not unique.</summary>
-    private static MediaItem? OnlyRowOf(LibraryBefore before, List<MediaItem> files, MediaItem file)
-    {
-        var rows = RowsWithContentOf(before, file).ToList();
-        if (rows.Exists(r => r.MissingSince == null)) rows.RemoveAll(r => r.MissingSince != null);
-        if (rows is not [var row] || row.FullPath == file.FullPath) return null;
-        return files.Count(f => SameContent(f, row)) > 1 ? null : row;
-    }
-
-    /// <summary>A row does not lose its path to another one while its own content is in a file and it cannot go there,
-    /// as with a twin of it: then both stay. One move that is dropped can hold up the next.</summary>
-    private static void KeepWhatCannotBeLeft(List<(int Id, MediaItem To)> moves, LibraryBefore before, List<MediaItem> files)
-    {
-        while (moves.RemoveAll(m => before.RowAt.TryGetValue(m.To.FullPath, out var there) && moves.All(o => o.Id != there.Id)
-            && files.Any(f => SameContent(f, there))) > 0) { }
+        logger.LogInformation("{Count} videos are at another path; their data went with them", moves.Count);
     }
 
     /// <summary>Not when it can be in a folder that was not read, or on a drive that is away.</summary>
     private bool IsSeenToBeGone(ScannedRoot read, string path) => !fileSystem.File.Exists(path) && !IsUnderAnyDirectory(path, read.UnreadableDirs)
         && !IsOnAGoneDrive(fileSystem, fileSystem.Path.GetDirectoryName(path), read.Root, f => read.InUse.Contains(FolderKey(f)));
+
+    private bool IsUnchanged(MediaItem row) => SizeOf(row.FullPath) == row.FileSize && HasTimeOf(row.FullPath, row);
 
     /// <summary>The library as it was before the scan.</summary>
     /// <param name="Paths">A path that is not in it is a new file, or an old one with a new name.</param>
@@ -207,7 +158,8 @@ public class LibraryIndexer(
     {
         /// <summary>The videos and scripts that were there, by their path.</summary>
         public required Dictionary<string, MediaItem> RowAt { get; init; }
-        public required ILookup<long, MediaItem> BySize { get; init; }
+        public required ILookup<long, MediaItem> VideosBySize { get; init; }
+        public required List<MediaItem> Scripts { get; init; }
     }
 
     private async Task<LibraryBefore> ReadLibraryAsync()
@@ -217,7 +169,8 @@ public class LibraryIndexer(
             rows.Where(m => m.MissingSince != null && m.FileSize != null && m.ModifiedAt != null).ToLookup(m => m.FullPath, PathComparer))
         {
             RowAt = rows.Where(m => m.MissingSince == null && m.FileSize > 0 && m.ModifiedAt != null).ToDictionary(m => m.FullPath, StringComparer.Ordinal),
-            BySize = rows.Where(m => m.FileSize > 0).ToLookup(m => m.FileSize!.Value)
+            VideosBySize = rows.Where(m => !m.IsScript && m.FileSize > 0).ToLookup(m => m.FileSize!.Value),
+            Scripts = rows.Where(m => m.IsScript && m.MissingSince == null).ToList()
         };
     }
 

@@ -91,7 +91,6 @@ public class AutoPairingBenchmarks
         public Task SaveDurationAsync(int id, long? fileSize, long durationMs) => throw new NotSupportedException();
         public Task RenamePathAsync(int id, string newFullPath, int rootId) => throw new NotSupportedException();
         public Task MergeIntoAsync(int id, int targetId) => throw new NotSupportedException();
-        public Task<List<(int VideoId, int ScriptId)>> GetPairedScriptsAsync(IReadOnlyCollection<int> videoIds) => throw new NotSupportedException();
         public Task MoveAsync(IReadOnlyCollection<(int Id, MediaItem To)> renamed, IReadOnlyCollection<(int Id, int TargetId)> merged) => throw new NotSupportedException();
         public Task SaveLastPositionAsync(int id, long? positionMs) => throw new NotSupportedException();
         public Task UpdateFileHashAsync(int id, string hash) => throw new NotSupportedException();

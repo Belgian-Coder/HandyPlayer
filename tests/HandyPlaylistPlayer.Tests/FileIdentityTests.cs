@@ -11,8 +11,8 @@ namespace HandyPlaylistPlayer.Tests;
 
 /// <summary>
 /// The case table of a video whose path now holds another file, or whose content took the path of another video.
-/// A file is its kind, size and time. A video's saved place stands for all its data. A script row moves only with a video
-/// that is paired with it. See docs/plans/B24-file-identity.md.
+/// A video is its size and time. Its saved place stands for all its data. Scripts never move: when a script file of
+/// the library no longer holds its own content, no video moves either.
 /// </summary>
 public sealed class FileIdentityTests : IAsyncLifetime
 {
@@ -145,6 +145,21 @@ public sealed class FileIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SwappedVideosAndScripts_ScannedAsOneFolder_StayWhereTheyAre()
+    {
+        Write("a.funscript", "{}", 6);
+        Write("b.funscript", "{ \"b\": 1 }", 7);
+        await Two();
+        Swap("a.mp4", "b.mp4");
+        Swap("a.funscript", "b.funscript");
+
+        await Indexer().ScanRootAsync((await _media.GetByPathAsync(At("a.mp4")))!.LibraryRootId);
+
+        Assert.Equal(1, await Place(At("a.mp4")));
+        Assert.Equal(2, await Place(At("b.mp4")));
+    }
+
+    [Fact]
     public async Task ASwapWithAVideoThatHasATwin_MovesNeither()
     {
         Write("twin.mp4", "second video", 2);
@@ -180,94 +195,10 @@ public sealed class FileIdentityTests : IAsyncLifetime
         Assert.Equal(1, await Place(At("a.mp4")));
     }
 
-    private PairingRepository Pairings() => new(new DatabaseConfig(Path.Combine(_dir, "library.db")));
-    private async Task<int> Id(string name) => (await _media.GetByPathAsync(At(name)))!.Id;
-    private async Task Pair(string video, string script, int offset)
-    {
-        await Pairings().UpsertAsync(await Id(video), await Id(script), isManual: true);
-        Assert.True(await Pairings().UpdateOffsetAsync(await Id(video), await Id(script), offset));
-    }
-
-    /// <summary>Two videos, each with a hand-chosen script of its own and an offset.</summary>
-    private async Task TwoWithScripts()
-    {
-        Write("a.funscript", "{}", 6);
-        Write("b.funscript", "{ \"b\": 1 }", 7);
-        await Two();
-        await Pair("a.mp4", "a.funscript", 10);
-        await Pair("b.mp4", "b.funscript", 20);
-    }
-
-    /// <summary>The script path and offset of the video at this path.</summary>
-    private async Task<(string Script, int Offset)> PairOf(string video)
-    {
-        var pair = (await Pairings().GetForVideoAsync(await Id(video)))!;
-        var script = (await _media.GetAllScriptsAsync()).Single(s => s.Id == pair.ScriptFileId);
-        return (Path.GetFileName(script.FullPath), pair.OffsetMs);
-    }
-
-    [Fact]
-    public async Task SwappedVideos_KeepTheirChosenScripts()
-    {
-        await TwoWithScripts();
-        Swap("a.mp4", "b.mp4");
-
-        await Scan();
-
-        Assert.Equal(("b.funscript", 20), await PairOf("a.mp4"));
-        Assert.Equal(("a.funscript", 10), await PairOf("b.mp4"));
-    }
-
-    [Fact]
-    public async Task SwappedVideosAndScripts_TakeTheirDataAndScriptsAlong()
-    {
-        await TwoWithScripts();
-        Swap("a.mp4", "b.mp4");
-        Swap("a.funscript", "b.funscript");
-
-        await Indexer().ScanRootAsync((await _media.GetByPathAsync(At("a.mp4")))!.LibraryRootId);
-
-        Assert.Equal(2, await Place(At("a.mp4")));
-        Assert.Equal(1, await Place(At("b.mp4")));
-        Assert.Equal(("a.funscript", 20), await PairOf("a.mp4"));
-        Assert.Equal(("b.funscript", 10), await PairOf("b.mp4"));
-    }
-
-    [Fact]
-    public async Task ARenamedVideoAndScript_StayTogether_WhenNewFilesTakeTheirNames()
-    {
-        await TwoWithScripts();
-        Move("a.mp4", "old.mp4");
-        Move("a.funscript", "old.funscript");
-        Write("a.mp4", "a new video, much longer than before", 8);
-        Write("a.funscript", "{ \"new\": 1 }", 9);
-
-        await Scan();
-
-        Assert.Equal(1, await Place(At("old.mp4")));
-        Assert.Null(await Place(At("a.mp4")));
-        Assert.Equal(("old.funscript", 10), await PairOf("old.mp4"));
-    }
-
-    [Fact]
-    public async Task AReplacedScript_StaysAtItsPath_WhenItsVideoDidNotMove()
-    {
-        await TwoWithScripts();
-        var id = await Id("a.funscript");
-        Move("a.funscript", "a.backup");
-        File.Move(At("a.backup"), At("kept.funscript"));
-        Write("a.funscript", "{ \"better\": 1 }", 9);
-
-        await Scan();
-
-        Assert.Equal(id, await Id("a.funscript"));
-        Assert.Equal(("a.funscript", 10), await PairOf("a.mp4"));
-    }
-
     [Theory]
     [InlineData("lib")]
     [InlineData("other")]
-    public async Task AnUnrelatedScriptThatChanged_HoldsNoVideoBack(string folder)
+    public async Task AScriptFileThatChangedItsContent_HoldsEveryVideoWhereItIs(string folder)
     {
         Write(folder, "hand chosen.funscript", "{}", 6);
         await Two();
@@ -276,129 +207,8 @@ public sealed class FileIdentityTests : IAsyncLifetime
 
         await Scan();
 
-        Assert.Equal(2, await Place(At("a.mp4")));
-        Assert.Equal(1, await Place(At("b.mp4")));
-    }
-
-    [Fact]
-    public async Task AScriptEditedWhileItsVideoMoves_StaysAtItsPath()
-    {
-        await TwoWithScripts();
-        Swap("a.mp4", "b.mp4");
-        Write("a.funscript", "{ \"edited\": 1 }", 9);
-
-        await Scan();
-
-        Assert.Equal(1, await Place(At("b.mp4")));
-        Assert.Equal(("a.funscript", 10), await PairOf("b.mp4"));
-    }
-
-    [Fact]
-    public async Task AChainOfRenames_TakesEveryScriptAlong()
-    {
-        await TwoWithScripts();
-        Move("b.mp4", "c.mp4");
-        Move("b.funscript", "c.funscript");
-        Move("a.mp4", "b.mp4");
-        Move("a.funscript", "b.funscript");
-
-        await Scan();
-
-        Assert.Equal(1, await Place(At("b.mp4")));
-        Assert.Equal(("b.funscript", 10), await PairOf("b.mp4"));
-        Assert.Equal(("c.funscript", 20), await PairOf("c.mp4"));
-    }
-
-    [Fact]
-    public async Task ASwapWhoseScriptHasATwin_MovesNoVideo()
-    {
-        await TwoWithScripts();
-        File.Copy(At("a.funscript"), At("copy.funscript"));
-        await Scan();
-        Swap("a.mp4", "b.mp4");
-        Swap("a.funscript", "b.funscript");
-
-        await Scan();
-
         Assert.Equal(1, await Place(At("a.mp4")));
         Assert.Equal(2, await Place(At("b.mp4")));
-    }
-
-    [Fact]
-    public async Task AReplacedScriptDoesNotFollowItsBackup_AlsoWhenVideosSwap()
-    {
-        await TwoWithScripts();
-        Swap("a.mp4", "b.mp4");
-        Move("a.funscript", "a.old.funscript");
-        Write("a.funscript", "{ \"better\": 1 }", 9);
-        var id = await Id("a.funscript");
-
-        await Scan();
-
-        Assert.Equal(id, await Id("a.funscript"));
-    }
-
-    [Fact]
-    public async Task ASwapWhileTheScriptsFolderIsAway_MovesNoVideo()
-    {
-        Directory.CreateDirectory(At("scripts", ""));
-        await _roots.AddAsync(At("scripts", ""));
-        Write("scripts", "a.funscript", "{}", 6);
-        await Two();
-        await Pairings().UpsertAsync(await Id("a.mp4"), (await _media.GetByPathAsync(At("scripts", "a.funscript")))!.Id, isManual: true);
-        Directory.Move(At("scripts", ""), At("away", ""));
-        Swap("a.mp4", "b.mp4");
-
-        await Scan();
-
-        Assert.Equal(1, await Place(At("a.mp4")));
-    }
-
-    [Fact]
-    public async Task AScriptSharedWithAVideoThatStays_StaysToo()
-    {
-        await TwoWithScripts();
-        Write("c.mp4", "third video, the longest one", 3);
-        await Scan();
-        await Pair("c.mp4", "a.funscript", 30);
-        Swap("a.mp4", "b.mp4");
-        Move("a.funscript", "old.funscript");
-        Write("a.funscript", "{ \"better\": 1 }", 9);
-
-        await Scan();
-
-        Assert.Equal(("a.funscript", 30), await PairOf("c.mp4"));
-    }
-
-    [Fact]
-    public async Task ARenameWhoseOldScriptNameIsReused_TakesItsScriptAlong()
-    {
-        await TwoWithScripts();
-        Move("a.mp4", "old.mp4");
-        Move("a.funscript", "old.funscript");
-        Write("a.funscript", "{ \"new\": 1 }", 9);
-
-        await Scan();
-
-        Assert.Equal(1, await Place(At("old.mp4")));
-        Assert.Equal(("old.funscript", 10), await PairOf("old.mp4"));
-    }
-
-    [Fact]
-    public async Task AnOldMissingRowWithTheSameContent_DoesNotBlockTheFollow()
-    {
-        Write("gone.mp4", "first", 1);
-        await Scan();
-        await Save(At("gone.mp4"), 9);
-        File.Delete(At("gone.mp4"));
-        await Scan();
-        await Two();
-        Swap("a.mp4", "b.mp4");
-
-        await Scan();
-
-        Assert.Equal(2, await Place(At("a.mp4")));
-        Assert.Equal(1, await Place(At("b.mp4")));
     }
 
     [Fact]
