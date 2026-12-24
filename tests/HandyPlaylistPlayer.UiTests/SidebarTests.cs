@@ -72,8 +72,9 @@ public sealed class SidebarTests(UiFixture ui)
             foreach (var page in new[] { "Nav.Library", "Nav.Playlists", "Nav.Patterns", "Nav.Settings", "Nav.Statistics", "Nav.NowPlaying" })
             {
                 await d.ClickAsync(page);
-                await d.WaitUntilAsync(() => Warning() != null, $"the warning on {page}");
-                Assert.Equal(PlayerViewModel.StopMissingText, Assert.IsType<TextBlock>(Warning()).Text);
+                Control? shown = null; // the one that was seen: a second look can fall just after the app hid it again
+                await d.WaitUntilAsync(() => (shown = Warning()) != null, $"the warning on {page}");
+                Assert.Equal(PlayerViewModel.StopMissingText, Assert.IsType<TextBlock>(shown).Text);
                 d.Screenshot(page);
             }
             await d.ClickAsync("Nav.Library");
