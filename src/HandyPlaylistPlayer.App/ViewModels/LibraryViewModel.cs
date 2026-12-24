@@ -1157,7 +1157,7 @@ public partial class LibraryViewModel : ObservableObject
     private void UpdateEmpty()
     {
         IsEmpty = Items.Count == 0;
-        EmptyText = Roots.Count == 0 ? "Add a folder with videos to begin."
+        EmptyText = Roots.Count == 0 ? "Add a folder with videos to begin, or drop one on this window."
             : _allItems.Count > 0 ? "No video matches your search."
             : $"No videos in your library folders. HandyPlayer finds {string.Join(", ", LibraryIndexer.VideoTypes)}.";
     }

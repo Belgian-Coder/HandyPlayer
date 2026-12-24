@@ -69,7 +69,7 @@ public partial class PlayerViewModel : ObservableObject
     private volatile int _gaplessPrepareMs = 30000;     // ms before end to pre-parse next
 
     [ObservableProperty] private string _statusText = NothingOpenText;
-    internal const string NothingOpenText = "Open a video, or choose one in the Library";
+    internal const string NothingOpenText = "Open a video, drop one here, or choose one in the Library";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DeviceLine))]
     private string _deviceStatus = "Disconnected";

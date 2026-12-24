@@ -1671,6 +1671,7 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         {
             var (vm, dispatcher, _, _) = CreateLibraryVm();
             Assert.Contains("Add a folder", vm.EmptyText);
+            Assert.Contains("drop", vm.EmptyText);
             dispatcher.QueryAsync(Arg.Any<GetLibraryRootsQuery>()).Returns([new LibraryRoot { Id = 1, Path = "X:/a" }]);
             WaitFor(vm.RefreshAsync());
             Assert.Contains(".mp4", vm.EmptyText);
