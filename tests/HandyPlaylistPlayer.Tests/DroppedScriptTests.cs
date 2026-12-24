@@ -12,8 +12,10 @@ public class DroppedScriptTests
     [InlineData("v.mp4", "x.funscript|v.mp4.funscript", "v.mp4.funscript")]
     [InlineData("v.mp4", "x.roll.funscript|x.funscript", null)]
     [InlineData("b.mp4|a.mp4", "a.funscript", null)]
-    [InlineData("", "v.roll.funscript|v.funscript", "v.funscript")]
+    [InlineData("", "a.funscript|open.funscript", "open.funscript")]
+    [InlineData("", "a.funscript", "a.funscript")]
+    [InlineData("", "a.funscript|b.roll.funscript", null)]
     [InlineData("v.mp4", "", null)]
     public void TheScriptNeverComesFromAGuess(string videos, string scripts, string? expected) => Assert.Equal(expected,
-        MainViewModel.DroppedScript(videos.Split('|', StringSplitOptions.RemoveEmptyEntries), scripts.Split('|', StringSplitOptions.RemoveEmptyEntries)));
+        MainViewModel.DroppedScript(videos.Split('|', StringSplitOptions.RemoveEmptyEntries), scripts.Split('|', StringSplitOptions.RemoveEmptyEntries), "open.mp4"));
 }
