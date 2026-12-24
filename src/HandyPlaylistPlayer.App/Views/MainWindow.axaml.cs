@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Platform.Storage;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -26,7 +27,31 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => _heldKeys.Remove(e.Key), RoutingStrategies.Tunnel, handledEventsToo: true);
         Deactivated += (_, _) => _heldKeys.Clear(); // let go in another window
+        // Also after a list that takes its own drags said no: it knows nothing of files.
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, OnFileDragOver, handledEventsToo: true);
+        AddHandler(DragDrop.DropEvent, OnFileDrop, handledEventsToo: true);
         _ = LoadKeybindingsAsync();
+    }
+
+    private static List<(string Path, bool IsFolder)> DroppedFiles(DragEventArgs e) =>
+        (e.DataTransfer.TryGetFiles() ?? []).Select(f => (Path: f.TryGetLocalPath(), IsFolder: f is IStorageFolder))
+            .Where(f => f.Path != null && MainViewModel.CanDrop(f.Path, f.IsFolder))
+            .Select(f => (f.Path!, f.IsFolder)).ToList();
+
+    private void OnFileDragOver(object? sender, DragEventArgs e)
+    {
+        if (!e.DataTransfer.Contains(DataFormat.File)) return;
+        e.DragEffects = DroppedFiles(e).Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnFileDrop(object? sender, DragEventArgs e)
+    {
+        if (!e.DataTransfer.Contains(DataFormat.File) || DataContext is not MainViewModel vm) return;
+        e.Handled = true;
+        var files = DroppedFiles(e);
+        if (files.Count > 0) await vm.OpenDroppedAsync(files);
     }
 
     private async Task LoadKeybindingsAsync()

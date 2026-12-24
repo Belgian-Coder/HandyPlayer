@@ -176,6 +176,9 @@
                                   Command="{Binding SetScriptOffsetCommand}"
                                   CommandParameter="{Binding MenuItem}" />
                         <Separator />
+                        <MenuItem Header="Show in Folder"
+                                  Command="{Binding ShowInFolderCommand}"
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Delete from Disk"
                                   Command="{Binding DeleteItemCommand}"
                                   CommandParameter="{Binding MenuItem}" />
@@ -317,6 +320,9 @@
                                   Command="{Binding SetScriptOffsetCommand}"
                                   CommandParameter="{Binding MenuItem}" />
                         <Separator />
+                        <MenuItem Header="Show in Folder"
+                                  Command="{Binding ShowInFolderCommand}"
+                                  CommandParameter="{Binding MenuItem}" />
                         <MenuItem Header="Delete from Disk"
                                   Command="{Binding DeleteItemCommand}"
                                   CommandParameter="{Binding MenuItem}" />

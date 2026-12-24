@@ -70,7 +70,9 @@ public partial class PlayerViewModel : ObservableObject
 
     [ObservableProperty] private string _statusText = NothingOpenText;
     internal const string NothingOpenText = "Open a video, or choose one in the Library";
-    [ObservableProperty] private string _deviceStatus = "Disconnected";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DeviceLine))]
+    private string _deviceStatus = "Disconnected";
     [ObservableProperty] private string _timeDisplay = "00:00 / 00:00";
     [ObservableProperty] private string _seekPreviewText = "";
     [ObservableProperty] private bool _isPlaying;
@@ -87,13 +89,22 @@ public partial class PlayerViewModel : ObservableObject
     public string ScriptName => CurrentVideoPath.Length == 0 ? ""
         : CurrentScriptPath.Length == 0 ? "No script"
         : $"Script: {Path.GetFileName(CurrentScriptPath)}{(IsScriptUnreadable ? " (cannot be read)" : "")}";
-    [ObservableProperty] private bool _isDeviceConnected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DeviceLine))]
+    private bool _isDeviceConnected;
     /// <summary>Also while the app reconnects by itself, so the user can end that.</summary>
     [ObservableProperty] private bool _canDisconnect;
-    [ObservableProperty] private bool _isConnecting;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DeviceLine))]
+    private bool _isConnecting;
     [ObservableProperty] private string _connectionHealthText = "";
     [ObservableProperty] private string _connectionQualityColor = "Gray";
-    [ObservableProperty] private FunscriptDocument? _currentScript;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DeviceLine))]
+    private FunscriptDocument? _currentScript;
+    /// <summary>With a script and no device, nothing moves: the line says what to do about it.</summary>
+    public string DeviceLine => CurrentScript == null || IsDeviceConnected || IsConnecting ? DeviceStatus
+        : $"{DeviceStatus}. Press Connect to move the Handy with this script.";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ScriptName))]
     private bool _isScriptUnreadable;
@@ -1146,16 +1157,32 @@ public partial class PlayerViewModel : ObservableObject
                 AllowMultiple = false
             });
 
-            if (files.Count > 0)
-            {
-                ClearMediaError();
-                await OpenVideoFileAsync(files[0].Path.LocalPath);
-            }
+            if (files.Count > 0) await OpenDroppedVideoAsync(files[0].Path.LocalPath);
         }
         catch (Exception ex)
         {
             ShowError(ex, "Failed to open video");
         }
+    }
+
+    /// <summary>A video that the user chose with Open Video, or dropped on the window.</summary>
+    internal async Task OpenDroppedVideoAsync(string path)
+    {
+        try
+        {
+            ClearMediaError();
+            await OpenVideoFileAsync(path);
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex, "Failed to open video");
+        }
+    }
+
+    internal async Task UseDroppedScriptAsync(string path)
+    {
+        try { await UseScriptAsync(path); }
+        catch (Exception ex) { ShowError(ex, "Failed to open script"); }
     }
 
     [RelayCommand]

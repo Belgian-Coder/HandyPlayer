@@ -413,24 +413,72 @@ public partial class LibraryViewModel : ObservableObject
         try
         {
             var path = await PickFolderAsync(window);
-            if (path != null)
-            {
-                var rootId = await _dispatcher.SendAsync(new AddLibraryRootCommand(path));
-                if (IsScanning)
-                {
-                    // The running scan can have read the list of folders before this one was in it.
-                    _waitingRoots.Enqueue(rootId);
-                    await LoadAsync();
-                    StatusText = "Folder added. It is scanned after this scan.";
-                }
-                else await ScanRoot(rootId);
-            }
+            if (path != null) await AddFolderAsync(path);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to add library root");
             StatusText = $"Could not add the folder: {ex.Message}";
         }
+    }
+
+    /// <summary>A folder that the user picked, or dropped on the window.</summary>
+    internal async Task AddFolderAsync(string path)
+    {
+        try
+        {
+            var rootId = await _dispatcher.SendAsync(new AddLibraryRootCommand(path));
+            if (IsScanning)
+            {
+                // The running scan can have read the list of folders before this one was in it.
+                _waitingRoots.Enqueue(rootId);
+                await LoadAsync();
+                StatusText = "Folder added. It is scanned after this scan.";
+            }
+            else await ScanRoot(rootId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to add library root");
+            StatusText = $"Could not add the folder: {ex.Message}";
+        }
+    }
+
+    public Action<ProcessStartInfo> StartProcess { get; set; } = info => Process.Start(info)?.Dispose();
+
+    [RelayCommand]
+    private async Task ShowInFolder(LibraryItemViewModel? item)
+    {
+        if (item == null) return;
+        var path = item.MediaItem.FullPath;
+        try
+        {
+            // Not on the window's thread: a drive that is away can take long to answer.
+            if (!await Task.Run(() => File.Exists(path)))
+            {
+                StatusText = "The file is not there. Its drive may not be connected.";
+                return;
+            }
+            StartProcess(FileManagerFor(path));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to show the file in its folder");
+            StatusText = $"Could not open the folder: {ex.Message}";
+        }
+    }
+
+    /// <summary>Explorer and Finder select the file; other systems open its folder.</summary>
+    internal static ProcessStartInfo FileManagerFor(string path)
+    {
+        // Explorer reads its own command line: the quotes go around the path only.
+        if (OperatingSystem.IsWindows())
+            return new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{path}\"");
+        var mac = OperatingSystem.IsMacOS();
+        var info = new ProcessStartInfo(mac ? "open" : "xdg-open");
+        if (mac) info.ArgumentList.Add("-R");
+        info.ArgumentList.Add(mac ? path : Path.GetDirectoryName(path)!);
+        return info;
     }
 
     [RelayCommand]

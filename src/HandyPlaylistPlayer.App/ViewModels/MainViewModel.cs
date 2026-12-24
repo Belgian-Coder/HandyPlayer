@@ -71,6 +71,34 @@ public partial class MainViewModel : ObservableObject
 
     public PlayerViewModel Player => _playerViewModel;
 
+    /// <summary>
+    /// What was dropped on the window, as with the buttons: folders go to the library, else the first video opens,
+    /// else the first script is used for the open video.
+    /// </summary>
+    internal async Task OpenDroppedAsync(IReadOnlyList<(string Path, bool IsFolder)> items)
+    {
+        var folders = items.Where(i => i.IsFolder).Select(i => i.Path).ToList();
+        if (folders.Count > 0)
+        {
+            SelectedNavIndex = 1;
+            foreach (var folder in folders) await _libraryViewModel.AddFolderAsync(folder);
+            return;
+        }
+        var video = items.FirstOrDefault(i => IsVideo(i.Path)).Path;
+        var script = items.FirstOrDefault(i => IsScript(i.Path)).Path;
+        if (video == null && script == null) return;
+        SelectedNavIndex = 0; // before the video opens: it plays only where it is seen
+        if (video != null) await _playerViewModel.OpenDroppedVideoAsync(video);
+        else await _playerViewModel.UseDroppedScriptAsync(script!);
+    }
+
+    internal static bool CanDrop(string path, bool isFolder) => isFolder || IsVideo(path) || IsScript(path);
+
+    private static bool IsVideo(string path) =>
+        Core.Services.LibraryIndexer.VideoTypes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsScript(string path) => path.EndsWith(".funscript", StringComparison.OrdinalIgnoreCase);
+
     public MainViewModel(
         PlayerViewModel playerViewModel,
         LibraryViewModel libraryViewModel,
