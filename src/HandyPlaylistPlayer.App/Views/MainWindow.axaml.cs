@@ -50,6 +50,7 @@ public partial class MainWindow : Window
     {
         if (!e.DataTransfer.Contains(DataFormat.File) || DataContext is not MainViewModel vm) return;
         e.Handled = true;
+        if (OwnedWindows.Count > 0) return; // a question is open: nothing starts behind it
         var files = DroppedFiles(e);
         if (files.Count > 0) await vm.OpenDroppedAsync(files);
     }

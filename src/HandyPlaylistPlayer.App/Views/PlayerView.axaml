@@ -30,7 +30,7 @@
         <!-- Bottom bar — hidden in fullscreen -->
         <Border DockPanel.Dock="Bottom" Padding="8,4,8,6"
                 IsVisible="{Binding !IsFullscreen}">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <WrapPanel Grid.Column="0" ItemSpacing="8" LineSpacing="4" VerticalAlignment="Center">
                     <Button Command="{Binding OpenVideoCommand}"
                             CommandParameter="{Binding $parent[Window]}"

@@ -69,7 +69,7 @@ No plans on maintaining this applicatino in the future, feel free to adapt and r
 - Per-root scan status tracking
 - Double-click any item to play
 - Right-click context menu: play, mark watched/unwatched, show in folder, delete from disk
-- Drop a video or script on the window to open it, or a folder to add it to the library
+- Drop a video or script on the window to open it, or a folder to add it to the library (on Windows not onto a video that is showing)
 - **Multi-select** — Checkbox selection for bulk operations (add to queue, mark watched/unwatched, delete)
 - **Grid view** — toggle between list view and card-style grid view with file metadata
 - **Script preview** — Funscript heatmap shown when selecting a paired item in the library

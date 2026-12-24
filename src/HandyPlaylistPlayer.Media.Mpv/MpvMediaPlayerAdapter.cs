@@ -83,6 +83,8 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
     public string DetectedHwDecoder { get; private set; } = "Unknown";
 
+    internal string? Option(string name) => MpvInterop.GetPropertyString(_mpv, "options/" + name);
+
     /// <summary>True on macOS where we use mpv's render API (vo=libmpv) instead of --wid.</summary>
     public bool UseSoftwareRendering { get; }
 
@@ -111,6 +113,8 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
         MpvInterop.SetOptionString(_mpv, "hr-seek",               "yes");   // accurate seeks
         MpvInterop.SetOptionString(_mpv, "input-default-bindings","no");
         MpvInterop.SetOptionString(_mpv, "input-vo-keyboard",     "no");
+        // mpv's own window must not load a dropped file: the app would not know, and the old script would go on.
+        MpvInterop.SetOptionString(_mpv, "drag-and-drop",         "no");
         MpvInterop.SetOptionString(_mpv, "osc",                   "no");    // no on-screen controls
         MpvInterop.SetOptionString(_mpv, "osd-level",             "0");     // no OSD
         MpvInterop.SetOptionString(_mpv, "terminal",              "no");

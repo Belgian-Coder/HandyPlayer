@@ -1079,7 +1079,7 @@ public partial class PlayerViewModel : ObservableObject
         CurrentScriptPath = script.FullPath;
     }
 
-    internal async Task OpenVideoFileAsync(string videoPath)
+    internal async Task OpenVideoFileAsync(string videoPath, string? chosenScript = null)
     {
         var (stops, load) = (_coordinator.StopCount, _loadVersion);
         QueueItem item;
@@ -1088,6 +1088,9 @@ public partial class PlayerViewModel : ObservableObject
         finally { _videoLookups--; }
         // Stopped, or another video chosen, while a slow drive looked for the file.
         if (_coordinator.StopCount != stops || _loadVersion != load) return;
+        // A script that was dropped with the video goes before the one that is beside it or in the library.
+        if (chosenScript != null && !string.Equals(item.Script?.FullPath, chosenScript, StringComparison.OrdinalIgnoreCase))
+            item.Script = new MediaItem { FullPath = chosenScript, Filename = Path.GetFileName(chosenScript), Extension = ".funscript", IsScript = true };
         OverrideControls.ApplyPlaylistPreset(null);
         _queue.Clear();
         if (!IsVideoVisible) LoadNextItemPaused = true; // left for another page: nothing starts unseen
@@ -1166,12 +1169,12 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     /// <summary>A video that the user chose with Open Video, or dropped on the window.</summary>
-    internal async Task OpenDroppedVideoAsync(string path)
+    internal async Task OpenDroppedVideoAsync(string path, string? scriptPath = null)
     {
         try
         {
             ClearMediaError();
-            await OpenVideoFileAsync(path);
+            await OpenVideoFileAsync(path, scriptPath);
         }
         catch (Exception ex)
         {

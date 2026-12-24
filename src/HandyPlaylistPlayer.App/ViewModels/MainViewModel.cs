@@ -72,15 +72,15 @@ public partial class MainViewModel : ObservableObject
     public PlayerViewModel Player => _playerViewModel;
 
     /// <summary>
-    /// What was dropped on the window, as with the buttons: folders go to the library, else the first video opens,
-    /// else the first script is used for the open video.
+    /// What was dropped on the window, as with the buttons: folders go to the library, else the first video opens (with a script that was
+    /// dropped with it), else the first script is used for the open video.
     /// </summary>
     internal async Task OpenDroppedAsync(IReadOnlyList<(string Path, bool IsFolder)> items)
     {
         var folders = items.Where(i => i.IsFolder).Select(i => i.Path).ToList();
         if (folders.Count > 0)
         {
-            if (IsFullscreen) ToggleFullscreen(); // full screen shows the player only
+            if (IsFullscreen) LeaveFullscreen?.Invoke(); // full screen shows the player only
             SelectedNavIndex = 1;
             foreach (var folder in folders) await _libraryViewModel.AddFolderAsync(folder);
             return;
@@ -89,7 +89,7 @@ public partial class MainViewModel : ObservableObject
         var script = items.FirstOrDefault(i => IsScript(i.Path)).Path;
         if (video == null && script == null) return;
         SelectedNavIndex = 0; // before the video opens: it plays only where it is seen
-        if (video != null) await _playerViewModel.OpenDroppedVideoAsync(video);
+        if (video != null) await _playerViewModel.OpenDroppedVideoAsync(video, script);
         else await _playerViewModel.UseDroppedScriptAsync(script!);
     }
 

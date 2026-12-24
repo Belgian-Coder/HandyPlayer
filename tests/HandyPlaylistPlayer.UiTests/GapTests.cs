@@ -24,13 +24,14 @@ public sealed class GapTests(UiFixture ui)
         var library = d.Service<LibraryViewModel>();
 
         await d.ClickAsync("Nav.NowPlaying");
-        main.ToggleFullscreenCommand.Execute(null);
+        d.Window.SetFullscreen(main, true); // the window too, as F11 does
         UiDriver.Pump();
 
         await DropAsync(d, await d.Window.StorageProvider.TryGetFolderFromPathAsync(folder));
         await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == "dropfolder" && i.IsPaired),
             "the dropped folder is in the library");
         Assert.False(main.IsFullscreen);
+        Assert.NotEqual(WindowState.FullScreen, d.Window.WindowState);
         Assert.Equal(1, main.SelectedNavIndex);
 
         var started = new List<ProcessStartInfo>();
@@ -72,13 +73,24 @@ public sealed class GapTests(UiFixture ui)
         await player.ConnectDeviceCommand.ExecuteAsync(null);
         if (player.IsDeviceConnected) Assert.Equal(player.DeviceStatus, player.DeviceLine);
         await coordinator.EmergencyStopAsync();
+
+        // A script that is dropped with its video goes before the one beside it.
+        var other = Path.Combine(folder, "other.funscript");
+        File.Copy(Path.Combine(folder, "dropvideo.funscript"), other);
+        await DropAsync(d, await d.Window.StorageProvider.TryGetFileFromPathAsync(video),
+            await d.Window.StorageProvider.TryGetFileFromPathAsync(other));
+        await d.WaitUntilAsync(() => player.CurrentScriptPath == other, "the dropped script is in use");
+        await coordinator.EmergencyStopAsync();
     });
 
-    private static async Task DropAsync(UiDriver d, IStorageItem? item)
+    private static async Task DropAsync(UiDriver d, params IStorageItem?[] items)
     {
-        Assert.NotNull(item);
         var data = new DataTransfer();
-        data.Add(DataTransferItem.CreateFile(item));
+        foreach (var item in items)
+        {
+            Assert.NotNull(item);
+            data.Add(DataTransferItem.CreateFile(item));
+        }
         var middle = new Point(d.Window.Bounds.Width / 2, d.Window.Bounds.Height / 2);
         foreach (var step in new[] { Avalonia.Input.Raw.RawDragEventType.DragEnter, Avalonia.Input.Raw.RawDragEventType.DragOver, Avalonia.Input.Raw.RawDragEventType.Drop })
         {
