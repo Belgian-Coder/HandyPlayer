@@ -85,7 +85,8 @@
             <!-- Recent playback history -->
             <TextBlock Text="Recent Playback" FontSize="{StaticResource FontSizeSubtitle}" FontWeight="SemiBold" />
             <TextBlock Text="Nothing yet. A video appears here after you watched it." IsVisible="{Binding HasNoHistory}" Opacity="0.7" />
-            <DataGrid ItemsSource="{Binding RecentHistory}" IsVisible="{Binding HasHistory}"
+            <TextBlock Text="Double-click a video, or press Enter, to play it again." IsVisible="{Binding HasHistory}" Opacity="0.7" FontSize="{StaticResource FontSizeSmall}" />
+            <DataGrid x:Name="HistoryGrid" ItemsSource="{Binding RecentHistory}" IsVisible="{Binding HasHistory}"
                       AutoGenerateColumns="False" IsReadOnly="True"
                       GridLinesVisibility="Horizontal"
                       MaxHeight="400">

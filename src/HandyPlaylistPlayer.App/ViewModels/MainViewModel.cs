@@ -104,6 +104,7 @@ public partial class MainViewModel : ObservableObject
             SelectedNavIndex = 1;
         };
         _libraryViewModel.OnPlaybackStarted = () => SelectedNavIndex = 0;
+        if (statsViewModel != null) statsViewModel.PlayRequested = video => _libraryViewModel.PlayVideoAsync(video); // null in some tests
         _libraryViewModel.OnPlaylistEnds = () => _playerViewModel.OverrideControls.ApplyPlaylistPreset(null);
         _playerViewModel.OnConnectionKeyMissing = () =>
         {

@@ -35,6 +35,31 @@ public partial class StatsViewModel : ObservableObject
 
     public ObservableCollection<PlaybackHistoryEntry> RecentHistory { get; } = [];
 
+    /// <summary>Set by the main window: plays the video and shows it.</summary>
+    public Func<MediaItem, Task>? PlayRequested { get; set; }
+
+    [RelayCommand]
+    private async Task PlayAgain(PlaybackHistoryEntry? entry)
+    {
+        if (entry == null || PlayRequested == null) return;
+        try
+        {
+            var video = await Task.Run(() => _mediaFileRepo.GetByIdAsync(entry.MediaFileId));
+            if (video is null or { MissingSince: not null })
+            {
+                ErrorText = $"'{entry.Filename}' is not in the library anymore.";
+                return;
+            }
+            ErrorText = null;
+            await PlayRequested(video);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to play a video from the history");
+            ErrorText = $"'{entry.Filename}' could not be played: {ex.Message}";
+        }
+    }
+
     public StatsViewModel(
         IMediaFileRepository mediaFileRepo,
         IPairingRepository pairingRepo,

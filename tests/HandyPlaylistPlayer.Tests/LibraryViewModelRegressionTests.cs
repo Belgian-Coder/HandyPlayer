@@ -1726,6 +1726,27 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
     }
 
     [Fact]
+    public void Statistics_PlaysAVideoFromItsHistory_AndSaysWhenItIsGone()
+    {
+        _avalonia.RunOnUiThread(() =>
+        {
+            var media = Substitute.For<IMediaFileRepository>();
+            media.GetByIdAsync(1).Returns(new MediaItem { Id = 1 });
+            media.GetByIdAsync(2).Returns(new MediaItem { Id = 2, MissingSince = DateTime.UtcNow });
+            var vm = new StatsViewModel(media, Substitute.For<IPairingRepository>(), Substitute.For<IPlaybackHistoryRepository>(),
+                Substitute.For<IPlaylistRepository>(), NullLogger<StatsViewModel>.Instance);
+            var played = new List<int>();
+            vm.PlayRequested = video => { played.Add(video.Id); return Task.CompletedTask; };
+
+            WaitFor(vm.PlayAgainCommand.ExecuteAsync(new PlaybackHistoryEntry { MediaFileId = 1, Filename = "a" }));
+            WaitFor(vm.PlayAgainCommand.ExecuteAsync(new PlaybackHistoryEntry { MediaFileId = 2, Filename = "b" }));
+
+            Assert.Equal([1], played);
+            Assert.Contains("'b' is not in the library", vm.ErrorText);
+        });
+    }
+
+    [Fact]
     public void QueuePanel_PlayNext_FromBeforeCurrent_AndWhenCurrentIsLast()
     {
         _avalonia.RunOnUiThread(() =>

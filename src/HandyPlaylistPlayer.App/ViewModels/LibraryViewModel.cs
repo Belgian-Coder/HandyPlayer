@@ -457,19 +457,22 @@ public partial class LibraryViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task PlayItem(LibraryItemViewModel item)
+    private Task PlayItem(LibraryItemViewModel item) => PlayVideoAsync(item.MediaItem, item.IsPaired);
+
+    /// <summary>Plays this video alone, with its script when it has one.</summary>
+    public async Task PlayVideoAsync(MediaItem video, bool paired = true)
     {
         var stops = _coordinator.StopCount;
         // Look up paired script for this video
         MediaItem? script = null;
-        if (item.IsPaired)
+        if (paired)
         {
-            try { script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(item.MediaItem.Id)); }
+            try { script = await _dispatcher.QueryAsync(new FindScriptForVideoQuery(video.Id)); }
             catch (Exception ex) { _logger.LogWarning(ex, "Failed to find script for video"); }
         }
 
         if (_coordinator.StopCount != stops) return; // stopped meanwhile
-        var queueItem = new QueueItem { Video = item.MediaItem, Script = script };
+        var queueItem = new QueueItem { Video = video, Script = script };
         OnPlaylistEnds?.Invoke();
         _queue.Clear();
         _queue.Enqueue([queueItem]);
