@@ -1,3 +1,13 @@
+# HandyPlayer 1.1.26
+
+## New in 1.1.26
+
+- Double-click a video under Recent Playback, or press Enter, to play it again.
+- With Intiface/HDSP, Pause and Stop move the device down at once, also when the video player is slow.
+- Choosing a script or saving an offset no longer freezes the window during a library scan.
+
+Not tried on a real device.
+
 # HandyPlayer 1.1.25
 
 ## New in 1.1.25
