@@ -94,7 +94,11 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
         return result;
     }
 
-    public async Task UpsertAsync(int videoFileId, int scriptFileId, bool isManual, double confidence = 1.0)
+    // The window asks for these two: in the write queue they do not hold it up while a scan has the database.
+    public Task UpsertAsync(int videoFileId, int scriptFileId, bool isManual, double confidence = 1.0) =>
+        config.Writes.Run(() => UpsertNowAsync(videoFileId, scriptFileId, isManual, confidence));
+
+    private async Task UpsertNowAsync(int videoFileId, int scriptFileId, bool isManual, double confidence)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
@@ -120,6 +124,13 @@ public class PairingRepository(DatabaseConfig config) : HandyPlaylistPlayer.Core
     }
 
     public async Task<bool> UpdateOffsetAsync(int videoFileId, int scriptFileId, int offsetMs)
+    {
+        var found = false;
+        await config.Writes.Run(async () => found = await UpdateOffsetNowAsync(videoFileId, scriptFileId, offsetMs)).ConfigureAwait(false);
+        return found;
+    }
+
+    private async Task<bool> UpdateOffsetNowAsync(int videoFileId, int scriptFileId, int offsetMs)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();

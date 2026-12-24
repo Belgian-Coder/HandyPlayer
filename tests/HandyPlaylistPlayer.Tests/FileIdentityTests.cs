@@ -173,6 +173,28 @@ public sealed class FileIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task APairingWrite_DoesNotHoldUpItsCaller_WhileTheDatabaseIsBusy()
+    {
+        Write("a.funscript", "{}", 6);
+        await Two();
+        var video = (await _media.GetByPathAsync(At("a.mp4")))!.Id;
+        var script = (await _media.GetByPathAsync(At("a.funscript")))!.Id;
+        var config = new DatabaseConfig(Path.Combine(_dir, "library.db"));
+        var pairings = new PairingRepository(config);
+        await using var scan = new SqliteConnection(config.ConnectionString);
+        await scan.OpenAsync(TestContext.Current.CancellationToken);
+        var busy = scan.BeginTransaction(deferred: false);
+
+        var chosen = pairings.UpsertAsync(video, script, isManual: true);
+        var saved = pairings.UpdateOffsetAsync(video, script, 40);
+
+        Assert.False(chosen.IsCompleted); // the caller is back while the database is still taken
+        await busy.RollbackAsync(TestContext.Current.CancellationToken);
+        await chosen;
+        Assert.True(await saved);
+    }
+
+    [Fact]
     public async Task ACopy_LeavesTheDataWithTheOriginal()
     {
         await Two();
