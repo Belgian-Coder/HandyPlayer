@@ -123,29 +123,36 @@ public class LibraryIndexer(
     {
         var files = deferred.Concat(held).ToList();
         var changed = deferred.Where(f => before.RowAt.ContainsKey(f.FullPath)).Select(f => f.FullPath).ToHashSet(StringComparer.Ordinal);
-        var moves = new List<(int Id, MediaItem To)>();
-        foreach (var file in files.Where(f => !f.IsScript))
-        {
-            if (OnlyRowOf(before, files, file) is not { } row) continue;
-            // A plain rename is left to the passes below. A folder that was not read says nothing about its videos.
-            if (!changed.Contains(file.FullPath) && !changed.Contains(row.FullPath)) continue;
-            if (scanned.Find(s => s.Root.Id == row.LibraryRootId) is not { } read) continue;
-            if (!changed.Contains(row.FullPath) && !IsSeenToBeGone(read, row.FullPath)) continue;
-            moves.Add((row.Id, file));
-        }
-        KeepWhatCannotBeLeft(moves, before, files);
-        if (moves.Count == 0) return;
 
-        var paired = await mediaRepo.GetPairedScriptIdsAsync([.. moves.Select(m => m.Id)]);
-        var scripts = new List<(int Id, MediaItem To)>();
-        foreach (var file in files.Where(f => f.IsScript))
+        // A plain rename is left to the passes below. A folder that was not read says nothing about its files.
+        (int Id, MediaItem To)? MoveOf(MediaItem file)
         {
-            // Only when another content is at the script's path now: a plain rename is left to the passes below.
-            if (OnlyRowOf(before, files, file) is { } row && paired.Contains(row.Id) && changed.Contains(row.FullPath))
-                scripts.Add((row.Id, file));
+            if (OnlyRowOf(before, files, file) is not { } row) return null;
+            if (!changed.Contains(file.FullPath) && !changed.Contains(row.FullPath)) return null;
+            if (scanned.Find(s => s.Root.Id == row.LibraryRootId) is not { } read) return null;
+            return changed.Contains(row.FullPath) || IsSeenToBeGone(read, row.FullPath) ? (row.Id, file) : null;
         }
-        KeepWhatCannotBeLeft(scripts, before, files);
-        moves.AddRange(scripts);
+
+        var videos = files.Where(f => !f.IsScript).Select(MoveOf).OfType<(int Id, MediaItem To)>().ToList();
+        KeepWhatCannotBeLeft(videos, before, files);
+        if (videos.Count == 0) return;
+
+        var pairs = await mediaRepo.GetPairedScriptsAsync([.. videos.Select(m => m.Id)]);
+        var scriptRows = before.RowAt.Values.Where(r => r.IsScript).ToDictionary(r => r.Id);
+        var candidates = files.Where(f => f.IsScript).Select(MoveOf).OfType<(int Id, MediaItem To)>().ToList();
+        List<(int Id, MediaItem To)> scripts;
+        do
+        {
+            // A script goes along only to the new name of its video: a backup of a replaced script has another name.
+            scripts = candidates.Where(s => pairs.Any(p => p.ScriptId == s.Id && videos.Any(v => v.Id == p.VideoId && Stem(v.To) == Stem(s.To)))).ToList();
+            KeepWhatCannotBeLeft(scripts, before, files);
+            KeepWhatCannotBeLeft(videos, before, files);
+        }
+        // A video stays when the content of its script is at another path and cannot go there: it would get another script.
+        while (videos.RemoveAll(v => pairs.Any(p => p.VideoId == v.Id && scriptRows.TryGetValue(p.ScriptId, out var script)
+            && changed.Contains(script.FullPath) && files.Any(f => SameContent(f, script)) && scripts.All(s => s.Id != script.Id))) > 0);
+        if (videos.Count == 0) return;
+        List<(int Id, MediaItem To)> moves = [.. videos, .. scripts];
 
         await mediaRepo.MoveAsync(moves, []);
         var moved = moves.Select(m => m.To).ToHashSet();
@@ -153,6 +160,8 @@ public class LibraryIndexer(
         held.RemoveAll(moved.Contains);
         logger.LogInformation("{Count} files are at another path; their data went with them", moves.Count);
     }
+
+    private string Stem(MediaItem file) => fileSystem.Path.GetFileNameWithoutExtension(file.FullPath).ToUpperInvariant();
 
     /// <summary>The one row whose content this file is, at another path. An old missing row does not count while a
     /// present one has the content. Null when rows or files are not unique.</summary>

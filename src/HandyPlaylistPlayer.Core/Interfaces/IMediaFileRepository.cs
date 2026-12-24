@@ -36,6 +36,6 @@ public interface IMediaFileRepository
     /// For files with another name or folder, all of them or none: a row gets the new path, or its data goes to the row
     /// that is there already.
     /// </summary>
-    Task<HashSet<int>> GetPairedScriptIdsAsync(IReadOnlyCollection<int> videoIds);
+    Task<List<(int VideoId, int ScriptId)>> GetPairedScriptsAsync(IReadOnlyCollection<int> videoIds);
     Task MoveAsync(IReadOnlyCollection<(int Id, MediaItem To)> renamed, IReadOnlyCollection<(int Id, int TargetId)> merged);
 }

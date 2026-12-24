@@ -391,16 +391,16 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
 
     public Task MergeIntoAsync(int id, int targetId) => MoveAsync([], [(id, targetId)]);
 
-    public async Task<HashSet<int>> GetPairedScriptIdsAsync(IReadOnlyCollection<int> videoIds)
+    public async Task<List<(int VideoId, int ScriptId)>> GetPairedScriptsAsync(IReadOnlyCollection<int> videoIds)
     {
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"SELECT script_file_id FROM pairings WHERE video_file_id IN ({string.Join(',', videoIds)})";
+        cmd.CommandText = $"SELECT video_file_id, script_file_id FROM pairings WHERE video_file_id IN ({string.Join(',', videoIds)})";
         await using var reader = await cmd.ExecuteReaderAsync();
-        var ids = new HashSet<int>();
-        while (await reader.ReadAsync()) ids.Add(reader.GetInt32(0));
-        return ids;
+        var pairs = new List<(int, int)>();
+        while (await reader.ReadAsync()) pairs.Add((reader.GetInt32(0), reader.GetInt32(1)));
+        return pairs;
     }
 
     public async Task MoveAsync(IReadOnlyCollection<(int Id, MediaItem To)> renamed, IReadOnlyCollection<(int Id, int TargetId)> merged)

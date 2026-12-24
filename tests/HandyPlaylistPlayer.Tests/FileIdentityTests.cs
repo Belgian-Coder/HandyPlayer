@@ -294,6 +294,51 @@ public sealed class FileIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AChainOfRenames_TakesEveryScriptAlong()
+    {
+        await TwoWithScripts();
+        Move("b.mp4", "c.mp4");
+        Move("b.funscript", "c.funscript");
+        Move("a.mp4", "b.mp4");
+        Move("a.funscript", "b.funscript");
+
+        await Scan();
+
+        Assert.Equal(1, await Place(At("b.mp4")));
+        Assert.Equal(("b.funscript", 10), await PairOf("b.mp4"));
+        Assert.Equal(("c.funscript", 20), await PairOf("c.mp4"));
+    }
+
+    [Fact]
+    public async Task ASwapWhoseScriptHasATwin_MovesNoVideo()
+    {
+        await TwoWithScripts();
+        File.Copy(At("a.funscript"), At("copy.funscript"));
+        await Scan();
+        Swap("a.mp4", "b.mp4");
+        Swap("a.funscript", "b.funscript");
+
+        await Scan();
+
+        Assert.Equal(1, await Place(At("a.mp4")));
+        Assert.Equal(2, await Place(At("b.mp4")));
+    }
+
+    [Fact]
+    public async Task AReplacedScriptDoesNotFollowItsBackup_AlsoWhenVideosSwap()
+    {
+        await TwoWithScripts();
+        Swap("a.mp4", "b.mp4");
+        Move("a.funscript", "a.old.funscript");
+        Write("a.funscript", "{ \"better\": 1 }", 9);
+        var id = await Id("a.funscript");
+
+        await Scan();
+
+        Assert.Equal(id, await Id("a.funscript"));
+    }
+
+    [Fact]
     public async Task AnOldMissingRowWithTheSameContent_DoesNotBlockTheFollow()
     {
         Write("gone.mp4", "first", 1);
