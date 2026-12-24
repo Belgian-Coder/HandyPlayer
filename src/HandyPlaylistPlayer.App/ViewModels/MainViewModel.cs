@@ -80,6 +80,7 @@ public partial class MainViewModel : ObservableObject
         var folders = items.Where(i => i.IsFolder).Select(i => i.Path).ToList();
         if (folders.Count > 0)
         {
+            if (IsFullscreen) ToggleFullscreen(); // full screen shows the player only
             SelectedNavIndex = 1;
             foreach (var folder in folders) await _libraryViewModel.AddFolderAsync(folder);
             return;

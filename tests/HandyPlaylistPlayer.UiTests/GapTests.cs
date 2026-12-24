@@ -23,9 +23,14 @@ public sealed class GapTests(UiFixture ui)
         var main = (MainViewModel)d.Window.DataContext!;
         var library = d.Service<LibraryViewModel>();
 
+        await d.ClickAsync("Nav.NowPlaying");
+        main.ToggleFullscreenCommand.Execute(null);
+        UiDriver.Pump();
+
         await DropAsync(d, await d.Window.StorageProvider.TryGetFolderFromPathAsync(folder));
         await d.WaitUntilAsync(() => library.Items.Any(i => i.MediaItem.Filename == "dropfolder" && i.IsPaired),
             "the dropped folder is in the library");
+        Assert.False(main.IsFullscreen);
         Assert.Equal(1, main.SelectedNavIndex);
 
         var started = new List<ProcessStartInfo>();
