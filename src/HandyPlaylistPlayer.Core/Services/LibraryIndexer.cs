@@ -124,33 +124,44 @@ public class LibraryIndexer(
         var files = deferred.Concat(held).ToList();
         var changed = deferred.Where(f => before.RowAt.ContainsKey(f.FullPath)).Select(f => f.FullPath).ToHashSet(StringComparer.Ordinal);
 
-        // A plain rename is left to the passes below. A folder that was not read says nothing about its files.
+        // A folder that was not read says nothing about its files.
         (int Id, MediaItem To)? MoveOf(MediaItem file)
         {
             if (OnlyRowOf(before, files, file) is not { } row) return null;
-            if (!changed.Contains(file.FullPath) && !changed.Contains(row.FullPath)) return null;
             if (scanned.Find(s => s.Root.Id == row.LibraryRootId) is not { } read) return null;
             return changed.Contains(row.FullPath) || IsSeenToBeGone(read, row.FullPath) ? (row.Id, file) : null;
         }
 
-        var videos = files.Where(f => !f.IsScript).Select(MoveOf).OfType<(int Id, MediaItem To)>().ToList();
-        KeepWhatCannotBeLeft(videos, before, files);
+        var found = files.Select(f => (Move: MoveOf(f), f.IsScript)).Where(m => m.Move != null).Select(m => (m.Move!.Value.Id, m.Move.Value.To, m.IsScript)).ToList();
+        var videos = found.Where(m => !m.IsScript).Select(m => (m.Id, m.To)).ToList();
         if (videos.Count == 0) return;
 
         var pairs = await mediaRepo.GetPairedScriptsAsync([.. videos.Select(m => m.Id)]);
         var scriptRows = before.RowAt.Values.Where(r => r.IsScript).ToDictionary(r => r.Id);
-        var candidates = files.Where(f => f.IsScript).Select(MoveOf).OfType<(int Id, MediaItem To)>().ToList();
+        IEnumerable<MediaItem> ScriptsOf(int videoId) =>
+            pairs.Where(p => p.VideoId == videoId && scriptRows.ContainsKey(p.ScriptId)).Select(p => scriptRows[p.ScriptId]);
+        var pathsOf = before.RowAt.Values.ToDictionary(r => r.Id, r => r.FullPath);
+        // A plain rename is left to the passes below, unless another file took the name of the video's script.
+        videos.RemoveAll(v => !changed.Contains(v.To.FullPath) && !(pathsOf.TryGetValue(v.Id, out var old) && changed.Contains(old))
+            && !ScriptsOf(v.Id).Any(s => changed.Contains(s.FullPath)));
+
         List<(int Id, MediaItem To)> scripts;
         do
         {
-            // A script goes along only to the new name of its video: a backup of a replaced script has another name.
-            scripts = candidates.Where(s => pairs.Any(p => p.ScriptId == s.Id && videos.Any(v => v.Id == p.VideoId && Stem(v.To) == Stem(s.To)))).ToList();
-            KeepWhatCannotBeLeft(scripts, before, files);
             KeepWhatCannotBeLeft(videos, before, files);
+            var moving = videos.Select(v => v.Id).ToHashSet();
+            // A script goes along only to the new name of its video (a backup of a replaced script has another one), and
+            // only when no video that stays uses it too.
+            scripts = found.Where(s => s.IsScript && pairs.Any(p => p.ScriptId == s.Id)
+                    && pairs.Where(p => p.ScriptId == s.Id).All(p => moving.Contains(p.VideoId))
+                    && videos.Any(v => Stem(v.To) == Stem(s.To) && pairs.Any(p => p.ScriptId == s.Id && p.VideoId == v.Id)))
+                .Select(s => (s.Id, s.To)).ToList();
+            KeepWhatCannotBeLeft(scripts, before, files);
         }
-        // A video stays when the content of its script is at another path and cannot go there: it would get another script.
-        while (videos.RemoveAll(v => pairs.Any(p => p.VideoId == v.Id && scriptRows.TryGetValue(p.ScriptId, out var script)
-            && changed.Contains(script.FullPath) && files.Any(f => SameContent(f, script)) && scripts.All(s => s.Id != script.Id))) > 0);
+        // A video stays when its script cannot go with it and would be another one: its content is at another path,
+        // or its folder cannot be read now.
+        while (videos.RemoveAll(v => ScriptsOf(v.Id).Any(script => scripts.All(s => s.Id != script.Id)
+            && (changed.Contains(script.FullPath) ? files.Any(f => SameContent(f, script)) : !IsReachable(script)))) > 0);
         if (videos.Count == 0) return;
         List<(int Id, MediaItem To)> moves = [.. videos, .. scripts];
 
@@ -160,6 +171,9 @@ public class LibraryIndexer(
         held.RemoveAll(moved.Contains);
         logger.LogInformation("{Count} files are at another path; their data went with them", moves.Count);
     }
+
+    private bool IsReachable(MediaItem script) => fileSystem.File.Exists(script.FullPath)
+        || fileSystem.Directory.Exists(fileSystem.Path.GetDirectoryName(script.FullPath));
 
     private string Stem(MediaItem file) => fileSystem.Path.GetFileNameWithoutExtension(file.FullPath).ToUpperInvariant();
 

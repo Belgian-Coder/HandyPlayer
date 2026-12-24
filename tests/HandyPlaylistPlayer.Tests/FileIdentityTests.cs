@@ -339,6 +339,52 @@ public sealed class FileIdentityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASwapWhileTheScriptsFolderIsAway_MovesNoVideo()
+    {
+        Directory.CreateDirectory(At("scripts", ""));
+        await _roots.AddAsync(At("scripts", ""));
+        Write("scripts", "a.funscript", "{}", 6);
+        await Two();
+        await Pairings().UpsertAsync(await Id("a.mp4"), (await _media.GetByPathAsync(At("scripts", "a.funscript")))!.Id, isManual: true);
+        Directory.Move(At("scripts", ""), At("away", ""));
+        Swap("a.mp4", "b.mp4");
+
+        await Scan();
+
+        Assert.Equal(1, await Place(At("a.mp4")));
+    }
+
+    [Fact]
+    public async Task AScriptSharedWithAVideoThatStays_StaysToo()
+    {
+        await TwoWithScripts();
+        Write("c.mp4", "third video, the longest one", 3);
+        await Scan();
+        await Pair("c.mp4", "a.funscript", 30);
+        Swap("a.mp4", "b.mp4");
+        Move("a.funscript", "old.funscript");
+        Write("a.funscript", "{ \"better\": 1 }", 9);
+
+        await Scan();
+
+        Assert.Equal(("a.funscript", 30), await PairOf("c.mp4"));
+    }
+
+    [Fact]
+    public async Task ARenameWhoseOldScriptNameIsReused_TakesItsScriptAlong()
+    {
+        await TwoWithScripts();
+        Move("a.mp4", "old.mp4");
+        Move("a.funscript", "old.funscript");
+        Write("a.funscript", "{ \"new\": 1 }", 9);
+
+        await Scan();
+
+        Assert.Equal(1, await Place(At("old.mp4")));
+        Assert.Equal(("old.funscript", 10), await PairOf("old.mp4"));
+    }
+
+    [Fact]
     public async Task AnOldMissingRowWithTheSameContent_DoesNotBlockTheFollow()
     {
         Write("gone.mp4", "first", 1);

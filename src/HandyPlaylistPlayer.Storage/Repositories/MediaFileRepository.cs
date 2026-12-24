@@ -396,7 +396,8 @@ public class MediaFileRepository(DatabaseConfig config) : HandyPlaylistPlayer.Co
         await using var conn = new SqliteConnection(config.ConnectionString);
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = $"SELECT video_file_id, script_file_id FROM pairings WHERE video_file_id IN ({string.Join(',', videoIds)})";
+        cmd.CommandText = $"SELECT video_file_id, script_file_id FROM pairings WHERE script_file_id IN " +
+            $"(SELECT script_file_id FROM pairings WHERE video_file_id IN ({string.Join(',', videoIds)}))";
         await using var reader = await cmd.ExecuteReaderAsync();
         var pairs = new List<(int, int)>();
         while (await reader.ReadAsync()) pairs.Add((reader.GetInt32(0), reader.GetInt32(1)));
