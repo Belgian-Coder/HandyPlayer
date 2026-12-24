@@ -243,6 +243,53 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await Done(open);
     }
 
+    /// <summary>The next video waits for the database: a script dropped then went to the video that was left.</summary>
+    [Fact]
+    public async Task UseScript_WhileTheNextVideoLoads_LeavesTheLastOne()
+    {
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        avalonia.RunOnUiThread(() => { queue.Enqueue([Item(1), Item(2)]); queue.JumpTo(0); });
+        await LoadSent();
+        await Pump();
+        _dispatcher.ClearReceivedCalls();
+        var slow = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.QueryAsync(Arg.Is<GetSettingQuery>(q => q.Key == SettingKeys.SaveLastPosition), Arg.Any<CancellationToken>())
+            .Returns(slow.Task);
+        avalonia.RunOnUiThread(() => queue.JumpTo(1));
+        await Pump();
+        var use = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => use = _player.UseScriptAsync("/s/new.funscript"));
+        await Done(use);
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<LoadMediaCommand>(), Arg.Any<CancellationToken>());
+        Assert.Contains("still opening", _player.ErrorText);
+        slow.SetResult(null);
+    }
+
+    /// <summary>A dead share can take minutes to answer: the video chosen instead takes its scripts.</summary>
+    [Fact]
+    public async Task UseScript_AfterAnotherVideoReplacedASlowOne_IsUsed()
+    {
+        var path = Path.GetFullPath("x/1.mp4");
+        var slow = new TaskCompletionSource<MediaItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _media.GetByPathAsync(path).Returns(slow.Task);
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        var open = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => open = _player.OpenVideoFileAsync(path));
+        await Pump();
+        avalonia.RunOnUiThread(() => { queue.Enqueue([Item(2)]); queue.JumpTo(0); });
+        await LoadSent();
+        await Pump();
+        var use = Task.CompletedTask;
+        avalonia.RunOnUiThread(() => use = _player.UseScriptAsync("/s/new.funscript"));
+        await Done(use);
+        await _dispatcher.Received(1).SendAsync(Arg.Is<LoadMediaCommand>(c => c.ScriptPath == "/s/new.funscript"),
+            Arg.Any<CancellationToken>());
+        slow.SetResult(null);
+        await Done(open);
+    }
+
     /// <summary>A slow share: the video that was asked for first came after, and replaced, the one chosen meanwhile.</summary>
     [Fact]
     public async Task OpenVideo_AnotherChosenWhileItLooksForTheFile_KeepsThatOne()

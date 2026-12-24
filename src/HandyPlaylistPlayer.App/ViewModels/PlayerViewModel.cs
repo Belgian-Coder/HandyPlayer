@@ -1084,6 +1084,7 @@ public partial class PlayerViewModel : ObservableObject
         var (stops, load) = (_coordinator.StopCount, _loadVersion);
         QueueItem item;
         _videoLookups++; // counts as opening: Escape, Stop and a pause must act on it
+        _lookup = (stops, load);
         try { item = await LookUpVideoAsync(videoPath); }
         finally { _videoLookups--; }
         // Stopped, or another video chosen, while a slow drive looked for the file.
@@ -1099,6 +1100,12 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     private int _videoLookups;
+    private (int Stops, int Load) _lookup; // the newest one; a stop or another load makes its result useless
+    private int _switching;                // the load that has not named its video yet
+
+    /// <summary>Another video is on its way, and the open one is still named as the current one.</summary>
+    private bool NextVideoIsComing => (_videoLookups > 0 && _lookup == (_coordinator.StopCount, _loadVersion))
+        || (IsLoading && _switching == _loadVersion);
     private bool _loadFailed;
     private bool _pathMoved; // the open video or its script has another path than the one that was loaded
 
@@ -1241,8 +1248,8 @@ public partial class PlayerViewModel : ObservableObject
 
     private async Task UseScriptCoreAsync(string scriptPath)
     {
-        // The next video is still being looked for: the script would go to the one that is open now.
-        if (_videoLookups > 0)
+        // The script would go to the video that is being left.
+        if (NextVideoIsComing)
         {
             ErrorText = "The video is still opening. Choose the script again when it is open.";
             return;
@@ -1514,6 +1521,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         _opening = null;
         var load = ++_loadVersion;
+        _switching = load;
         var stops = _coordinator.StopCount;
         var paused = LoadNextItemPaused;
         LoadNextItemPaused = false;
@@ -1571,6 +1579,7 @@ public partial class PlayerViewModel : ObservableObject
 
         IsScriptUnreadable = false;
         CurrentVideoPath = item.Video.FullPath;
+        _switching = 0;
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ClearMediaError();
         _opening = (item, paused, stops);
