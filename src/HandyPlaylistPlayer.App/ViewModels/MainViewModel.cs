@@ -85,12 +85,25 @@ public partial class MainViewModel : ObservableObject
             foreach (var folder in folders) await _libraryViewModel.AddFolderAsync(folder);
             return;
         }
-        var video = items.FirstOrDefault(i => IsVideo(i.Path)).Path;
-        var script = items.FirstOrDefault(i => IsScript(i.Path)).Path;
+        var videos = items.Where(i => IsVideo(i.Path)).Select(i => i.Path).ToList();
+        var video = videos.FirstOrDefault();
+        var script = DroppedScript(videos, items.Where(i => IsScript(i.Path)).Select(i => i.Path).ToList());
         if (video == null && script == null) return;
         SelectedNavIndex = 0; // before the video opens: it plays only where it is seen
         if (video != null) await _playerViewModel.OpenDroppedVideoAsync(video, script);
         else await _playerViewModel.UseDroppedScriptAsync(script!);
+    }
+
+    /// <summary>
+    /// The dropped script for the first video: the one with its name, or the only one with the only video. Never a
+    /// guess among several: the video then takes its own. Without a video the shortest name, which has no axis.
+    /// </summary>
+    internal static string? DroppedScript(IReadOnlyList<string> videos, IReadOnlyList<string> scripts)
+    {
+        if (videos.Count == 0) return scripts.MinBy(s => Path.GetFileName(s).Length);
+        var names = new[] { Path.GetFileNameWithoutExtension(videos[0]) + ".funscript", Path.GetFileName(videos[0]) + ".funscript" };
+        return scripts.FirstOrDefault(s => names.Contains(Path.GetFileName(s), StringComparer.OrdinalIgnoreCase))
+            ?? (videos.Count == 1 && scripts.Count == 1 ? scripts[0] : null);
     }
 
     internal static bool CanDrop(string path, bool isFolder) => isFolder || IsVideo(path) || IsScript(path);
