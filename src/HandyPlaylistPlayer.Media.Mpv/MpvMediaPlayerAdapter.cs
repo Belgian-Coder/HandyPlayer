@@ -58,7 +58,6 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
     private readonly Lock _renderLock = new(); // rendering and freeing the context
     private IntPtr _renderCtx;
     private MpvInterop.MpvRenderUpdateFn? _renderUpdateCallback; // prevent GC
-    private IntPtr _videoHost; // Windows: the window that mpv draws in
 
     // Observable property IDs for the event loop
     private const ulong ObsTimePos   = 1;
@@ -183,8 +182,6 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
     private void Initialize(IntPtr mpv, IntPtr hwnd)
     {
-        if (OperatingSystem.IsWindows()) _videoHost = hwnd;
-
         if (UseSoftwareRendering)
         {
             // macOS: no wid — we use the render API (vo=libmpv)
@@ -408,7 +405,6 @@ public class MpvMediaPlayerAdapter : IVideoPlayer
 
                 case MpvEventId.PlaybackRestart:
                     _logger.LogDebug("mpv: PlaybackRestart");
-                    MpvDropTarget.RemoveIn(_videoHost); // mpv's window exists by now, maybe a new one
                     _waits.OnPlaybackRestart(PositionMs, IsFlagSet("seeking"), IsFlagSet("eof-reached"));
                     break;
 
