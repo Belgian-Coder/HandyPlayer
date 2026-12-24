@@ -468,6 +468,8 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         Interlocked.Increment(ref _stopCount);
         var intent = NewIntent(play: false);
         var (engineStop, deviceStop) = StopDeviceAtOnce();
+        var down = MoveStreamDownAtOnce(deviceStop, intent);
+        if (down != null) _moveDown = down;
 
         var mediaError = await CatchAsync(async () =>
         {
@@ -496,7 +498,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         }
 
         // Not awaited: with HSSP it takes a moment, and the pause is done.
-        if (IsLatest(intent) && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
+        if (down == null && IsLatest(intent) && _deviceBackend?.ConnectionState == DeviceConnectionState.Connected)
             _moveDown = LogAsync(MoveToBottomAsync(intent));
         mediaError?.Throw();
     }
@@ -547,6 +549,10 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private (Task EngineStop, Task? DeviceStop) StopDeviceAtOnce() =>
         (StopStreamingEngineAsync(), IsConnectedForStop() ? StopDeviceBeforeTheNextStartAsync() : null);
 
+    /// <summary>With HDSP the running stroke only ends with a new move, so that move does not wait for the player.</summary>
+    private Task? MoveStreamDownAtOnce(Task? deviceStop, int intent) =>
+        IsStreamingMode && deviceStop != null ? LogAsync(MoveToBottomAsync(intent)) : null;
+
     public Task StopAsync()
     {
         Interlocked.Increment(ref _stopCount);
@@ -559,6 +565,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         var intent = NewIntent(play: false);
         var pattern = LeavePattern(); // at once: a play that comes now is for the video
         var (engineStop, deviceStop) = StopDeviceAtOnce();
+        var down = MoveStreamDownAtOnce(deviceStop, intent);
 
         // Pause + seek to 0 instead of stop — keeps the first frame visible instead of going to black
         var mediaError = await CatchAsync(async () =>
@@ -585,7 +592,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             {
                 await deviceStop;
                 // Send device to bottom position on stop (not when an emergency stop or a new play came in between)
-                if (isConnected) await MoveToBottomAsync(intent);
+                if (isConnected && down == null) await MoveToBottomAsync(intent);
             }
             catch (Exception ex)
             {
@@ -593,6 +600,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             }
         }
 
+        if (down != null) await down;
         if (IsLatest(intent)) _pipeline.Reset();
         mediaError?.Throw();
     }

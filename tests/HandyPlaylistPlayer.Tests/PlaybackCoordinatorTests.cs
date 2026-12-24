@@ -746,6 +746,26 @@ public class PlaybackCoordinatorTests
         await _backend.DidNotReceive().SendPositionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PauseAndStop_OfAStreamedDevice_MoveItDownBeforeTheVideoPlayerAnswers(bool stop)
+    {
+        _backend.IsStreamingMode.Returns(true);
+        await LoadScriptAsync();
+        _backend.ClearReceivedCalls();
+        var hangs = new TaskCompletionSource();
+        _player.PauseAsync().Returns(hangs.Task);
+
+        var done = stop ? _coordinator.StopAsync() : _coordinator.PauseAsync();
+        await Waits.Until(() => Waits.Calls(_backend, nameof(IDeviceBackend.SendPositionAsync)) >= 1, "the move down");
+        Assert.False(done.IsCompleted);
+
+        hangs.SetResult();
+        await done;
+        await _backend.Received(1).SendPositionAsync(Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Play_WhileTheScriptIsSetUp_LeavesTheStartToANewerSync()
     {
