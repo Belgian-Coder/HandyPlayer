@@ -78,6 +78,19 @@ public class StreamingTickEngine : IDisposable
     /// <summary>A stop and a send do not cross: once a stop is called, every move of this stream is on its way or never sent.</summary>
     private readonly object _sendGate = new();
 
+    /// <summary>
+    /// Every move of this stream goes out here: the look and the send are one step for a stop. What is sent is not
+    /// cancelled by a pause: nobody would know where the device is. The move to 0 replaces it.
+    /// </summary>
+    private Task SendUnlessStopped(int position, int durationMs, CancellationToken ct)
+    {
+        lock (_sendGate)
+        {
+            ct.ThrowIfCancellationRequested();
+            return _device.SendPositionAsync(position, durationMs, CancellationToken.None);
+        }
+    }
+
     public async Task StopAsync()
     {
         if (!_isRunning) return;
@@ -127,9 +140,9 @@ public class StreamingTickEngine : IDisposable
                     if (ms == 0)
                     {
                         ms = _pipeline.Settings.MoveToBottomMs;
-                        ct.ThrowIfCancellationRequested();
-                        await _device.SendPositionAsync(0, ms, CancellationToken.None);
-                        Place.MovesTo(0, ms);
+                        await SendUnlessStopped(0, ms, ct);
+                        if (ct.IsCancellationRequested) Place.Lose(); // as for every move that a stop broke off
+                        else Place.MovesTo(0, ms);
                     }
                     await Task.Delay(ms, ct);
                 }
@@ -195,14 +208,7 @@ public class StreamingTickEngine : IDisposable
                 try
                 {
                     // A tick can wait long for the video engine: after a stop it must not move the device any more.
-                    // What is sent is not cancelled by a pause: nobody would know where the device is. The move to 0 replaces it.
-                    Task sending;
-                    lock (_sendGate)
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        sending = _device.SendPositionAsync(transformedPos, durationMs, CancellationToken.None);
-                    }
-                    await sending;
+                    await SendUnlessStopped(transformedPos, durationMs, ct);
                     // After a stop the move down is the newer one: where the device is, is then not known.
                     if (ct.IsCancellationRequested) Place.Lose();
                     else motion.Sent(durationMs);
