@@ -6,9 +6,11 @@ using Microsoft.Extensions.Logging;
 
 namespace HandyPlaylistPlayer.Devices.HandyApi;
 
+/// <param name="httpClient">For tests; the app uses the shared one.</param>
 public class HandyHostingClient(
     IScriptCacheService cacheService,
-    ILogger<HandyHostingClient> logger) : IScriptHostingService
+    ILogger<HandyHostingClient> logger,
+    HttpClient? httpClient = null) : IScriptHostingService
 {
     private static readonly HttpClient HostingHttpClient = new(new SocketsHttpHandler
     {
@@ -45,7 +47,7 @@ public class HandyHostingClient(
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "upload") { Content = content };
         request.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
-        using var response = await HostingHttpClient.SendAsync(request, ct);
+        using var response = await (httpClient ?? HostingHttpClient).SendAsync(request, ct);
 
         if (!response.IsSuccessStatusCode)
         {

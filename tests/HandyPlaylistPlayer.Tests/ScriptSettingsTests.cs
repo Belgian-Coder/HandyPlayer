@@ -394,6 +394,54 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await device.DidNotReceiveWithAnyArgs().SendPositionAsync(default, default, default);
     }
 
+    /// <summary>Stop could return between the look at "is it stopped" and the first slow move, which then still went out.</summary>
+    [Fact]
+    public async Task AStop_DoesNotReturn_WhileTheFirstSlowMoveIsSent()
+    {
+        var player = Substitute.For<IMediaPlayer>();
+        var device = Substitute.For<IDeviceBackend>();
+        StreamingTickEngine? running = null;
+        var stopReturned = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? stop = null;
+        device.SendPositionAsync(default, default, default).ReturnsForAnyArgs(Task.CompletedTask).AndDoes(_ =>
+        {
+            stop = Task.Run(running!.Stop);
+            stopReturned.TrySetResult(stop.Wait(500));
+        });
+        using var engine = new StreamingTickEngine(player, device, new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] },
+            new ScriptTransformPipeline { Settings = new() { SpeedLimit = 200 } }, NullLogger.Instance, tickRateMs: 10);
+        running = engine;
+
+        await engine.StartAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(await stopReturned.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        await stop!;
+        await engine.StopAsync();
+    }
+
+    /// <summary>A stop while the first slow move is on its way: the move down of the stop is the newer one.</summary>
+    [Fact]
+    public async Task AStop_DuringTheFirstSlowMove_ForgetsWhereTheDeviceIs()
+    {
+        var now = 0L;
+        var player = Substitute.For<IMediaPlayer>();
+        var device = Substitute.For<IDeviceBackend>();
+        var arrives = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        device.SendPositionAsync(default, default, default).ReturnsForAnyArgs(arrives.Task);
+        var place = new DevicePlace(() => Volatile.Read(ref now));
+        using var engine = new StreamingTickEngine(player, device, new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] },
+            new ScriptTransformPipeline { Settings = new() { SpeedLimit = 200 } }, NullLogger.Instance, tickRateMs: 10) { Place = place };
+        await engine.StartAsync(TestContext.Current.CancellationToken);
+        await Waits.Until(() => Waits.Calls(device, nameof(IDeviceBackend.SendPositionAsync)) == 1, "the move");
+
+        var stopping = engine.StopAsync();
+        arrives.SetResult();
+        await stopping;
+        Volatile.Write(ref now, 60_000);
+
+        Assert.False(place.IsKnown);
+    }
+
     [Fact]
     public async Task TheNextPlay_WaitsUntilTheDeviceIsDown_WithASpeedLimit()
     {
