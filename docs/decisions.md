@@ -8,3 +8,8 @@ Rejected: connecting by itself (the device must not join unasked) and a red erro
 Decided: the empty player and the empty library say that you can drop a video or folder.
 Why: nothing else shows that dropping works; a second button or a picture was not needed.
 Look again: when the empty screens get other actions.
+
+## The colour strip of a script has a tooltip (2026-12-25)
+
+- Decided: the strip says "how fast the script moves: blue is slow, red is fast" on hover, above the strip. Rejected: a fixed label, which takes room in the player.
+- Why: without words the strip looks like a progress or scan bar. Look again when a user still asks what it is.

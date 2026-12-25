@@ -65,6 +65,13 @@ public class FunscriptHeatmap : Control
     private static readonly ImmutableSolidColorBrush LoopRegionBrush = new(Color.FromArgb(80, 255, 215, 0));
     private static readonly ImmutableSolidColorBrush EmptyBrush = new(Color.FromRgb(30, 30, 50));
 
+    public FunscriptHeatmap()
+    {
+        // The strip alone looks like a progress bar.
+        ToolTip.SetTip(this, "How fast the script moves, from start to end: blue is slow, red is fast");
+        ToolTip.SetPlacement(this, PlacementMode.Top); // not over the buttons below
+    }
+
     static FunscriptHeatmap()
     {
         AffectsRender<FunscriptHeatmap>(ScriptProperty, PositionProperty, MaximumProperty, LoopStartProperty, LoopEndProperty);
