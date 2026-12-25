@@ -79,7 +79,6 @@
     <ProjectReference Include="..\HandyPlaylistPlayer.Core\HandyPlaylistPlayer.Core.csproj" />
     <ProjectReference Include="..\HandyPlaylistPlayer.Media.Mpv\HandyPlaylistPlayer.Media.Mpv.csproj" />
     <ProjectReference Include="..\HandyPlaylistPlayer.Devices.HandyApi\HandyPlaylistPlayer.Devices.HandyApi.csproj" />
-    <ProjectReference Include="..\HandyPlaylistPlayer.Devices.Intiface\HandyPlaylistPlayer.Devices.Intiface.csproj" />
     <ProjectReference Include="..\HandyPlaylistPlayer.Storage\HandyPlaylistPlayer.Storage.csproj" />
   </ItemGroup>
 </Project>

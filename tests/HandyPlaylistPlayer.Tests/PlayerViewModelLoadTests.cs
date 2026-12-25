@@ -530,6 +530,35 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         }
     }
 
+    /// <summary>After a pause with Space the page had only Stop.</summary>
+    [Fact]
+    public async Task APausedPattern_CanBeResumed()
+    {
+        CreateViewModel();
+        var script = new FunscriptDocument();
+        _dispatcher.SendAsync(Arg.Any<GeneratePatternCommand>(), Arg.Any<CancellationToken>()).Returns(script);
+        _coordinator.CurrentScript.Returns(script);
+        PatternModeViewModel patterns = null!;
+        avalonia.RunOnUiThread(() => patterns = new PatternModeViewModel(_dispatcher, _coordinator, _player, NullLogger<PatternModeViewModel>.Instance));
+        _coordinator.State.Returns(PlaybackState.Playing);
+        avalonia.RunOnUiThread(() => patterns.PlayPatternCommand.Execute(null));
+        await Pump();
+        Assert.False(patterns.IsPaused);
+
+        _coordinator.State.Returns(PlaybackState.Paused);
+        _coordinator.PlaybackStateChanged += Raise.Event<EventHandler<PlaybackState>>(_coordinator, PlaybackState.Paused);
+        await Pump();
+        Assert.True(patterns.IsPaused);
+
+        _coordinator.PlayAsync(script).Returns(_ => { _coordinator.State.Returns(PlaybackState.Playing); return Task.CompletedTask; });
+        avalonia.RunOnUiThread(() => patterns.ResumePatternCommand.Execute(null));
+        await Pump();
+
+        await _coordinator.Received(1).PlayAsync(script);
+        Assert.False(patterns.IsPaused);
+        Assert.StartsWith("Playing", patterns.StatusText);
+    }
+
     /// <summary>The video is hidden behind the page: a device that connected joined it unseen.</summary>
     [Fact]
     public async Task Patterns_Connect_PausesAPlayingVideoFirst()

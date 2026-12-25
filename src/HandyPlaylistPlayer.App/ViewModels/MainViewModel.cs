@@ -292,6 +292,7 @@ public partial class MainViewModel : ObservableObject
                     var index = videoIds.Take(currentIndex).Count(mediaMap.ContainsKey);
                     // Shuffle can be on already, and then the videos came in another order.
                     _playerViewModel.KeepNextItemIfAway = true;
+                    _playerViewModel.LoadNextItemOnlyIfSeen = true;
                     _queue.JumpTo(_queue.Items.IndexOf(queueItems[Math.Min(index, queueItems.Count - 1)]));
                 }
             }

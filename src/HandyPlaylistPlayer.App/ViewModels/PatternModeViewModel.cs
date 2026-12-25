@@ -28,6 +28,7 @@ public partial class PatternModeViewModel : ObservableObject
     [ObservableProperty] private int _amplitudeMax = 100;
     [ObservableProperty] private int _durationSeconds = 60;
     [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private bool _isPaused;
     [ObservableProperty] private string _seedText = string.Empty;
 
     /// <summary>Only a random pattern has a seed.</summary>
@@ -66,7 +67,8 @@ public partial class PatternModeViewModel : ObservableObject
     private void ShowState()
     {
         IsPlaying = IsPatternPlaying;
-        StatusText = IsPlaying ? _coordinator.State == PlaybackState.Paused ? "Pattern paused" : _playingText
+        IsPaused = IsPlaying && _coordinator.State == PlaybackState.Paused;
+        StatusText = IsPlaying ? IsPaused ? "Pattern paused" : _playingText
             : _coordinator.DeviceState == DeviceConnectionState.Connected ? "Pattern stopped"
             : "Pattern stopped: the device is not connected.";
     }
@@ -108,10 +110,27 @@ public partial class PatternModeViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task ResumePattern()
+    {
+        try
+        {
+            // Only this pattern: a video that was opened meanwhile must not start.
+            await _coordinator.PlayAsync(_pattern);
+            ShowState();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to resume pattern");
+            StatusText = "Error starting pattern";
+        }
+    }
+
+    [RelayCommand]
     private async Task StopPattern()
     {
         await _dispatcher.SendAsync(new StopPlaybackCommand());
         IsPlaying = false;
+        IsPaused = false;
         StatusText = "Pattern stopped";
     }
 }

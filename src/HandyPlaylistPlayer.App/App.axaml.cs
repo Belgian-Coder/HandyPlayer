@@ -373,9 +373,7 @@ public partial class App : Application
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<PlayerViewModel>();
         services.AddSingleton<LibraryViewModel>();
-        services.AddSingleton<LibrarySettingsViewModel>();
         services.AddSingleton<PlaylistListViewModel>();
-        services.AddSingleton<PlaylistDetailViewModel>();
         services.AddSingleton<PatternModeViewModel>();
         services.AddSingleton<OverrideControlsViewModel>();
         services.AddSingleton<QueuePanelViewModel>();
