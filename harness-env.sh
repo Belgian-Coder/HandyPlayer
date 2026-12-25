@@ -73,6 +73,8 @@ export TMPDIR="$HANDY_ROOT/.harness/tmp"
 export TMP="$TMPDIR" TEMP="$TMPDIR"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 export DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+# A new CLI home makes the SDK add its tools folder to the user PATH on first run.
+export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false
 mkdir -p "$NUGET_PACKAGES" "$NUGET_SCRATCH" "$DOTNET_CLI_HOME" "$NUGET_HTTP_CACHE_PATH" \
     "$NUGET_PLUGINS_CACHE_PATH" "$TMPDIR" || return 1
 

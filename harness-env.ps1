@@ -14,6 +14,8 @@ $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $state 'nuget-plugins'
 $env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $state 'tmp'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
+# A new CLI home makes the SDK add its tools folder to the user PATH on first run.
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 $directories = @($env:NUGET_PACKAGES, $env:NUGET_SCRATCH, $env:DOTNET_CLI_HOME,
     $env:NUGET_HTTP_CACHE_PATH, $env:NUGET_PLUGINS_CACHE_PATH, $env:TEMP)

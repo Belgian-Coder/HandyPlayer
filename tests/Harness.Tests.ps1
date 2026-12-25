@@ -37,6 +37,7 @@ try {
     Assert ((Test-Path (Join-Path $root '.harness')) -eq $stateBefore) 'Plan must not create harness state.'
     Assert ($env:DOTNET_CLI_HOME -eq $cliHomeBefore) 'Plan must not change the environment.'
 
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = [NullString]::Value
     & "$root/validate.ps1" -Coverage 6>$null
     Assert ($global:HarnessCalls.Count -eq 3) 'Full validation must restore, build and test.'
     Assert ($global:HarnessCalls[0][1] -eq 'HandyPlaylistPlayer.sln') 'Default gate must retain the solution.'
@@ -72,6 +73,7 @@ try {
     Assert ($global:HarnessCalls.Count -eq 0) 'Plan must never invoke dotnet.'
     Assert ($env:DOTNET_CLI_HOME -eq (Join-Path $root '.harness/dotnet')) 'CLI home escaped checkout.'
     Assert ($env:TMPDIR -eq (Join-Path $root '.harness/tmp')) 'Temporary files escaped checkout.'
+    Assert ($env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH -eq 'false') 'A build must not add folders to the user PATH.'
     Assert ($env:DOTNET_GENERATE_ASPNET_CERTIFICATE -eq 'false') 'Harness must not create unsolicited ASP.NET development certificates.'
     $common = git -C $root rev-parse --path-format=absolute --git-common-dir
     Assert ($env:NUGET_PACKAGES.StartsWith((Split-Path $common -Parent))) 'Package cache escaped primary project.'
