@@ -18,7 +18,6 @@ graph TB
     App --> Storage
     App --> Mpv
     App --> Handy
-    App --> Intiface
     Storage --> Core
     Mpv --> Core
     Handy --> Core

@@ -1075,6 +1075,49 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         finally { Directory.Delete(folder, recursive: true); }
     }
 
+    /// <summary>A click on another page right after the start: the video of last time started there, unseen.</summary>
+    [Theory]
+    [InlineData("seen", true)]
+    [InlineData("hidden before", false)]
+    [InlineData("hidden while loading", false)]
+    [InlineData("missing, then hidden", false)] // the next one takes its place
+    public void RestoredQueue_DoesNotPlay_WhereTheVideoIsNotSeen(string what, bool plays) => _avalonia.RunOnUiThread(() =>
+    {
+        var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>
+        {
+            [SettingKeys.RestoreQueueOnStartup] = "true",
+            [SettingKeys.QueueState] = """{"VideoIds":[1,2],"CurrentIndex":0,"WasPlaying":true}""",
+        });
+        var first = new MediaItem { Id = 1, FullPath = "/gone/1.mp4", Filename = "1.mp4" };
+        var second = new MediaItem { Id = 2, FullPath = "/gone/2.mp4", Filename = "2.mp4" };
+        var load = new TaskCompletionSource<Unit>();
+        dispatcher.SendAsync(Arg.Is<LoadMediaCommand>(c => c.VideoPath == first.FullPath), Arg.Any<CancellationToken>()).Returns(load.Task);
+        var media = Substitute.For<IMediaFileRepository>();
+        media.GetByIdsAsync(default!).ReturnsForAnyArgs([first, second]);
+        var queue = new QueueService();
+        var coordinator = Substitute.For<IPlaybackCoordinator>();
+        var mpv = Substitute.For<IVideoPlayer>();
+        mpv.GetTracks().Returns(new List<MpvTrack>());
+        var player = new PlayerViewModel(dispatcher, coordinator, queue, ViewModelTestHelpers.CreateHandy(), mpv,
+            new OverrideControlsViewModel(coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
+            new QueuePanelViewModel(queue, dispatcher), media,
+            Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance);
+        var main = new MainViewModel(player, CreateLibraryVm().Vm, CreatePlaylistVm().Vm, null!, null!, null!, dispatcher, media, queue,
+            new LibraryWatcher(Substitute.For<ILibraryRootRepository>(), dispatcher, NullLogger<LibraryWatcher>.Instance),
+            coordinator, NullLogger<MainViewModel>.Instance);
+        main.CancelStartupScan();
+        if (what == "hidden before") player.IsVideoVisible = false;
+
+        WaitFor(main.RestoreQueueOnStartupAsync(0));
+        Settle(() => dispatcher.ReceivedCalls().Any(c => c.GetArguments()[0] is LoadMediaCommand));
+        if (what is "hidden while loading" or "missing, then hidden") player.IsVideoVisible = false;
+        if (what == "missing, then hidden") load.SetException(new FileNotFoundException());
+        else load.SetResult(Unit.Value);
+        Settle(() => !player.IsLoading && queue.CurrentIndex == (what == "missing, then hidden" ? 1 : 0));
+
+        dispatcher.Received(plays ? 1 : 0).SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    });
+
     [Theory]
     [InlineData(9)]
     [InlineData(7)] // no scan found it yet: the same number with the new path

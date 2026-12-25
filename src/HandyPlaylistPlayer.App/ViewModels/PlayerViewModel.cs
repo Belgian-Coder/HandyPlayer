@@ -537,6 +537,7 @@ public partial class PlayerViewModel : ObservableObject
                 // an emergency stop it would move the device.
                 if (_queue.IsRemovingCurrent && !PlaysOrOpensAVideo) LoadNextItemPaused = true;
                 var paused = LoadNextItemPaused;
+                var onlyIfSeen = LoadNextItemOnlyIfSeen;
                 var stops = _coordinator.StopCount;
                 var keepIfAway = KeepNextItemIfAway;
                 KeepNextItemIfAway = false;
@@ -575,10 +576,12 @@ public partial class PlayerViewModel : ObservableObject
                         // A session that was closed paused, or a stop meanwhile, must not start the next video by itself.
                         LoadNextItemPaused = paused || _coordinator.StopCount != stops;
                         KeepNextItemIfAway = keepIfAway;
+                        LoadNextItemOnlyIfSeen = onlyIfSeen;
                         if (_queue.Next(byUser: true) == null) // not the same missing file again
                         {
                             LoadNextItemPaused = false;
                             KeepNextItemIfAway = false;
+                            LoadNextItemOnlyIfSeen = false;
                             _skipped = null;
                             ShowError(ex, "Playback failed");
                         }
@@ -1501,6 +1504,9 @@ public partial class PlayerViewModel : ObservableObject
 
     /// <summary>The next queue item is loaded but waits for Play. Used when the last session was not playing.</summary>
     public bool LoadNextItemPaused { get; set; }
+
+    /// <summary>Set for the video of last time, which starts by itself: not when another page hides it once it is loaded.</summary>
+    internal bool LoadNextItemOnlyIfSeen { get; set; }
     private string? _skipped; // a missing file that was left out, to be named once the next one is there
 
     private (QueueItem Item, bool Paused, int Stops)? _opening; // the video that the player is opening now
@@ -1525,6 +1531,8 @@ public partial class PlayerViewModel : ObservableObject
         var stops = _coordinator.StopCount;
         var paused = LoadNextItemPaused;
         LoadNextItemPaused = false;
+        var onlyIfSeen = LoadNextItemOnlyIfSeen;
+        LoadNextItemOnlyIfSeen = false;
 
         // The track that is left: position and history belong to it, not to the new one.
         // Natural completion is already handled in MediaEnded (which also clears last_position_ms).
@@ -1643,7 +1651,7 @@ public partial class PlayerViewModel : ObservableObject
         _currentMediaFileId = item.Video.Id;
 
         // Another track was chosen, or stop or emergency stop was pressed, while this one was loading.
-        if (paused || load != _loadVersion || _coordinator.StopCount != stops) return;
+        if (paused || load != _loadVersion || _coordinator.StopCount != stops || onlyIfSeen && !IsVideoVisible) return;
         await _dispatcher.SendAsync(new PlayPauseCommand(false));
 
         // By another video, or by a pattern: that one is not moved to the place of this video.
