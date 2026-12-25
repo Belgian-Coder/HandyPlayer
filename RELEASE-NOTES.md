@@ -1,3 +1,15 @@
+# HandyPlayer 1.1.27
+
+## New in 1.1.27
+
+- Drop a video or script on the window to open it, or a folder to add it to the library. A script dropped with its video is used for it.
+- When a video has a script and the Handy is not connected, the player says to press Connect.
+- Right-click a library video and choose Show in Folder.
+- The empty player and library screens say that you can drop a video or folder.
+- Small fixes to what is shown and played while a video is loading.
+
+Not tried on a real device.
+
 # HandyPlayer 1.1.26
 
 ## New in 1.1.26
