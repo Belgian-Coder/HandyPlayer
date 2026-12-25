@@ -103,7 +103,7 @@ Complete-PackageStage 'zip' $stageTimer
 $zipSize = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
 Write-Host "  Archive: $zipPath ($zipSize MB)" -ForegroundColor White
 
-# --- MSI installer (requires WiX: dotnet tool install --global wix --version 6.0.2) ---
+# --- MSI installer (requires WiX: eng/restore-tools.ps1 installs it) ---
 $wixCmd = if ($localWix) { $localWix } else { (Get-Command wix -ErrorAction SilentlyContinue).Source }
 if ($wixCmd) {
     $stageTimer = [Diagnostics.Stopwatch]::StartNew()

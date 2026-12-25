@@ -7,7 +7,7 @@ first step that fails, before anything is pushed when validation fails. Run it a
 already on this commit skips the steps before it, and a build that failed starts again. The Windows build must start
 once before anything is public. Needs git and an authenticated gh. Run it in the background.
 """
-import json, re, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -67,6 +67,7 @@ def main():
         for name in SCRIPT_TESTS:  # about three minutes; the validation does not run them
             run("pwsh", "-NoProfile", "-File", f"tests/{name}.Tests.ps1")
         # In no solution, so nothing else notices when they no longer compile.
+        os.environ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false"  # a first run must not change the user PATH
         run("dotnet", "build", "benchmarks/HandyPlaylistPlayer.Benchmarks", "-c", "Release", "-m:2", "-nodeReuse:false", "-v", "q",
             "-p:HandyMultiTarget=true")
         run(sys.executable, "-B", "eng/build.py", "validate", timeout=4 * 3600)  # it can wait two hours for a machine

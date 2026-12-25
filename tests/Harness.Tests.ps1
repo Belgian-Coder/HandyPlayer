@@ -10,6 +10,9 @@ function global:dotnet {
     if ($env:DOTNET_GENERATE_ASPNET_CERTIFICATE -ne 'false') {
         throw 'Certificate generation must be disabled before the first dotnet call.'
     }
+    if ($env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH -ne 'false') {
+        throw 'A build must not add folders to the user PATH: set this before the first dotnet call.'
+    }
     $global:HarnessCalls.Add(@($args))
     if ($global:HarnessHangs -and $args[0] -eq 'test') { & pwsh -NoProfile -Command 'Start-Sleep 60'; return }
     $global:LASTEXITCODE = if ($args[0] -eq $global:HarnessFailureStep) { 19 } else { 0 }
@@ -73,7 +76,7 @@ try {
     Assert ($global:HarnessCalls.Count -eq 0) 'Plan must never invoke dotnet.'
     Assert ($env:DOTNET_CLI_HOME -eq (Join-Path $root '.harness/dotnet')) 'CLI home escaped checkout.'
     Assert ($env:TMPDIR -eq (Join-Path $root '.harness/tmp')) 'Temporary files escaped checkout.'
-    Assert ($env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH -eq 'false') 'A build must not add folders to the user PATH.'
+    Assert ((Get-Content -Raw "$root/harness-env.sh") -match '(?m)^export DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false\r?$') 'The shell harness must not add folders to the user PATH.'
     Assert ($env:DOTNET_GENERATE_ASPNET_CERTIFICATE -eq 'false') 'Harness must not create unsolicited ASP.NET development certificates.'
     $common = git -C $root rev-parse --path-format=absolute --git-common-dir
     Assert ($env:NUGET_PACKAGES.StartsWith((Split-Path $common -Parent))) 'Package cache escaped primary project.'
@@ -85,6 +88,7 @@ try {
 
     $global:HarnessCalls.Clear()
     $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = [NullString]::Value
+    $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = [NullString]::Value
     $benchmarkOutput = Join-Path $root ('.harness/benchmark-contracts/' + [Guid]::NewGuid().ToString('N'))
     & "$root/benchmarks/run-benchmarks.ps1" -Root $root -OutDir $benchmarkOutput
     Assert ($global:HarnessCalls.Count -eq 1 -and $global:HarnessCalls[0][0] -eq 'run') 'Benchmark must use the initialized canonical CLI environment.'
