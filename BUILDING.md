@@ -330,7 +330,7 @@ tables and embedded CABs without installing or registering the application.
 Run every offline contract and the concurrent local-feed restore fixture:
 
 ```powershell
-foreach ($name in 'Harness','Pipe','Native','Publish','Release','ReleaseEnvironment','Draft','Tools','PackageVerification','MsiBenchmark','NuGetScratch') {
+foreach ($name in 'Harness','Pipe','Native','Publish','Release','ReleaseEnvironment','Draft','Tools','PackageVerification','MsiBenchmark','NuGetScratch','Ship') {
     pwsh -NoProfile -File "./tests/$name.Tests.ps1"
     if ($LASTEXITCODE) { throw "$name contracts failed" }
 }

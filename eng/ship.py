@@ -5,7 +5,11 @@
 The version comes from HandyPlaylistPlayer.App.csproj and must be the title of RELEASE-NOTES.md. It stops at the
 first step that fails, before anything is pushed when validation fails. Run it again to continue: a tag that is
 already on this commit skips the steps before it, and a build that failed starts again. The Windows build must start
-once before anything is public. Needs git and an authenticated gh. Run it in the background.
+once before anything is public. Needs git and an authenticated gh.
+
+Run it in the background and wait for it with factory.exe await, never with an own sleep or grep loop: the watch of the
+factory sees only await. The first line it prints is the exact command. The steps are in .harness/ship.log, and the last
+line there starts with SHIP ENDED, after a failure too. 124: still running, run the command again. 3: it was killed.
 """
 import json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -14,12 +18,17 @@ ROOT = Path(__file__).resolve().parent.parent
 REPO = "Belgian-Coder/HandyPlayer"
 START = time.monotonic()
 SCRIPT_TESTS = ("Harness", "Pipe", "Native", "Publish", "Release", "ReleaseEnvironment", "Draft", "Tools", "PackageVerification",
-                "CacheRoot", "NuGetScratch", "MsiBenchmark")
+                "CacheRoot", "NuGetScratch", "MsiBenchmark", "Ship")
+LOG = ROOT / ".harness/ship.log"
+WAIT = f'D:/Projects/factory/factory.exe await "HandyPlayer" --file "{LOG.as_posix()}" --line "SHIP ENDED"'
+log = None  # open for the whole run: await takes a silent file that nobody holds open for a dead run
 
 
 def run(*argv, cwd=ROOT, timeout=7500):
     """Run a step with its output visible; stop when it fails."""
-    print(f"[{time.strftime('%H:%M:%S')}] {' '.join(map(str, argv))}", flush=True)
+    step = f"[{time.strftime('%H:%M:%S')}] {' '.join(map(str, argv))}"
+    print(step, flush=True)
+    print(step, file=log, flush=True)
     if code := subprocess.run(argv, cwd=cwd, timeout=timeout).returncode:
         sys.exit(f"FAILED (exit {code}) after {time.monotonic() - START:.0f} s: {' '.join(map(str, argv))}")
 
@@ -44,7 +53,7 @@ def build_run(tag, commit):
     sys.exit(f"FAILED: GitHub started no build for {tag}")
 
 
-def main():
+def release():
     project = (ROOT / "src/HandyPlaylistPlayer.App/HandyPlaylistPlayer.App.csproj").read_text(encoding="utf-8-sig")
     version = re.search(r"<Version>([^<]+)</Version>", project).group(1)
     title = (ROOT / "RELEASE-NOTES.md").read_text(encoding="utf-8-sig").splitlines()[0]
@@ -83,7 +92,24 @@ def main():
     run("pwsh", "-NoProfile", "-File", "eng/smoke-windows.ps1", "-Version", version, "-Commit", commit)
     run(sys.executable, "-B", "eng/publish-release.py", version)
     run("pwsh", "-NoProfile", "-File", "eng/smoke-windows.ps1", "-Version", version)
-    print(f"Released {version} from {commit[:12]} in {(time.monotonic() - START) / 60:.0f} minutes")
+    return f"{version} from {commit[:12]} in {(time.monotonic() - START) / 60:.0f} minutes"
+
+
+def main():
+    global log
+    LOG.parent.mkdir(exist_ok=True)
+    with LOG.open("w", encoding="utf-8") as log:
+        print(f"Wait for this run with: {WAIT}", flush=True)
+        end = "FAILED: stopped before the end"
+        try:
+            released = release()
+            print(f"Released {released}")
+            end = f"released {released}"
+        except BaseException as stop:
+            end = str(stop.code) if isinstance(stop, SystemExit) else f"FAILED: {stop!r}"
+            raise
+        finally:
+            print("SHIP ENDED:", " ".join(end.split()), file=log, flush=True)
 
 
 if __name__ == "__main__":
