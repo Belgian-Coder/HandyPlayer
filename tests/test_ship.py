@@ -97,6 +97,7 @@ class ShipTests(unittest.TestCase):
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=60,
             check=False,
             creationflags=_creation_flags(),
         )

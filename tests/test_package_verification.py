@@ -160,6 +160,7 @@ class PackageVerificationTests(unittest.TestCase):
         msi: Path,
         payloads: dict[str, bytes],
         *,
+        expected_sevenzip: str,
         listing: str,
         payload_override: bytes | None = None,
         calls: list[list[str]] | None = None,
@@ -167,7 +168,7 @@ class PackageVerificationTests(unittest.TestCase):
         def fake_7z(argv: list[str]) -> tuple[int, str, str]:
             if calls is not None:
                 calls.append(list(argv))
-            self.assertEqual(argv[0], "mock-sevenzip.exe")
+            self.assertEqual(argv[0], expected_sevenzip)
             op = argv[1]
             if op == "l":
                 return 0, listing, ""
@@ -202,8 +203,12 @@ class PackageVerificationTests(unittest.TestCase):
             MSIDBOPEN_READONLY=0,
             OpenDatabase=lambda _path, _mode: mock_db,
         )
-        with mock.patch.dict(sys.modules, {"msilib": fake_msilib}):
-            result = verify_pkg._default_msi_reader(Path("fixture.msi"))
+        msi_path = Path("fixture.msi")
+        with (
+            mock.patch.object(verify_pkg.os, "name", "nt"),
+            mock.patch.dict(sys.modules, {"msilib": fake_msilib}),
+        ):
+            result = verify_pkg._default_msi_reader(msi_path)
         self.assertEqual(len(result["DirectoryRows"]), 1)
         self.assertEqual(result["DirectoryRows"][0]["Directory"], "INSTALLFOLDER")
         self.assertTrue(mock_db.closed)
@@ -235,14 +240,21 @@ class PackageVerificationTests(unittest.TestCase):
                 self.assertEqual(path, msi)
                 return metadata
 
+            sevenzip = str(root / "mock-sevenzip.exe")
             report = verify_pkg.verify_windows_package(
                 msi=str(msi),
                 portable_directory=str(portable),
                 output_directory=str(destination),
                 project_root=root,
                 msi_reader=msi_reader,
-                sevenzip_path="mock-sevenzip.exe",
-                sevenzip_runner=self._make_fake_7z(msi, payloads, listing=self._make_listing(), calls=calls),  # type: ignore[arg-type]
+                sevenzip_path=sevenzip,
+                sevenzip_runner=self._make_fake_7z(
+                    msi,
+                    payloads,
+                    expected_sevenzip=sevenzip,
+                    listing=self._make_listing(),
+                    calls=calls,
+                ),  # type: ignore[arg-type]
                 git_runner=ok_git,
             )
             summary = json.loads((destination / "verification.json").read_text(encoding="utf-8"))
@@ -263,6 +275,7 @@ class PackageVerificationTests(unittest.TestCase):
             portable, msi, output_root, payloads, metadata = self._build_fixture(root)
             destination = output_root / "hash-mismatch"
             ok_git = lambda _r, _a: (0, b"", b"")  # noqa: E731
+            sevenzip = str(root / "mock-sevenzip.exe")
             with self.assertRaisesRegex(verify_pkg.PackageVerificationError, "MSI payload bytes differ from portable file"):
                 verify_pkg.verify_windows_package(
                     msi=str(msi),
@@ -270,10 +283,11 @@ class PackageVerificationTests(unittest.TestCase):
                     output_directory=str(destination),
                     project_root=root,
                     msi_reader=lambda _p: metadata,
-                    sevenzip_path="mock-sevenzip.exe",
+                    sevenzip_path=sevenzip,
                     sevenzip_runner=self._make_fake_7z(  # type: ignore[arg-type]
                         msi,
                         payloads,
+                        expected_sevenzip=sevenzip,
                         listing=self._make_listing(),
                         payload_override=b"bad!",
                     ),
@@ -287,6 +301,7 @@ class PackageVerificationTests(unittest.TestCase):
             destination = output_root / "unsafe-member"
             ok_git = lambda _r, _a: (0, b"", b"")  # noqa: E731
             calls: list[list[str]] = []
+            sevenzip = str(root / "mock-sevenzip.exe")
             with self.assertRaisesRegex(verify_pkg.PackageVerificationError, "Unsafe CAB member path"):
                 verify_pkg.verify_windows_package(
                     msi=str(msi),
@@ -294,10 +309,11 @@ class PackageVerificationTests(unittest.TestCase):
                     output_directory=str(destination),
                     project_root=root,
                     msi_reader=lambda _p: metadata,
-                    sevenzip_path="mock-sevenzip.exe",
+                    sevenzip_path=sevenzip,
                     sevenzip_runner=self._make_fake_7z(  # type: ignore[arg-type]
                         msi,
                         payloads,
+                        expected_sevenzip=sevenzip,
                         listing=self._make_listing("../filApp"),
                         calls=calls,
                     ),
@@ -311,6 +327,7 @@ class PackageVerificationTests(unittest.TestCase):
         with _temp_dir() as root:
             portable, msi, _output_root, payloads, metadata = self._build_fixture(root)
             outside = root / "package-verification-outside"
+            sevenzip = str(root / "mock-sevenzip.exe")
             with self.assertRaisesRegex(
                 verify_pkg.PackageVerificationError,
                 r"OutputDirectory must be a new child of this checkout \.harness directory",
@@ -321,8 +338,13 @@ class PackageVerificationTests(unittest.TestCase):
                     output_directory=str(outside),
                     project_root=root,
                     msi_reader=lambda _p: metadata,
-                    sevenzip_path="mock-sevenzip.exe",
-                    sevenzip_runner=self._make_fake_7z(msi, payloads, listing=self._make_listing()),  # type: ignore[arg-type]
+                    sevenzip_path=sevenzip,
+                    sevenzip_runner=self._make_fake_7z(
+                        msi,
+                        payloads,
+                        expected_sevenzip=sevenzip,
+                        listing=self._make_listing(),
+                    ),  # type: ignore[arg-type]
                     git_runner=lambda _r, _a: (0, b"", b""),
                 )
 
@@ -333,6 +355,7 @@ class PackageVerificationTests(unittest.TestCase):
             existing.mkdir(parents=True)
             sentinel = existing / "keep.txt"
             sentinel.write_text("preserve", encoding="utf-8")
+            sevenzip = str(root / "mock-sevenzip.exe")
             with self.assertRaisesRegex(verify_pkg.PackageVerificationError, "OutputDirectory must be fresh and absent"):
                 verify_pkg.verify_windows_package(
                     msi=str(msi),
@@ -340,8 +363,13 @@ class PackageVerificationTests(unittest.TestCase):
                     output_directory=str(existing),
                     project_root=root,
                     msi_reader=lambda _p: metadata,
-                    sevenzip_path="mock-sevenzip.exe",
-                    sevenzip_runner=self._make_fake_7z(msi, payloads, listing=self._make_listing()),  # type: ignore[arg-type]
+                    sevenzip_path=sevenzip,
+                    sevenzip_runner=self._make_fake_7z(
+                        msi,
+                        payloads,
+                        expected_sevenzip=sevenzip,
+                        listing=self._make_listing(),
+                    ),  # type: ignore[arg-type]
                     git_runner=lambda _r, _a: (0, b"", b""),
                 )
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "preserve")

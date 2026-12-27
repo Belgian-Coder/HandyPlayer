@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import importlib.util
 import json
@@ -434,8 +435,15 @@ class DraftUploadTests(unittest.TestCase):
             can_file_link = True
             try:
                 probe_link.symlink_to(artifact_path)
-            except OSError:
-                can_file_link = False
+            except OSError as exc:
+                if (
+                    isinstance(exc, PermissionError)
+                    or exc.errno in (errno.EPERM, errno.EACCES)
+                    or getattr(exc, "winerror", None) in (5, 1314)
+                ):
+                    can_file_link = False
+                else:
+                    raise
             if can_file_link:
                 for reserved in ("draft-manifest.json", "draft-notes.md", "draft-upload.json"):
                     state.reset()

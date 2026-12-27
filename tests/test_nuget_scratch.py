@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -45,6 +46,11 @@ import project_root
 os.environ.pop("TESTINGPLATFORM_PIPE_DIRECTORY", None)
 os.environ.pop("BUILD_RELEASE_PROJECT_ROOT", None)
 
+def _skip_unix_pipe_selection(checkout_root, *_args, **_kwargs):
+    # Fixture paths exceed macOS/Linux's 103-byte Unix socket limit; tests/test_pipe.py covers pipe setup.
+    return harness_env.PipeSelection(path=f"{checkout_root.rstrip('/')}/.harness/tmp", fingerprint=None)
+
+harness_env.select_pipe_directory = _skip_unix_pipe_selection
 plan = harness_env.initialize_harness_env(checkout)
 if Path(plan.primary_root).resolve() != common_dir.parent.resolve():
     raise SystemExit(f"Wrong primary root: {plan.primary_root} != {common_dir.parent}")
@@ -98,6 +104,48 @@ def _creation_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
+def _popen_group_kwargs() -> dict[str, object]:
+    if os.name == "nt":
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        return {"creationflags": flags}
+    return {"start_new_session": True}
+
+
+def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+            capture_output=True,
+            timeout=15,
+            check=False,
+            creationflags=_creation_flags(),
+        )
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        return
+    try:
+        pgid = os.getpgid(proc.pid)
+    except OSError:
+        return
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except OSError:
+        return
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(pgid, 0)
+        except OSError:
+            return
+        time.sleep(0.05)
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
 def _onexc_remove_readonly(func: object, path: str, exc: BaseException) -> None:
     if isinstance(exc, PermissionError):
         try:
@@ -129,6 +177,7 @@ def _init_temp_git_repo(repo_dir: Path) -> Path:
         env=env,
         capture_output=True,
         text=True,
+        timeout=60,
         check=False,
         creationflags=_creation_flags(),
     )
@@ -139,6 +188,7 @@ def _init_temp_git_repo(repo_dir: Path) -> Path:
         env=env,
         capture_output=True,
         text=True,
+        timeout=60,
         check=False,
         creationflags=_creation_flags(),
     )
@@ -212,18 +262,21 @@ class NuGetScratchTests(unittest.TestCase):
                         stderr=subprocess.PIPE,
                         text=True,
                         encoding="utf-8",
-                        creationflags=_creation_flags(),
+                        **_popen_group_kwargs(),
                     )
                     jobs.append((proc, checkout, ready))
 
                 deadline = time.monotonic() + 30.0
                 while any(not ready.exists() for _, _, ready in jobs):
                     if time.monotonic() > deadline or any(proc.poll() is not None for proc, _, _ in jobs):
-                        details = [
-                            (proc.returncode, proc.stdout.read() if proc.stdout else "", proc.stderr.read() if proc.stderr else "")
-                            for proc, _, _ in jobs
-                            if proc.poll() is not None
-                        ]
+                        details: list[tuple[int | None, str, str]] = []
+                        for proc, _, _ in jobs:
+                            if proc.poll() is not None:
+                                try:
+                                    out, err = proc.communicate(timeout=5)
+                                except subprocess.TimeoutExpired:
+                                    out, err = "", ""
+                                details.append((proc.returncode, out, err))
                         self.fail(f"A concurrent worker did not reach the start barrier: {details}")
                     time.sleep(0.025)
 
@@ -255,8 +308,14 @@ class NuGetScratchTests(unittest.TestCase):
             finally:
                 for proc, _, _ in jobs:
                     if proc.poll() is None:
-                        proc.kill()
-                        proc.wait(timeout=5)
+                        _kill_process_tree(proc)
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            pass
+                    for stream in (proc.stdout, proc.stderr):
+                        if stream is not None and not stream.closed:
+                            stream.close()
 
 
 if __name__ == "__main__":

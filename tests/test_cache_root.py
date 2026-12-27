@@ -59,6 +59,17 @@ def _creation_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
+def _skip_unix_pipe_selection(
+    checkout_root: str,
+    _primary_root: str,
+    _platform_name: str,
+    _architecture: str,
+    _explicit_pipe_dir: str | None = None,
+) -> harness_env.PipeSelection:
+    # Fixture paths exceed macOS/Linux's 103-byte Unix socket limit; tests/test_pipe.py covers pipe setup.
+    return harness_env.PipeSelection(path=f"{checkout_root.rstrip('/')}/.harness/tmp", fingerprint=None)
+
+
 def _onexc_remove_readonly(func: object, path: str, exc: BaseException) -> None:
     if isinstance(exc, PermissionError):
         try:
@@ -153,6 +164,7 @@ class CacheRootOwnershipTests(unittest.TestCase):
             capture_output=True,
             text=True,
             encoding="utf-8",
+            timeout=60,
             check=False,
             creationflags=_creation_flags(),
         )
@@ -223,6 +235,7 @@ class CacheRootOwnershipTests(unittest.TestCase):
             capture_output=True,
             text=True,
             encoding="utf-8",
+            timeout=60,
             check=False,
             creationflags=_creation_flags(),
         )
@@ -238,7 +251,10 @@ class CacheRootOwnershipTests(unittest.TestCase):
     ) -> dict[str, str]:
         patch_env = dict(_clean_git_env(extra_env))
         patch_env["BUILD_RELEASE_PROJECT_ROOT"] = hint
-        with mock.patch.dict(os.environ, patch_env, clear=True):
+        with (
+            mock.patch.dict(os.environ, patch_env, clear=True),
+            mock.patch.object(harness_env, "select_pipe_directory", side_effect=_skip_unix_pipe_selection),
+        ):
             plan = harness_env.initialize_harness_env(checkout, mutate_environ=False)
             if poison_env:
                 for key, value in poison_env.items():
@@ -304,7 +320,10 @@ class CacheRootOwnershipTests(unittest.TestCase):
                 before = self._snapshot(fixture, primary, clone, linked, checkout)
                 patch_env = dict(_clean_git_env(extra_env))
                 patch_env["BUILD_RELEASE_PROJECT_ROOT"] = hint
-                with mock.patch.dict(os.environ, patch_env, clear=True):
+                with (
+                    mock.patch.dict(os.environ, patch_env, clear=True),
+                    mock.patch.object(harness_env, "select_pipe_directory", side_effect=_skip_unix_pipe_selection),
+                ):
                     with self.assertRaises(harness_env.HarnessEnvError, msg=label) as ctx:
                         harness_env.initialize_harness_env(checkout, mutate_environ=False)
                     if extra_env:
@@ -373,6 +392,14 @@ class CacheRootOwnershipTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertEqual(res.stdout.strip(), expected)
                 self.assertFalse(git_trace.exists())
+            self.assertEqual(
+                self._fixture_git(template, hooks, primary, ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"]).stdout.strip(),
+                CANONICAL_ORIGIN,
+            )
+            self.assertEqual(
+                self._fixture_git(template, hooks, clone, ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"]).stdout.strip(),
+                CANONICAL_ORIGIN,
+            )
 
             # Warm proofs survive linked worktree and independent release clone reuse.
             pkg_proof = Path(primary_env["NUGET_PACKAGES"]) / f"cache-root-proof-{uuid.uuid4().hex}"
@@ -478,15 +505,13 @@ class CacheRootOwnershipTests(unittest.TestCase):
             self._fixture_git(template, hooks, clone, ["config", "--unset-all", "remote.origin.url"])
 
             for suffix in ("\n", "\r", "\t", " "):
-                set_res = self._fixture_git(
+                self._fixture_git(
                     template,
                     hooks,
                     clone,
                     ["config", "remote.origin.url", CANONICAL_ORIGIN + suffix],
-                    allow_failure=True,
                 )
-                if set_res.returncode == 0:
-                    assert_refused(f"raw origin trailing {suffix!r}")
+                assert_refused(f"raw origin trailing {suffix!r}")
 
             included = fixture / "included-origin.gitconfig"
             included.write_text(f'[remote "origin"]\n\turl = {CANONICAL_ORIGIN}\n', encoding="utf-8", newline="\n")
@@ -565,6 +590,52 @@ class CacheRootOwnershipTests(unittest.TestCase):
             self.assertFalse(adapter_output.exists())
             self.assertFalse(adapter_lock.exists())
             self.assertFalse(git_trace.exists())
+
+            # On Unix hosts, source the real Bash harness with an invalid hint to verify early refusal.
+            if os.name != "nt":
+                bash_exe = shutil.which("bash")
+                python3_exe = shutil.which("python3")
+                if bash_exe and python3_exe:
+                    shutil.copy2(REPO_ROOT / "harness-env.sh", clone / "harness-env.sh")
+                    (clone / "eng").mkdir(exist_ok=True)
+                    shutil.copy2(REPO_ROOT / "eng" / "project_root.py", clone / "eng" / "project_root.py")
+                    bash_before = self._snapshot(fixture, primary, clone, linked, clone)
+                    bash_env = _clean_git_env(
+                        {
+                            **poison_env,
+                            "BUILD_RELEASE_PROJECT_ROOT": f"{primary}{os.sep}.",
+                            "TESTINGPLATFORM_PIPE_DIRECTORY": "",
+                        }
+                    )
+                    bash_res = subprocess.run(
+                        [
+                            bash_exe,
+                            "-c",
+                            'set -e; cd "$1"; . ./harness-env.sh; echo unexpected-success',
+                            "_",
+                            str(clone),
+                        ],
+                        env=bash_env,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=60,
+                        check=False,
+                        creationflags=_creation_flags(),
+                    )
+                    self.assertNotEqual(
+                        bash_res.returncode,
+                        0,
+                        "Bash harness accepted a noncanonical BUILD_RELEASE_PROJECT_ROOT hint.",
+                    )
+                    self.assertRegex(
+                        bash_res.stdout + bash_res.stderr,
+                        r"(?i)(hint|project root|canonical)",
+                        "Bash harness failed without reporting invalid project-root provenance.",
+                    )
+                    self.assertEqual(self._snapshot(fixture, primary, clone, linked, clone), bash_before)
+                    self.assertFalse(git_trace.exists())
 
         current_git_env = {k: v for k, v in os.environ.items() if k.upper().startswith("GIT_")}
         self.assertEqual(current_git_env, original_git_env)

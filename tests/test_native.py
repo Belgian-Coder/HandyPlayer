@@ -10,7 +10,6 @@ import os
 import shutil
 import stat
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -39,10 +38,6 @@ def _load(rel_path: str, module_name: str) -> ModuleType:
 
 project_root = _load("eng/project_root.py", "handy_eng_project_root")
 native_dep = _load("eng/native_dependency.py", "handy_eng_native_dependency")
-
-
-def _creation_flags() -> int:
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def _onexc_remove_readonly(func: object, path: str, exc: BaseException) -> None:
@@ -148,6 +143,10 @@ class _NativeMock:
 
 class NativeDependencyContractTests(unittest.TestCase):
     def setUp(self) -> None:
+        env_patcher = mock.patch.dict(os.environ, {}, clear=False)
+        env_patcher.start()
+        self.addCleanup(env_patcher.stop)
+        os.environ.pop("BUILD_RELEASE_PROJECT_ROOT", None)
         self.archive_bytes = b"offline-reviewed-archive-fixture"
         self.dll_bytes = _make_pe_bytes()
         self.spec: dict[str, Any] = {

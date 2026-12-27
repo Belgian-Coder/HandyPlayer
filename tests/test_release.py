@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -195,6 +196,12 @@ class _ReleaseFixtureState:
 
 
 class ReleaseAdapterContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        env_patcher = mock.patch.dict(os.environ, {}, clear=False)
+        env_patcher.start()
+        self.addCleanup(env_patcher.stop)
+        os.environ.pop("BUILD_RELEASE_PROJECT_ROOT", None)
+
     def test_plan_source_host_reuse_environment_profile_and_output_guards(self) -> None:
         target = "win-x64" if os.name == "nt" else ("osx-arm64" if sys.platform == "darwin" else "linux-x64")
         other_target = "osx-arm64" if os.name == "nt" else "win-x64"

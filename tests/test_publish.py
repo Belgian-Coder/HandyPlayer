@@ -255,6 +255,43 @@ class PublishWinTests(unittest.TestCase):
             expected_hash, name = entry.split("  ", 1)
             self.assertEqual(_sha256_file(release / name), expected_hash)
 
+    def test_find_inno_compiler_env_probe_order(self) -> None:
+        with _temp_dir() as fixture:
+            pf86 = fixture / "pf86"
+            pf = fixture / "pf"
+            local = fixture / "local"
+            pf86_exe = pf86 / "Inno Setup 6" / "ISCC.exe"
+            pf_exe = pf / "Inno Setup 6" / "ISCC.exe"
+            local_exe = local / "Programs" / "Inno Setup 6" / "ISCC.exe"
+            probe_env = {
+                "ProgramFiles(x86)": str(pf86),
+                "ProgramFiles": str(pf),
+                "LOCALAPPDATA": str(local),
+            }
+            with (
+                mock.patch.object(publish_win.shutil, "which", return_value="C:\\path\\iscc.exe"),
+                mock.patch.dict(os.environ, probe_env, clear=False),
+            ):
+                self.assertEqual(publish_win.find_inno_compiler(), "C:\\path\\iscc.exe")
+
+            with (
+                mock.patch.object(publish_win.shutil, "which", return_value=None),
+                mock.patch.dict(os.environ, probe_env, clear=False),
+            ):
+                self.assertIsNone(publish_win.find_inno_compiler())
+
+                local_exe.parent.mkdir(parents=True)
+                local_exe.write_text("mock iscc local", encoding="utf-8")
+                self.assertEqual(publish_win.find_inno_compiler(), str(local_exe))
+
+                pf_exe.parent.mkdir(parents=True)
+                pf_exe.write_text("mock iscc pf", encoding="utf-8")
+                self.assertEqual(publish_win.find_inno_compiler(), str(pf_exe))
+
+                pf86_exe.parent.mkdir(parents=True)
+                pf86_exe.write_text("mock iscc pf86", encoding="utf-8")
+                self.assertEqual(publish_win.find_inno_compiler(), str(pf86_exe))
+
     def test_restore_native_without_archive_passes_no_null_candidates(self) -> None:
         with _temp_dir() as root:
             (root / "eng").mkdir()

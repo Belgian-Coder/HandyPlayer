@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import importlib.util
 import io
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -44,6 +46,73 @@ def _creation_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
+def _skip_unix_pipe_selection(
+    checkout_root: str,
+    _primary_root: str,
+    _platform_name: str,
+    _architecture: str,
+    _explicit_pipe_dir: str | None = None,
+) -> harness_env.PipeSelection:
+    # Fixture paths exceed macOS/Linux's 103-byte Unix socket limit; tests/test_pipe.py covers pipe setup.
+    return harness_env.PipeSelection(path=f"{checkout_root.rstrip('/')}/.harness/tmp", fingerprint=None)
+
+
+def _is_pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        from ctypes import wintypes
+
+        process_query_limited_information = 0x1000
+        still_active = 259
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+        if not handle:
+            return False
+        try:
+            exit_code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    stat_path = Path(f"/proc/{pid}/stat")
+    if stat_path.exists():
+        try:
+            fields = stat_path.read_text(encoding="utf-8", errors="replace").split(") ", 1)
+            if len(fields) == 2 and fields[1].startswith("Z"):
+                return False
+        except OSError:
+            pass
+    return True
+
+
+def _force_kill_pid(pid: int) -> None:
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(pid)],
+            capture_output=True,
+            timeout=15,
+            check=False,
+            creationflags=_creation_flags(),
+        )
+        return
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
 def _onexc_remove_readonly(func: object, path: str, exc: BaseException) -> None:
     if isinstance(exc, PermissionError):
         try:
@@ -75,6 +144,7 @@ def _init_temp_git_repo(repo_dir: Path) -> None:
         env=env,
         capture_output=True,
         text=True,
+        timeout=60,
         check=False,
         creationflags=_creation_flags(),
     )
@@ -83,6 +153,12 @@ def _init_temp_git_repo(repo_dir: Path) -> None:
 
 
 class HarnessTests(unittest.TestCase):
+    def setUp(self) -> None:
+        env_patcher = mock.patch.dict(os.environ, {}, clear=False)
+        env_patcher.start()
+        self.addCleanup(env_patcher.stop)
+        os.environ.pop("BUILD_RELEASE_PROJECT_ROOT", None)
+
     def test_plan_full_unit_ui_and_env_invariants(self) -> None:
         with _temp_dir() as fixture:
             repo = fixture / "repo"
@@ -105,7 +181,11 @@ class HarnessTests(unittest.TestCase):
                 return 0, "", ""
 
             # Plan must never invoke dotnet, create .harness, or modify DOTNET_CLI_HOME.
-            with mock.patch.dict(os.environ, {}, clear=False):
+            with (
+                mock.patch.dict(os.environ, {}, clear=False),
+                mock.patch.object(harness_env, "select_pipe_directory", side_effect=_skip_unix_pipe_selection),
+            ):
+                os.environ.pop("BUILD_RELEASE_PROJECT_ROOT", None)
                 os.environ.pop("DOTNET_CLI_HOME", None)
                 os.environ.pop("DOTNET_ADD_GLOBAL_TOOLS_TO_PATH", None)
                 os.environ.pop("DOTNET_GENERATE_ASPNET_CERTIFICATE", None)
@@ -190,7 +270,11 @@ class HarnessTests(unittest.TestCase):
             # Benchmark runner initializes canonical CLI env and selects checkout root as cwd.
             bench_calls: list[tuple[list[str], Path]] = []
             bench_out = repo / ".harness" / "benchmark-contracts" / "run1"
-            with mock.patch.dict(os.environ, {}, clear=False):
+            with (
+                mock.patch.dict(os.environ, {}, clear=False),
+                mock.patch.object(harness_env, "select_pipe_directory", side_effect=_skip_unix_pipe_selection),
+            ):
+                os.environ.pop("BUILD_RELEASE_PROJECT_ROOT", None)
                 os.environ.pop("DOTNET_GENERATE_ASPNET_CERTIFICATE", None)
                 os.environ.pop("DOTNET_ADD_GLOBAL_TOOLS_TO_PATH", None)
                 bplan = run_bench.plan_benchmarks(out_dir=str(bench_out), root=repo)
@@ -237,17 +321,36 @@ class HarnessTests(unittest.TestCase):
 
     def test_hanging_test_step_times_out_and_stops(self) -> None:
         with _temp_dir() as repo:
+            pid_file = repo / "grandchild.pid"
+            hang_script = (
+                "import os, pathlib, subprocess, sys\n"
+                "flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0\n"
+                "child = subprocess.Popen([sys.executable, '-B', '-c', 'import time; time.sleep(30)'], creationflags=flags)\n"
+                "pathlib.Path(sys.argv[1]).write_text(str(child.pid), encoding='utf-8')\n"
+                "child.wait()\n"
+            )
             plan = validate.plan_validation(repo_root=repo, no_build=True, test_timeout_minutes=0.05)
-            plan["steps"][0]["command"] = [sys.executable, "-B", "-c", "import time; time.sleep(60)"]
+            plan["steps"][0]["command"] = [sys.executable, "-B", "-c", hang_script, str(pid_file)]
             stdout_buf = io.StringIO()
-            t0 = time.monotonic()
-            with contextlib.redirect_stdout(stdout_buf):
-                res = validate.run_validation(plan, env_initializer=lambda _r: None, emit_text=True)
-            elapsed = time.monotonic() - t0
-            self.assertEqual(res["status"], "failed")
-            self.assertEqual(res["exitCode"], 124)
-            self.assertIn("did not end within", stdout_buf.getvalue())
-            self.assertLess(elapsed, 50.0)
+            grandchild_pid: int | None = None
+            try:
+                t0 = time.monotonic()
+                with contextlib.redirect_stdout(stdout_buf):
+                    res = validate.run_validation(plan, env_initializer=lambda _r: None, emit_text=True)
+                elapsed = time.monotonic() - t0
+                self.assertEqual(res["status"], "failed")
+                self.assertEqual(res["exitCode"], 124)
+                self.assertIn("did not end within", stdout_buf.getvalue())
+                self.assertLess(elapsed, 50.0)
+                self.assertTrue(pid_file.is_file(), "Hanging fixture did not record grandchild PID.")
+                grandchild_pid = int(pid_file.read_text(encoding="utf-8").strip())
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and _is_pid_alive(grandchild_pid):
+                    time.sleep(0.05)
+                self.assertFalse(_is_pid_alive(grandchild_pid), f"Grandchild process {grandchild_pid} survived timeout.")
+            finally:
+                if grandchild_pid is not None and _is_pid_alive(grandchild_pid):
+                    _force_kill_pid(grandchild_pid)
 
 
 if __name__ == "__main__":
