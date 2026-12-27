@@ -109,6 +109,15 @@ def create_portable_zip(portable_dir: Path, zip_path: Path) -> None:
                 archive.write(file_path, arcname)
 
 
+def _normalize_package_profile(value: str) -> str:
+    lowered = value.lower()
+    if lowered == "candidate":
+        return "Candidate"
+    if lowered == "full":
+        return "Full"
+    raise PublishWinError(f"Unsupported package profile: {value}")
+
+
 def plan_publish_win(
     *,
     repo_root: Path = REPO_ROOT,
@@ -118,23 +127,22 @@ def plan_publish_win(
     no_restore: bool = False,
     max_parallelism: int = 2,
 ) -> dict[str, Any]:
-    if package_profile not in ("Candidate", "Full"):
-        raise PublishWinError(f"Unsupported package profile: {package_profile}")
+    profile = _normalize_package_profile(package_profile)
     if not (1 <= max_parallelism <= 64):
         raise PublishWinError("max_parallelism must be between 1 and 64.")
-    required_msi = bool(require_msi or package_profile == "Candidate")
-    msi_compression = "medium" if package_profile == "Candidate" else "high"
+    required_msi = bool(require_msi or profile == "Candidate")
+    msi_compression = "medium" if profile == "Candidate" else "high"
     return {
         "repoRoot": str(repo_root),
         "rid": "win-x64",
         "configuration": configuration,
-        "packageProfile": package_profile,
+        "packageProfile": profile,
         "requiredMsi": required_msi,
         "msiCompression": msi_compression,
         "noRestore": no_restore,
         "maxParallelism": max_parallelism,
         "wixExtension": WIX_EXT,
-        "innoEnabled": package_profile == "Full",
+        "innoEnabled": profile == "Full",
     }
 
 
@@ -285,7 +293,10 @@ def run_publish_win(
             )
 
         inno_status = "skipped-profile"
-        if profile == "Full":
+        if profile == "Candidate":
+            if emit_text:
+                print("Skipping setup.exe (Candidate profile omits the optional Inno Setup installer).")
+        else:
             inno_status = "unavailable"
             iscc = inno_path_override if inno_path_override is not None else find_inno_compiler()
             if iscc:
@@ -333,10 +344,17 @@ def run_publish_win(
             )
 
 
+def _parse_profile_arg(value: str) -> str:
+    try:
+        return _normalize_package_profile(value)
+    except PublishWinError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Publish HandyPlayer for Windows x64.")
     parser.add_argument("--configuration", default="Release", help="Build configuration (default: Release).")
-    parser.add_argument("--package-profile", choices=("Candidate", "Full"), default="Full")
+    parser.add_argument("--package-profile", type=_parse_profile_arg, default="Full")
     parser.add_argument("--require-msi", action="store_true", help="Fail if WiX is missing.")
     parser.add_argument("--no-restore", action="store_true", help="Pass --no-restore to dotnet publish.")
     parser.add_argument("--max-parallelism", type=int, default=2, help="Max CPU count / CAB threads (1..64).")
