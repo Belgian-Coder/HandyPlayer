@@ -1075,6 +1075,44 @@ public sealed class LibraryViewModelRegressionTests : IClassFixture<AvaloniaTest
         finally { Directory.Delete(folder, recursive: true); }
     }
 
+    [Fact]
+    public void RestoreDoesNotOvertakeAnExplicitVideoLookup() => _avalonia.RunOnUiThread(() =>
+    {
+        var dispatcher = ViewModelTestHelpers.CreateDispatcher(new Dictionary<string, string?>
+        {
+            [SettingKeys.RestoreQueueOnStartup] = "true",
+            [SettingKeys.QueueState] = """{"VideoIds":[1],"CurrentIndex":0,"WasPlaying":true}""",
+        });
+        var media = Substitute.For<IMediaFileRepository>();
+        media.GetByIdsAsync(default!).ReturnsForAnyArgs([Queued(1).Video]);
+        var lookup = new TaskCompletionSource<MediaItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        media.GetByPathAsync("/chosen.mp4").Returns(lookup.Task);
+        var queue = new QueueService();
+        var coordinator = Substitute.For<IPlaybackCoordinator>();
+        var mpv = Substitute.For<IVideoPlayer>();
+        mpv.GetTracks().Returns(new List<MpvTrack>());
+        var player = new PlayerViewModel(dispatcher, coordinator, queue, ViewModelTestHelpers.CreateHandy(), mpv,
+            new OverrideControlsViewModel(coordinator, dispatcher, NullLogger<OverrideControlsViewModel>.Instance),
+            new QueuePanelViewModel(queue, dispatcher), media,
+            Substitute.For<IPlaybackHistoryRepository>(), NullLogger<PlayerViewModel>.Instance);
+        var main = new MainViewModel(player, CreateLibraryVm().Vm, CreatePlaylistVm().Vm,
+            null!, null!, null!, dispatcher, media, queue,
+            new LibraryWatcher(Substitute.For<ILibraryRootRepository>(), dispatcher, NullLogger<LibraryWatcher>.Instance),
+            coordinator, NullLogger<MainViewModel>.Instance);
+        main.CancelStartupScan();
+
+        var open = player.OpenVideoFileAsync("/chosen.mp4");
+        Waits.Block(() => Waits.Calls(media, nameof(IMediaFileRepository.GetByPathAsync)) > 0,
+            "the explicit lookup", () => Dispatcher.UIThread.RunJobs());
+        WaitFor(main.RestoreQueueOnStartupAsync(0));
+        lookup.SetResult(null);
+        WaitFor(open);
+        Waits.Block(() => !player.IsLoading, "the chosen video", () => Dispatcher.UIThread.RunJobs());
+
+        Assert.Equal("/chosen.mp4", queue.CurrentItem?.Video.FullPath);
+        dispatcher.Received(1).SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    });
+
     /// <summary>A click on another page right after the start: the video of last time started there, unseen.</summary>
     [Theory]
     [InlineData("seen", true)]

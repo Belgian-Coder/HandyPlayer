@@ -1446,6 +1446,40 @@ public sealed class PlayerViewModelLoadTests(AvaloniaTestFixture avalonia) : ICl
         await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReplacingARestoredLoad_KeepsTheVisibilityCheck(bool changeScript)
+    {
+        var queue = new QueueService();
+        CreateViewModel(queue);
+        var first = HoldLoad(1);
+        var second = HoldLoad(2);
+        var replacement = new TaskCompletionSource<Unit>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.SendAsync(new LoadMediaCommand("/v/1.mp4", "/v/other.funscript"),
+            Arg.Any<CancellationToken>()).Returns(replacement.Task);
+        avalonia.RunOnUiThread(() =>
+        {
+            _player.LoadNextItemOnlyIfSeen = true;
+            queue.Enqueue([Item(1), Item(2)]);
+            queue.JumpTo(0);
+        });
+        await LoadSent();
+        var changed = Task.CompletedTask;
+        avalonia.RunOnUiThread(() =>
+        {
+            if (changeScript) changed = _player.UseScriptAsync("/v/other.funscript");
+            else queue.Remove(0);
+            _player.IsVideoVisible = false;
+        });
+        first.SetResult(Unit.Value);
+        second.SetResult(Unit.Value);
+        replacement.SetResult(Unit.Value);
+        await Done(changed);
+        await Until(() => !_player.IsLoading);
+        await _dispatcher.DidNotReceive().SendAsync(Arg.Any<PlayPauseCommand>(), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>The video was opened twice at once; the saved position was lost and the script called unreadable.</summary>
     [Fact]
     public async Task OpenScript_WhileTheVideoStillOpens_OpensItWithThatScript_AtTheSavedPosition()

@@ -535,7 +535,11 @@ public partial class PlayerViewModel : ObservableObject
             {
                 // The video was removed from the queue: the next one plays only when this one did. After a pause, a stop or
                 // an emergency stop it would move the device.
-                if (_queue.IsRemovingCurrent && !PlaysOrOpensAVideo) LoadNextItemPaused = true;
+                if (_queue.IsRemovingCurrent)
+                {
+                    if (!PlaysOrOpensAVideo) LoadNextItemPaused = true;
+                    if (_opening is { OnlyIfSeen: true }) LoadNextItemOnlyIfSeen = true;
+                }
                 var paused = LoadNextItemPaused;
                 var onlyIfSeen = LoadNextItemOnlyIfSeen;
                 var stops = _coordinator.StopCount;
@@ -1266,6 +1270,7 @@ public partial class PlayerViewModel : ObservableObject
         if (_opening is { } opening) // still busy: open it again with this script, for the saved position and the start
         {
             LoadNextItemPaused = opening.Paused || _coordinator.StopCount != opening.Stops;
+            LoadNextItemOnlyIfSeen = opening.OnlyIfSeen;
             await LoadAndPlayItem(new QueueItem
             {
                 Video = opening.Item.Video,
@@ -1509,7 +1514,7 @@ public partial class PlayerViewModel : ObservableObject
     internal bool LoadNextItemOnlyIfSeen { get; set; }
     private string? _skipped; // a missing file that was left out, to be named once the next one is there
 
-    private (QueueItem Item, bool Paused, int Stops)? _opening; // the video that the player is opening now
+    private (QueueItem Item, bool Paused, int Stops, bool OnlyIfSeen)? _opening;
 
     private int _loading;
 
@@ -1590,7 +1595,7 @@ public partial class PlayerViewModel : ObservableObject
         _switching = 0;
         CurrentScriptPath = item.Script?.FullPath ?? string.Empty;
         ClearMediaError();
-        _opening = (item, paused, stops);
+        _opening = (item, paused, stops, onlyIfSeen);
         _loadFailed = false;
         _pathMoved = false;
         try

@@ -1654,6 +1654,23 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
+    public async Task PlayingASpecificPattern_DoesNotPlayAVideoEvenWithTheSameScript()
+    {
+        var script = new FunscriptDocument { Actions = [new(0, 0), new(5000, 100)] };
+        _coordinator.SetMediaPlayer(_player);
+        await _coordinator.LoadPatternAsync(script);
+        await _coordinator.PauseAsync();
+        _parser.ParseFileAsync("video.funscript", Arg.Any<CancellationToken>()).Returns(script);
+        await _coordinator.LoadAsync("video.mp4", "video.funscript");
+        Assert.Same(script, _coordinator.CurrentScript);
+
+        await _coordinator.PlayAsync(onlyThis: script);
+
+        await _player.DidNotReceive().PlayAsync();
+        Assert.Equal(PlaybackState.Stopped, _coordinator.State);
+    }
+
+    [Fact]
     public async Task PatternMode_StopsAtTheEndOfThePattern()
     {
         _backend.IsStreamingMode.Returns(true);

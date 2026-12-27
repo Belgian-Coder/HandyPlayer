@@ -12,6 +12,7 @@ factory sees only await. The first line it prints is the exact command. The step
 line there starts with SHIP ENDED, after a failure too. 124: still running, run the command again. 3: it was killed.
 """
 import json, os, re, subprocess, sys, time
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -95,13 +96,29 @@ def release():
     return f"{version} from {commit[:12]} in {(time.monotonic() - START) / 60:.0f} minutes"
 
 
+@contextmanager
+def release_lock():
+    with LOG.with_suffix(".lock").open("a+b") as owner:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                owner.seek(0)
+                msvcrt.locking(owner.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            sys.exit(f"FAILED: cannot acquire release lock: {error}")
+        yield
+
+
 def main():
     global log
     LOG.parent.mkdir(exist_ok=True)
-    with LOG.open("w", encoding="utf-8") as log:
-        print(f"Wait for this run with: {WAIT}", flush=True)
+    with release_lock(), LOG.open("w", encoding="utf-8") as log:
         end = "FAILED: stopped before the end"
         try:
+            print(f"Wait for this run with: {WAIT}", flush=True)
             released = release()
             print(f"Released {released}")
             end = f"released {released}"

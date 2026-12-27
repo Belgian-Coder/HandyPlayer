@@ -271,7 +271,8 @@ public partial class MainViewModel : ObservableObject
             }
 
             // The user can be faster than this: never disturb a video or queue that is already open.
-            if (queueItems.Count > 0 && _queue.Items.Count == 0 && string.IsNullOrEmpty(_playerViewModel.CurrentVideoPath))
+            if (queueItems.Count > 0 && _queue.Items.Count == 0 && string.IsNullOrEmpty(_playerViewModel.CurrentVideoPath)
+                && !_playerViewModel.IsOpeningVideoOrScript)
             {
                 _queue.Enqueue(queueItems);
                 _logger.LogInformation("Restored queue with {Count} items", queueItems.Count);

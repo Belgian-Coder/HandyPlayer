@@ -23,16 +23,20 @@ public sealed class MpvPlaybackTests : IDisposable
 
         await player.LoadAsync(TinyVideo(seconds: 20));
         Assert.InRange(player.DurationMs, 19_000, 21_000);
-        await player.PlayAsync();
-        await Waits.Until(() => player.State == PlaybackState.Playing && player.PositionMs >= 2000, "playing");
+        await player.SeekAsync(12_000);
+        Assert.InRange(player.PositionMs, 11_900, 12_100);
 
         await player.StopAsync();
         await Waits.Until(() => player.State == PlaybackState.Stopped, "stopped");
+        var resumedAt = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        player.StateChanged += (_, e) =>
+        {
+            if (e.State == PlaybackState.Playing) resumedAt.TrySetResult(player.PositionMs);
+        };
         await player.PlayAsync();
 
-        Assert.InRange(player.PositionMs, 1800, 8000); // not from the start
-        var back = player.PositionMs;
-        await Waits.Until(() => player.State == PlaybackState.Playing && player.PositionMs >= back + 500, "playing on");
+        var position = await resumedAt.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.InRange(position, 11_900, player.DurationMs);
     }
 
     /// <summary>Uncompressed 16 x 16 grey frames, 10 a second: every ffmpeg reads them, and no file has to be stored.</summary>

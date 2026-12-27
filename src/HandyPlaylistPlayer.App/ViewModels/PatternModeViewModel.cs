@@ -112,10 +112,12 @@ public partial class PatternModeViewModel : ObservableObject
     [RelayCommand]
     private async Task ResumePattern()
     {
+        if (_pattern is not { } pattern || _coordinator.State != PlaybackState.Paused
+            || !ReferenceEquals(_coordinator.CurrentScript, pattern)) return;
+
         try
         {
-            // Only this pattern: a video that was opened meanwhile must not start.
-            await _coordinator.PlayAsync(_pattern);
+            await _coordinator.PlayAsync(pattern);
             ShowState();
         }
         catch (Exception ex)

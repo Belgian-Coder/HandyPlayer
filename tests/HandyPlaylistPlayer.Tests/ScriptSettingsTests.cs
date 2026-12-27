@@ -396,26 +396,21 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
 
     /// <summary>Stop could return between the look at "is it stopped" and the first slow move, which then still went out.</summary>
     [Fact]
-    public async Task AStop_DoesNotReturn_WhileTheFirstSlowMoveIsSent()
+    public async Task TheFirstSlowMove_UsesTheSameSendGateAsStop()
     {
         var player = Substitute.For<IMediaPlayer>();
         var device = Substitute.For<IDeviceBackend>();
-        StreamingTickEngine? running = null;
-        var stopReturned = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task? stop = null;
-        device.SendPositionAsync(default, default, default).ReturnsForAnyArgs(Task.CompletedTask).AndDoes(_ =>
-        {
-            stop = Task.Run(running!.Stop);
-            stopReturned.TrySetResult(stop.Wait(500));
-        });
         using var engine = new StreamingTickEngine(player, device, new FunscriptDocument { Actions = [new(0, 0), new(1000, 100)] },
             new ScriptTransformPipeline { Settings = new() { SpeedLimit = 200 } }, NullLogger.Instance, tickRateMs: 10);
-        running = engine;
+        var gate = typeof(StreamingTickEngine).GetField("_sendGate",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(engine)!;
+        var sentUnderGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        device.SendPositionAsync(default, default, default).ReturnsForAnyArgs(Task.CompletedTask)
+            .AndDoes(_ => sentUnderGate.TrySetResult(Monitor.IsEntered(gate)));
 
         await engine.StartAsync(TestContext.Current.CancellationToken);
 
-        Assert.False(await stopReturned.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
-        await stop!;
+        Assert.True(await sentUnderGate.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
         await engine.StopAsync();
     }
 
@@ -434,11 +429,14 @@ public sealed class ScriptSettingsTests(AvaloniaTestFixture avalonia) : IClassFi
         await engine.StartAsync(TestContext.Current.CancellationToken);
         await Waits.Until(() => Waits.Calls(device, nameof(IDeviceBackend.SendPositionAsync)) == 1, "the move");
 
-        var stopping = engine.StopAsync();
+        var firstStop = engine.StopAsync();
+        var secondStop = engine.StopAsync();
+        var returnedEarly = secondStop.IsCompleted;
         arrives.SetResult();
-        await stopping;
+        await Task.WhenAll(firstStop, secondStop);
         Volatile.Write(ref now, 60_000);
 
+        Assert.False(returnedEarly);
         Assert.False(place.IsKnown);
     }
 

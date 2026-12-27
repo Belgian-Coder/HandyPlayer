@@ -93,16 +93,18 @@ public class StreamingTickEngine : IDisposable
 
     public async Task StopAsync()
     {
-        if (!_isRunning) return;
-        _isRunning = false;
-        lock (_sendGate) _cts?.Cancel();
-
-        if (_tickTask != null)
+        Task? ticking;
+        lock (_sendGate)
         {
-            try { await _tickTask.ConfigureAwait(false); }
+            Stop();
+            ticking = _tickTask;
+        }
+
+        if (ticking != null)
+        {
+            try { await ticking.ConfigureAwait(false); }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _logger.LogWarning(ex, "Tick task error during stop"); }
-            _tickTask = null;
         }
 
         CloseTrace();
@@ -111,8 +113,12 @@ public class StreamingTickEngine : IDisposable
 
     public void Stop()
     {
-        _isRunning = false;
-        lock (_sendGate) _cts?.Cancel();
+        lock (_sendGate)
+        {
+            if (!_isRunning) return;
+            _cts?.Cancel();
+            _isRunning = false;
+        }
     }
 
     private async Task TickLoopAsync(CancellationToken ct)

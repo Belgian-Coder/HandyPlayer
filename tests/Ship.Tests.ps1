@@ -23,6 +23,19 @@ def fake(argv, **_):
     return types.SimpleNamespace(returncode=code, stdout=out, stderr="")
 
 ship.subprocess.run = fake
+if sys.argv[2] == "overlap":
+    ship.LOG.parent.mkdir(exist_ok=True)
+    ship.LOG.write_text("active run\n", encoding="utf-8")
+    with ship.release_lock():
+        try:
+            ship.main()
+        except SystemExit as error:
+            assert "release lock" in str(error)
+        else:
+            raise AssertionError("second release was admitted")
+        assert ship.LOG.read_text(encoding="utf-8") == "active run\n"
+    sys.exit(0)
+
 ship.main()
 '@
 
@@ -47,6 +60,8 @@ try {
         if (@($lines -like '*SHIP ENDED*').Count -ne 1) { throw "$($case.Name): the log must hold one end line, not one of an earlier run" }
         if ($case.Name -ne 'early' -and -not ($lines -like '*eng/build.py validate*')) { throw "$($case.Name): the steps are not in the log" }
     }
+    & $python -B "$work/driver.py" $work.Replace('\', '/') overlap
+    if ($LASTEXITCODE) { throw 'Overlapping release damaged the active log' }
     Write-Host 'Ship tests passed'
 }
 finally {

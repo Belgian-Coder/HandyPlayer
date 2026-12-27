@@ -415,7 +415,7 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
             await _loadLock.WaitAsync();
             try
             {
-                if (StopCount != stops || !ReferenceEquals(CurrentScript, onlyThis)) return;
+                if (StopCount != stops || !ReferenceEquals(_pattern?.Script, onlyThis)) return;
                 intent = NewIntent(play: true);
             }
             finally { _loadLock.Release(); }
@@ -424,10 +424,12 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
         // Play pressed while a video is still loading takes effect once it is loaded.
         await _loadLock.WaitAsync();
         _loadLock.Release();
+        var pattern = _pattern;
+        if (onlyThis != null && !ReferenceEquals(pattern?.Script, onlyThis)) return;
         if (!IsLatest(intent)) return;
-        if (_pattern == null && _isVideoForgotten) return; // also a Play that waited for a pattern that was stopped
+        if (pattern == null && _isVideoForgotten) return; // also a Play that waited for a pattern that was stopped
 
-        if (_pattern is { } pattern)
+        if (pattern != null)
         {
             await pattern.Clock.PlayAsync();
             _ = StopWhenPatternEndsAsync(pattern.Clock, intent);
@@ -1034,17 +1036,20 @@ public class PlaybackCoordinator : IPlaybackCoordinator, IDisposable
     private async Task StopStreamingEngineAsync()
     {
         StreamingTickEngine? engine;
+        lock (_engineLock) engine = _tickEngine;
+        if (engine == null) return;
+
+        // StopAsync crosses the send gate before returning its task.
+        // Another stop must be able to find the engine until then.
+        var stopping = engine.StopAsync();
+        bool ownsDisposal;
         lock (_engineLock)
         {
-            engine = _tickEngine;
-            _tickEngine = null;
+            ownsDisposal = ReferenceEquals(_tickEngine, engine);
+            if (ownsDisposal) _tickEngine = null;
         }
-
-        if (engine != null)
-        {
-            await engine.StopAsync();
-            engine.Dispose();
-        }
+        await stopping;
+        if (ownsDisposal) engine.Dispose();
     }
 
     /// <summary>Something else moves the device, such as the calibration.</summary>
