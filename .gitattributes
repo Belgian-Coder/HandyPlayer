@@ -12,8 +12,13 @@
 # Shell scripts — always LF
 *.sh text eol=lf
 
+# Python scripts — always LF
+*.py text eol=lf
+
 # Windows scripts — always CRLF
 *.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
 *.wxs text eol=crlf
 
 # Shared release client must match the reviewed Infrastructure source byte-for-byte.

@@ -1,0 +1,13 @@
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = ["E4", "E7", "E9", "F", "B", "UP", "I"]
+
+[lint.per-file-ignores]
+# Pre-existing untouched Python scripts (excluded from Batch 1 migration edits).
+"eng/ci-request.py" = ["I001"]
+"eng/project-root.py" = ["UP022", "B018"]
+"eng/publish-release.py" = ["E401", "I001"]
+"eng/request-release.py" = ["I001", "UP022", "E731", "B023", "B904"]
+"eng/ship.py" = ["E401", "I001"]
