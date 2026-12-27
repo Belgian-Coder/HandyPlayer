@@ -28,19 +28,21 @@ Windows/macOS UI, media, hardware or installer acceptance.
 ## Validate
 
 `global.json` requires SDK **11.0.100**, with `latestFeature` roll-forward within
-.NET 11. PowerShell 7 runs the same entry point on every native host:
+.NET 11. Python 3.12+ runs the same cross-platform entry points on every
+native host (legacy `.ps1`/`.sh` scripts remain side-by-side during transition):
 
-```powershell
-pwsh ./validate.ps1 -Suite Unit -Class '*PlaybackCoordinatorTests' -Plan
-pwsh ./tests/Harness.Tests.ps1
-pwsh ./validate.ps1 -Suite Unit -Class '*PlaybackCoordinatorTests' -MaxParallelism 1
-pwsh ./validate.ps1 -Coverage
+```bash
+python -B validate.py --suite Unit --class '*PlaybackCoordinatorTests' --plan
+python -B -m unittest tests/test_harness.py
+python -B validate.py --suite Unit --class '*PlaybackCoordinatorTests' --max-parallelism 1
+python -B validate.py --coverage
 ```
 
-The harness contracts followed by `validate.ps1 -Coverage` replace the former
+The harness contracts followed by `validate.py --coverage` replace the former
 workflow's useful checks. Run them on each required local native host; one host
-does not reproduce the former three-OS matrix. `harness-env.ps1`/`.sh` retain
-telemetry isolation and canonical warm caches. `Directory.Build.props` defaults
+does not reproduce the former three-OS matrix. `harness_env.py` (legacy
+`harness-env.ps1`/`.sh` remain side-by-side) retains telemetry isolation and
+canonical warm caches. `Directory.Build.props` defaults
 `ContinuousIntegrationBuild=true` for normalized source paths in local PDBs;
 an explicit MSBuild override is honored without depending on GitHub variables.
 Retain `TestResults/` (TRX and Cobertura) and
@@ -54,20 +56,23 @@ the target, pin or global SDK configuration to make older tooling appear valid.
 
 The full default gate restores, builds with warnings as errors, and runs both
 unit and headless UI suites. Live-device tests stay excluded unless explicitly
-requested with `-IncludeLiveDevice`; their credential name is
+requested with `--include-live-device`; their credential name is
 `HANDY_CONNECTION_KEY`. A focused run does not replace the full release gate or
 native emergency-stop, playback, device and installer acceptance.
 
 Validation restores projects sequentially, bounds MSBuild workers and concurrent
-MTP test modules to two, and accepts `-MaxParallelism 1..64` for a deliberate
+MTP test modules to two, and accepts `--max-parallelism 1..64` for a deliberate
 per-invocation budget. This does not limit xUnit threads inside each module.
 Avoid concurrent validation/publish processes in the same checkout, where
 `bin`, `obj`, test reports and UI screenshots are shared writable state. Coordinate
 other projects separately; these controls do not implement a host scheduler.
 
-Use `-NoRestore` only after a matching successful restore and `-NoBuild` only
-with current build output. Source `harness-env.ps1` or, from the repository root,
-`harness-env.sh` before direct `dotnet` commands. NuGet packages are shared under
+Use `--no-restore` only after a matching successful restore and `--no-build` only
+with current build output. Before direct `dotnet` commands, initialize the
+environment with `python -B harness_env.py` (use `--print-format sh` or
+`--print-format ps1` to print shell exports, or `--dry-run` to inspect without
+creating directories; legacy `harness-env.ps1` and `harness-env.sh` remain
+side-by-side during transition). NuGet packages are shared under
 the primary checkout's `.harness-cache/<os>-<arch>/packages`; HTTP downloads use
 its sibling `http/`, and `NUGET_SCRATCH` locks use `scratch/` for all consumers.
 CLI home, plugin state and other temporary files stay under each checkout's
@@ -106,16 +111,21 @@ existing entry point. No script uploads a production release.
 
 | Platform | Command | Native requirements and outputs |
 | --- | --- | --- |
-| Windows x64 | `pwsh ./publish-win.ps1 -RequireMsi` | Existing 7-Zip; locked libmpv restore; WiX 6.0.2 for required MSI. ZIP, MSI, optional Inno Setup EXE, native dependency receipt and SHA-256 manifest. |
-| macOS ARM64 | `bash ./publish-mac.sh` | macOS tools, libmpv and dependencies; existing ad-hoc signing and strict verification. `.app`, ZIP and DMG. |
-| Linux x64 | `bash ./publish-linux.sh` | Linux/native package tools; tar.gz, DEB and optional AppImage. |
+| Windows x64 | `python -B publish_win.py --require-msi` | Existing 7-Zip; locked libmpv restore; WiX 6.0.2 for required MSI. ZIP, MSI, optional Inno Setup EXE, native dependency receipt and SHA-256 manifest. |
+| macOS ARM64 | `python -B publish_mac.py` | macOS tools, libmpv and dependencies; existing ad-hoc signing and strict verification. `.app`, ZIP and DMG. |
+| Linux x64 | `python -B publish_linux.py` | Linux/native package tools; tar.gz, DEB and optional AppImage. |
+
+Legacy `publish-win.ps1`, `publish-mac.sh`, and `publish-linux.sh` remain
+side-by-side during transition.
 
 On native Windows, restore the pinned WiX tool explicitly before packaging:
 
-```powershell
-pwsh ./eng/restore-tools.ps1 -Plan
-pwsh ./eng/restore-tools.ps1
+```bash
+python -B eng/restore_tools.py --plan
+python -B eng/restore_tools.py
 ```
+
+Legacy `eng/restore-tools.ps1` remains side-by-side during transition.
 
 This reuses WiX 6.0.2 under `.harness/tools/wix-6.0.2` or installs that exact
 version there. Unknown or mismatching existing targets fail without replacement.
@@ -124,22 +134,25 @@ storage; process PATH changes do not persist. Existing global tools remain intac
 
 Each invocation creates `publish/releases/<rid>/<run>/`; select only the exact
 artifact paths printed by that invocation. Preserve previous and failed runs.
-Publishing keeps incremental compilation and rebuilds packaging stages. Windows
-`-NoRestore` and Bash `HANDY_NO_RESTORE=1` require a matching successful
-self-contained restore for that RID/configuration in the same checkout.
-Publish builds default to two MSBuild workers and sequential project restore;
-Windows accepts `-MaxParallelism`, and Bash accepts `HANDY_MAX_PARALLELISM=1..64`.
-The Windows publisher defaults to `-PackageProfile Full`, preserving automatic
-Inno EXE creation when its compiler exists. `-PackageProfile Candidate` omits
-only that optional EXE and always requires ZIP plus MSI. The shared Windows
-request selects Candidate by default; choose Full with
-`--parameter packageProfile=Full`. Full retains high CAB compression; Candidate
-uses medium CAB compression after a same-payload comparison. ZIP compression and
-native/MSI gates are unchanged. Actual stage times are logged and copied into the existing artifact
-manifest; skipped Inno time is zero, not an estimated saving.
+Publishing keeps incremental compilation and rebuilds packaging stages.
+`--no-restore` (and `HANDY_NO_RESTORE=1` on macOS/Linux) requires a matching
+successful self-contained restore for that RID/configuration in the same
+checkout. Publish builds default to two MSBuild workers and sequential project
+restore; all three publishers accept `--max-parallelism 1..64` (and macOS/Linux
+also honor `HANDY_MAX_PARALLELISM=1..64`). The Windows publisher defaults to
+`--package-profile Full`, preserving automatic Inno EXE creation when its
+compiler exists. `--package-profile Candidate` omits only that optional EXE and
+always requires ZIP plus MSI. The shared Windows request selects Candidate by
+default; choose Full with `--parameter packageProfile=Full`. Full retains high
+CAB compression; Candidate uses medium CAB compression after a same-payload
+comparison. ZIP compression and native/MSI gates are unchanged. Actual stage
+times are logged and copied into the existing artifact manifest; skipped Inno
+time is zero, not an estimated saving.
 
 Windows publishing restores `eng/native-dependencies.json` through the same
-helper as `pwsh ./eng/restore-native.ps1`. The feature candidate explicitly pins
+helper as `python -B eng/restore_native.py` (`--plan` / `--dry-run` inspects the
+lock entry; legacy `eng/restore-native.ps1` remains side-by-side during
+transition). The feature candidate explicitly pins
 SourceForge's non-v3 `20261108-git-55d3feb45c` archive, published archive SHA-256
 and extracted DLL SHA-256/size/PE x64 header (`mpv v0.42.0-5-g55d3feb45`). This is
 a reviewed native baseline
@@ -147,7 +160,7 @@ change from the VM's earlier unreceipted `v0.41.0-252-gc401ef9c3` cache; primary
 cached bytes are preserved. It does not establish interactive playback acceptance.
 Restore verifies archive members, refuses links/traversal and mismatched existing
 targets, retains failed evidence and reuses only verified warm archives. A supplied
-`HANDY_NATIVE_ARCHIVE` (or standalone `-ArchivePath`) is read-only input verified
+`HANDY_NATIVE_ARCHIVE` (or standalone `--archive-path`) is read-only input verified
 against the same pin. `native-dependency.json` ships alongside candidate artifacts
 and participates in their checksum manifest; no extraction or installer tool is
 installed globally by the restore.
@@ -161,11 +174,14 @@ Developer ID signing, notarization, or an Intel Mac release lane.
 
 ## Exact-source candidates and GitHub drafts
 
-`eng/release.ps1` adapts those same canonical scripts for a clean checkout at an
-exact committed SHA. `eng/release-targets.json` declares the default Windows VM
-and native ARM64 Mac builder capabilities for the shared SSH request client.
-The existing Linux x64 entry point remains directly usable; no Linux remote
-builder is declared without a compatible configured host.
+`eng/release.py` adapts those same canonical Python scripts (`validate.py`,
+`publish_win.py`, `publish_mac.py`, `publish_linux.py`, and
+`eng/publish_draft.py`) for a clean checkout at an exact committed SHA. Legacy
+`eng/release.ps1` remains side-by-side during transition and is still invoked
+by `eng/release-targets.json`, which declares the default Windows VM and native
+ARM64 Mac builder capabilities for the shared SSH request client. The existing
+Linux x64 entry point remains directly usable; no Linux remote builder is
+declared without a compatible configured host.
 
 The standalone `eng/request-release.py` client uses native Python 3.10+ and the
 standard library. Invoke the existing interpreter by its absolute path. For
@@ -173,8 +189,8 @@ example, on PC-MARC:
 
 ```powershell
 $python = 'C:\Users\marcp\AppData\Roaming\uv\python\cpython-3.12.11-windows-x86_64-none\python.exe'
-& $python ./eng/request-release.py --target win-x64 --mode plan --execution-context console
-& $python ./eng/request-release.py --target osx-arm64 --mode plan --execution-context console
+& $python -B ./eng/request-release.py --target win-x64 --mode plan --execution-context console
+& $python -B ./eng/request-release.py --target osx-arm64 --mode plan --execution-context console
 ```
 
 Plans read the committed capability manifest without network or state changes.
@@ -195,9 +211,9 @@ receipts retain their original client identity and are not rewritten.
 ```powershell
 $sha = git rev-parse HEAD
 $output = Join-Path $PWD ('.harness/remote-release/' + [Guid]::NewGuid().ToString('N'))
-pwsh ./eng/release.ps1 -Target win-x64 -Mode plan -ExpectedSha $sha -OutputDirectory $output
-pwsh ./eng/release.ps1 -Target win-x64 -Mode validate -ExpectedSha $sha -OutputDirectory $output
-pwsh ./eng/release.ps1 -Target win-x64 -Mode package -ExpectedSha $sha -OutputDirectory $output
+python -B ./eng/release.py --target win-x64 --mode plan --expected-sha $sha --output-directory $output
+python -B ./eng/release.py --target win-x64 --mode validate --expected-sha $sha --output-directory $output
+python -B ./eng/release.py --target win-x64 --mode package --expected-sha $sha --output-directory $output
 ```
 
 Plan mode performs no network or filesystem mutations. Other modes reject dirty
@@ -223,7 +239,7 @@ evidence. Wrong-profile or older-SHA receipts fail; use a fresh request output
 when changing profiles. Windows draft tags also include the profile so Full and
 Candidate artifacts cannot be silently mixed for the same commit.
 
-Explicit `-Mode upload` requires the same request's passing validation receipt
+Explicit `--mode upload` requires the same request's passing validation receipt
 and candidate manifest and verifies the files again. It uses machine-local
 `gh` authentication to create a **draft only** in the existing
 `Belgian-Coder/HandyPlayer` repository, tagged
@@ -316,26 +332,31 @@ reported in both variants; no ICE was suppressed.
 
 Repeat the package comparison without rebuilding the app or changing caches:
 
-```powershell
-./benchmarks/measure-windows-msi.ps1 -PortableDirectory <qualified-portable-folder>
+```bash
+python -B benchmarks/measure_windows_msi.py --portable-directory <qualified-portable-folder>
 ```
 
 It binds every variant's verified canonical file manifest to the initial exact
 file set, including additions, removals and renames. It retains input hashes, build/validation logs, timing/size measurements and
 read-only MSI payload verification under `.harness/msi-profile/<run>/`.
-For an existing package, run `eng/verify-windows-package.ps1` with absolute
-`-Msi`, `-PortableDirectory` and a fresh ignored `-OutputDirectory`. It reads MSI
-tables and embedded CABs without installing or registering the application.
+For an existing package, run `python -B eng/verify_windows_package.py` with
+absolute `--msi`, `--portable-directory` and a fresh ignored
+`--output-directory`. It reads MSI tables and embedded CABs without installing
+or registering the application. (Legacy `benchmarks/measure-windows-msi.ps1` and
+`eng/verify-windows-package.ps1` remain side-by-side during transition.)
 
-Run every offline contract and the concurrent local-feed restore fixture:
+Run every migrated offline contract (including the concurrent local-feed restore
+fixture) and the full software gate:
 
-```powershell
-foreach ($name in 'Harness','Pipe','Native','Publish','Release','ReleaseEnvironment','Draft','Tools','PackageVerification','MsiBenchmark','NuGetScratch','Ship') {
-    pwsh -NoProfile -File "./tests/$name.Tests.ps1"
-    if ($LASTEXITCODE) { throw "$name contracts failed" }
-}
-pwsh ./validate.ps1 -Coverage -MaxParallelism 2
+```bash
+python -B -m unittest discover -s tests -p "test_*.py"
+python -B validate.py --coverage --max-parallelism 2
 ```
+
+Legacy Pester suites (`tests/*.Tests.ps1`) remain side-by-side during transition
+(and `eng/ship.py` still runs them). For the BenchmarkDotNet suite, use
+`python -B benchmarks/run_benchmarks.py --out-dir <dir>` (legacy
+`benchmarks/run-benchmarks.ps1` remains side-by-side).
 
 The NuGet fixture restores one initially missing, unique package concurrently
 from a local feed into the shared package cache. Both processes use shared

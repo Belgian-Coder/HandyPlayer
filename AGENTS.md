@@ -19,43 +19,50 @@ runners. Do not add other workflows. See "Builds on other machines and releases"
 at the end of this file. GitHub stores source, reviews and locally built draft artifacts. VM/Mac execution needs
 the coordinator's native-host allocation; do not launch remote jobs without it.
 
-Use `validate.ps1` as the canonical validation entry point. Start with the
-smallest relevant suite/class, then run the full default gate before release:
+Use `validate.py` (Python 3.12+) as the canonical cross-platform validation
+entry point (legacy `validate.ps1` remains side-by-side during transition).
+Start with the smallest relevant suite/class, then run the full default gate
+before release:
 
-```powershell
-pwsh ./validate.ps1 -Suite Unit -Class '*PlaybackCoordinatorTests' -Plan
-pwsh ./validate.ps1 -Suite Unit -Class '*PlaybackCoordinatorTests'
-pwsh ./validate.ps1 -Suite UI
-pwsh ./validate.ps1 -Coverage
+```bash
+python -B validate.py --suite Unit --class '*PlaybackCoordinatorTests' --plan
+python -B validate.py --suite Unit --class '*PlaybackCoordinatorTests'
+python -B validate.py --suite UI
+python -B validate.py --coverage
 ```
 
 The local replacement for the former workflow is
-`pwsh ./tests/Harness.Tests.ps1`, then `pwsh ./validate.ps1 -Coverage` on the
-selected host. Keep `TestResults/` and headless UI evidence under
+`python -B -m unittest tests/test_harness.py` (or
+`python -B -m unittest discover -s tests -p "test_*.py"` for all migrated
+script contracts), then `python -B validate.py --coverage` on the selected host.
+Legacy `tests/*.Tests.ps1` and `validate.ps1` remain side-by-side during
+transition. Keep `TestResults/` and headless UI evidence under
 `tests/HandyPlaylistPlayer.UiTests/bin/Release/net11.0/ui-artifacts/` with the
 exact source/host records. A passing run on one host does not qualify another.
 Existing receipts and historical CI results retain their original source SHA;
 changed source, including docs/scripts, needs its own release receipts and must
 not inherit an earlier candidate's acceptance.
 
-`-NoRestore` requires a matching successful restore; `-NoBuild` additionally
+`--no-restore` requires a matching successful restore; `--no-build` additionally
 requires current build output. They do not make stale artifacts valid. Class
 filters use xUnit MTP syntax, not VSTest `--filter`. Empty selections fail via
 MTP's minimum-test count gate. The unit project references the App, so its build
 still includes Avalonia and all referenced libraries.
-LiveDevice tests require explicit hardware intent and `-IncludeLiveDevice`.
+LiveDevice tests require explicit hardware intent and `--include-live-device`.
 Validation defaults to two MSBuild workers and two concurrent test modules;
-`-MaxParallelism 1` reduces either limit on a busy host. Restore processes
+`--max-parallelism 1` reduces either limit on a busy host. Restore processes
 projects sequentially. This does not limit xUnit test-case threads or coordinate
 other invocations: run one writer/build per checkout and budget host-wide work
 before starting another project. See `BUILDING.md` for native host boundaries.
-No SDK available: use `-Plan` and PowerShell/Bash parser checks and report that
+No SDK available: use `--plan` (or `--dry-run`) and Python syntax/unit checks
+(`python -B -m unittest discover -s tests -p "test_*.py"`) and report that
 application compilation/tests were not run; do not install dependencies.
 
 Create any agent worktree under this project's `.wt/` on a `feature/`
 branch. Preserve unrelated work/index entries/local commits. Keep generated
 files, reports, downloads and scratch work inside this project. Existing
-entry points initialize `harness-env.ps1` / `harness-env.sh`: immutable NuGet
+entry points initialize `harness_env.py` (legacy `harness-env.ps1` /
+`harness-env.sh` remain side-by-side during transition): immutable NuGet
 packages share the primary checkout's `.harness-cache/<os>-<arch>/packages`;
 NuGet HTTP downloads use its sibling `http/`; coordination locks share `scratch/`
 through `NUGET_SCRATCH`. All consumers of shared packages use those same locks.
@@ -80,18 +87,23 @@ tools. Keep Linux outputs and dependencies in WSL. Native macOS uses the
 local macOS checkout and platform-specific caches.
 Do not install/reconfigure WSL or change global agent settings as project work.
 
-Publish only the affected platform with the existing `publish-*` entry point.
-Incremental compilation is retained; packaging stages rebuild their outputs.
-Use Windows `-NoRestore` or Bash `HANDY_NO_RESTORE=1` only after a restore for
-that same RID/self-contained configuration. `PREBUILT_DIR` on macOS reuses
-supplied output for packaging, not validation. Native prerequisites, installer
-failures and signature verification still apply. Do not publish/distribute a
-release solely because a filtered local run passed. Releases use a new
-`publish/releases/<rid>/<run>/` directory; retain previous output and failed-run
-evidence. Installer/native prerequisites and signing gates remain required.
-Windows publishing uses `eng/restore-native.ps1`'s locked dependency helper;
-explicit `eng/restore-tools.ps1` restores pinned WiX 6.0.2 only into this
-checkout's ignored tools directory. The publisher prefers that tool and isolates
+Publish only the affected platform with the Python 3.12+ entry point
+(`publish_win.py`, `publish_mac.py`, or `publish_linux.py`; legacy
+`publish-win.ps1`, `publish-mac.sh`, and `publish-linux.sh` remain side-by-side
+during transition). Incremental compilation is retained; packaging stages rebuild
+their outputs. Use `--no-restore` (or `HANDY_NO_RESTORE=1` on macOS/Linux) only
+after a restore for that same RID/self-contained configuration. `--prebuilt-dir`
+(or `PREBUILT_DIR`) on macOS reuses supplied output for packaging, not
+validation. Native prerequisites, installer failures and signature verification
+still apply. Do not publish/distribute a release solely because a filtered local
+run passed. Releases use a new `publish/releases/<rid>/<run>/` directory; retain
+previous output and failed-run evidence. Installer/native prerequisites and
+signing gates remain required. Windows publishing uses `eng/restore_native.py`'s
+locked dependency helper (`eng/native_dependency.py`); explicit
+`eng/restore_tools.py` restores pinned WiX 6.0.2 only into this checkout's
+ignored tools directory (legacy `eng/restore-native.ps1` and
+`eng/restore-tools.ps1` remain side-by-side during transition). The publisher
+prefers that tool and isolates
 its extension cache and PATH changes to the current process. Preserve existing
 global tools; never install a machine-wide tool as a build side effect.
 `eng/native-dependencies.json` records the explicit feature candidate baseline.
@@ -109,8 +121,10 @@ receipts/manifests/upload; never reuse older-SHA or wrong-profile output. Preser
 the Full default/high CAB compression, ZIP compression and all native/MSI gates.
 Candidate uses measured medium CAB compression; the installer payload and
 required MSI checks stay identical. See `BUILDING.md` for the size/time tradeoff.
-For coordinated exact-source candidates, use `eng/release.ps1` and the declared
-capabilities in `eng/release-targets.json`; see `BUILDING.md`. Keep request output
+For coordinated exact-source candidates, use `eng/release.py` (legacy
+`eng/release.ps1` remains side-by-side during transition and is still invoked by
+`eng/release-targets.json`) and the declared capabilities in
+`eng/release-targets.json`; see `BUILDING.md`. Keep request output
 and receipts together. Upload is explicit and draft-only in the existing GitHub
 repository, with machine-local `gh` auth and exact source/artifact hashes. Never
 publish a public release, clobber mismatched assets or claim native acceptance
@@ -150,10 +164,10 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
 - **On failure** the line names the failed step and its log path on the build
   machine; the full result is in `.harness/remote-release/last-<target>-<mode>.json`.
   Fix the cause before running again; do not rerun unchanged code.
-- **Check a branch while you edit on:** `bash eng/check-branch.sh <branch> [win-x64|osx-arm64]` validates its
-  newest commit from its own clean copy (about 1 minute, up to 15 minutes in the queue) and prints compile errors
-  and failed tests. `bash eng/check-branch.sh --old <commit> <branch> <source paths>` runs the new tests with old
-  source: they must fail there.
+- **Check a branch while you edit on:** `python -B eng/check_branch.py <branch> [win-x64|osx-arm64]`
+  validates its newest commit from its own clean copy (about 1 minute, up to 15 minutes in the queue) and prints
+  compile errors and failed tests. `python -B eng/check_branch.py --old <commit> <branch> <source paths>` runs the
+  new tests with old source: they must fail there. (Legacy `eng/check-branch.sh` remains side-by-side during transition.)
 - **Quick checks stay local:** focused tests for the files you changed. Never
   start two heavy runs at once.
 - **Busy machines: it waits.** When every allowed machine is busy, `build.py`
@@ -176,13 +190,14 @@ or manual dispatch. Goal: keep heavy work off WINDOWS11-VM and build each commit
   once and uploaded where the target supports upload. Tagging and pushing are
   covered by Standing approval; every existing release gate still applies.
 - **All release steps in one command:** `python -B eng/ship.py` (about 15 minutes, in the background). Wait for it with the `factory.exe await` command it prints first, never with an own loop.
-  It runs the script tests, builds the benchmarks, validates, pushes main, tags, waits for the build, runs the start
-  test on the draft, publishes and tests again, and stops at the first failure. Run it again to continue. After a change
-  to a `publish-*` script, first run `python -B eng/build.py package --target <name>`: a tag that is pushed stays.
+  It runs the script tests (currently via legacy `tests/*.Tests.ps1`), builds the benchmarks, validates, pushes main, tags, waits for the build, runs the start
+  test on the draft (currently via legacy `eng/smoke-windows.ps1`), publishes and tests again, and stops at the first failure. Run it again to continue. After a change
+  to a `publish_*.py` or legacy `publish-*` script, first run `python -B eng/build.py package --target <name>`: a tag that is pushed stays.
 - **Publish.** The tag build only makes two drafts. When both exist, run
   `python -B eng/publish-release.py <version>` (about 1 minute; checks every hash), then
-  `pwsh -NoProfile -File eng/smoke-windows.ps1 -Version <version>` (about 15 seconds;
-  starts and closes the published Windows build with its own empty data folder).
+  `python -B eng/smoke_windows.py --version <version>` (about 15 seconds;
+  starts and closes the published Windows build with its own empty data folder;
+  legacy `eng/smoke-windows.ps1` remains side-by-side during transition).
 - **Manual CI run:** `gh workflow run build.yml -R Belgian-Coder/HandyPlayer -f target=all -f mode=package -f version=<x.y.z>`.
   Never use GitHub-hosted runners or add other workflows.
 - **Shared files.** `eng/build.py`, `eng/request-release.py`, `eng/ci-request.py`

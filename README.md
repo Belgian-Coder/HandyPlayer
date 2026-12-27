@@ -259,9 +259,9 @@ Download the latest release for your platform. No .NET SDK or runtime installati
 2. Run the MSI installer and follow the prompts
 3. Launch from the Start menu
 
-To build yourself:
-```powershell
-./publish-win.ps1                  # portable zip + MSI installer (if WiX is installed)
+To build yourself (legacy `publish-win.ps1` remains side-by-side during transition):
+```bash
+python -B publish_win.py           # portable zip + MSI installer (if WiX is installed)
 ```
 
 #### macOS (Apple Silicon)
@@ -282,10 +282,9 @@ If macOS blocks the app with "Apple could not verify", go to **System Settings â
 
 > **Intel Mac users:** Pre-built packages are Apple Silicon (ARM64) only. Intel Macs can run them via Rosetta 2, or you can build from source with `dotnet publish -r osx-x64` (see Development Setup for libmpv prerequisites).
 
-To build yourself:
+To build yourself (legacy `publish-mac.sh` remains side-by-side during transition):
 ```bash
-chmod +x publish-mac.sh
-./publish-mac.sh                   # portable zip + DMG installer
+python -B publish_mac.py           # portable zip + DMG installer
 ```
 
 #### Linux (x64)
@@ -302,10 +301,9 @@ chmod +x publish-mac.sh
 3. Launch from application menu or run `HandyPlayer`
 4. Uninstall: `sudo dpkg -r handyplayer`
 
-To build yourself:
+To build yourself (legacy `publish-linux.sh` remains side-by-side during transition):
 ```bash
-chmod +x publish-linux.sh
-./publish-linux.sh                 # portable tar.gz + .deb package (+ AppImage if appimagetool is installed)
+python -B publish_linux.py         # portable tar.gz + .deb package (+ AppImage if appimagetool is installed)
 ```
 
 ---
@@ -320,13 +318,14 @@ chmod +x publish-linux.sh
 
 #### Windows
 
-Restore the reviewed Windows x64 libmpv build with existing PowerShell 7 and 7-Zip:
+Restore the reviewed Windows x64 libmpv build with Python 3.12+ and 7-Zip
+(legacy `eng/restore-native.ps1` remains side-by-side during transition):
 
-```powershell
-pwsh ./eng/restore-native.ps1 -Plan
-pwsh ./eng/restore-native.ps1
+```bash
+python -B eng/restore_native.py --plan
+python -B eng/restore_native.py
 # Optional verified local archive instead of downloading:
-pwsh ./eng/restore-native.ps1 -ArchivePath <existing-archive.7z>
+python -B eng/restore_native.py --archive-path <existing-archive.7z>
 ```
 
 > **Tip:** Pre-built releases include libmpv already â€” this step is only needed for development builds.
@@ -390,7 +389,7 @@ dotnet run --project src/HandyPlaylistPlayer.App
 > find src/HandyPlaylistPlayer.App/bin -name "*.dylib" -exec codesign --force --sign - {} \;
 > dotnet run --project src/HandyPlaylistPlayer.App
 > ```
-> This only needs to be done once after a clean build. The `publish-mac.sh` script handles this automatically.
+> This only needs to be done once after a clean build. The `publish_mac.py` script (and legacy `publish-mac.sh`) handles this automatically.
 
 ### Run Tests
 
@@ -400,23 +399,26 @@ runners through the shared `build.yml`, never on GitHub-hosted runners (see
 "Builds on other machines and releases" in AGENTS.md). VM/Mac jobs require the coordinator's native
 allocation. Release artifacts are built locally and uploaded from that host.
 
-Run the canonical local contract and software gates:
+Run the canonical local contract and software gates (Python 3.12+; legacy
+`.ps1`/`.sh` scripts remain side-by-side during transition):
 
-```powershell
-pwsh ./tests/Harness.Tests.ps1 # no SDK or application build
-pwsh ./validate.ps1 -Coverage  # restore, warnings-as-errors build, offline tests; TRX + Cobertura
+```bash
+python -B -m unittest tests/test_harness.py   # no SDK or application build
+python -B -m unittest discover -s tests -p "test_*.py"  # all migrated script contracts
+python -B validate.py --coverage              # restore, warnings-as-errors build, offline tests; TRX + Cobertura
 ```
 
-For focused edits, use `-Suite Unit` or `-Suite UI` and optionally
-`-Class '*PlaybackCoordinatorTests'` (xUnit MTP class glob). `-Plan` prints
-commands without invoking the SDK. `-NoRestore` reuses a matching restore;
-`-NoBuild` reuses current output. The default still validates the full solution
-with warnings as errors and both offline suites on the selected local host.
+For focused edits, use `--suite Unit` or `--suite UI` and optionally
+`--class '*PlaybackCoordinatorTests'` (xUnit MTP class glob). `--plan` (or
+`--dry-run`) prints commands without invoking the SDK. `--no-restore` reuses a
+matching restore; `--no-build` reuses current output. The default still
+validates the full solution with warnings as errors and both offline suites on
+the selected local host.
 A focused run is not the full release gate. Unit tests reference the App, so they still
 build the native desktop project and its dependencies.
 Empty test selections fail rather than reporting a successful filtered run.
 Validation defaults to two MSBuild workers and two concurrent test modules,
-with sequential project restores. Use `-MaxParallelism 1` on a busy host.
+with sequential project restores. Use `--max-parallelism 1` on a busy host.
 These limits apply per invocation; xUnit test-case parallelism remains unchanged.
 See [BUILDING.md](BUILDING.md) for the native host workflow and release boundaries.
 Keep `TestResults/` and the UI suite's `bin/Release/net11.0/ui-artifacts/` locally
@@ -429,18 +431,21 @@ shared under the primary checkout's `.harness-cache/<os>-<arch>/packages`, with
 shared sibling `http/` downloads and `scratch/` coordination locks. Independent
 release clones validate their exact ownership and declared path before using the
 executor's primary-root hint; invalid hints fail before state is created.
-Source `harness-env.ps1` (PowerShell) or `harness-env.sh` (Bash, from the repo root)
-before direct `dotnet` commands. Keep new agent worktrees under `.wt/` on a
-`feature/` branch (preserve existing `.worktrees/` checkouts), and never
-share `bin`/`obj` across checkouts or platforms. For manual app smoke runs, set
-`HANDYPLAYER_DATA_DIR` to a checkout-local `.harness/app-data` folder as well.
-`pwsh ./tests/Harness.Tests.ps1` checks command selection, gates and containment
-using a mock CLI, without the .NET SDK or application builds.
+Run `python -B harness_env.py` (`--print-format sh` or `--print-format ps1` to
+print shell exports; legacy `harness-env.ps1` / `harness-env.sh` remain
+side-by-side during transition) before direct `dotnet` commands. Keep new agent
+worktrees under `.wt/` on a `feature/` branch (preserve existing `.worktrees/`
+checkouts), and never share `bin`/`obj` across checkouts or platforms. For
+manual app smoke runs, set `HANDYPLAYER_DATA_DIR` to a checkout-local
+`.harness/app-data` folder as well.
+`python -B -m unittest tests/test_harness.py` checks command selection, gates and
+containment using a mock CLI, without the .NET SDK or application builds.
 
 Publishing already targets only the app and requested platform, using incremental
 compilation. After restoring that exact self-contained RID/configuration, use
-`pwsh ./publish-win.ps1 -NoRestore` or `HANDY_NO_RESTORE=1 ./publish-linux.sh`
-(also supported by `publish-mac.sh`) to avoid a redundant restore. Packaging
+`python -B publish_win.py --no-restore`, `python -B publish_mac.py --no-restore`,
+or `python -B publish_linux.py --no-restore` (`HANDY_NO_RESTORE=1` is also
+supported on macOS/Linux) to avoid a redundant restore. Packaging
 still regenerates outputs and retains native-media, installer and signing checks.
 Each release writes a fresh `publish/releases/<rid>/<run>/` directory and prints
 the exact artifact paths. Select assets from that run only; previous releases,
@@ -467,10 +472,12 @@ Each platform has a publish script that produces a portable archive and an insta
 
 ### Windows x64
 
-```powershell
-./publish-win.ps1
-./publish-win.ps1 -PackageProfile Candidate  # ZIP + required MSI, skip optional Inno EXE
+```bash
+python -B publish_win.py
+python -B publish_win.py --package-profile Candidate  # ZIP + required MSI, skip optional Inno EXE
 ```
+
+Legacy `publish-win.ps1` remains side-by-side during transition.
 
 **Outputs:**
 | File | Type | Description |
@@ -479,22 +486,25 @@ Each platform has a publish script that produces a portable archive and an insta
 | `publish/releases/win-x64/<run>/HandyPlayer-<version>-win-x64.msi` | Installer | Standard Windows MSI, installs to Program Files with Start Menu shortcut |
 
 The MSI installer requires [WiX Toolset 6.0.2](https://wixtoolset.org/). One-time setup (the script adds the matching UI extension itself):
-```powershell
-pwsh ./eng/restore-tools.ps1 -Plan
-pwsh ./eng/restore-tools.ps1
+```bash
+python -B eng/restore_tools.py --plan
+python -B eng/restore_tools.py
 ```
+
+Legacy `eng/restore-tools.ps1` remains side-by-side during transition.
 
 The pinned tool and extension cache stay under this checkout's ignored
 `.harness/`; existing global tools and persistent PATH are unchanged.
 
-If WiX is not installed, the script still produces the portable zip and skips the MSI; pass `-RequireMsi` to make that an error. A failed MSI build fails the script. The publish also fails if `libmpv-2.dll` is missing, instead of shipping a player that cannot play video. `SHA256SUMS-win-x64.txt` in the selected run lists checksums for its shipped artifacts.
+If WiX is not installed, the script still produces the portable zip and skips the MSI; pass `--require-msi` to make that an error. A failed MSI build fails the script. The publish also fails if `libmpv-2.dll` is missing, instead of shipping a player that cannot play video. `SHA256SUMS-win-x64.txt` in the selected run lists checksums for its shipped artifacts.
 
 ### macOS ARM64
 
 ```bash
-chmod +x publish-mac.sh
-./publish-mac.sh
+python -B publish_mac.py
 ```
+
+Legacy `publish-mac.sh` remains side-by-side during transition.
 
 **Outputs:**
 | File | Type | Description |
@@ -507,9 +517,10 @@ Note: macOS Gatekeeper will block unsigned apps on first launch. Users must righ
 ### Linux x64
 
 ```bash
-chmod +x publish-linux.sh
-./publish-linux.sh
+python -B publish_linux.py
 ```
+
+Legacy `publish-linux.sh` remains side-by-side during transition.
 
 **Outputs:**
 | File | Type | Description |

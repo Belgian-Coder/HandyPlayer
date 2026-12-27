@@ -698,9 +698,11 @@ Fullscreen hides the sidebar and bottom action bar, leaving only the video and a
 ### Build
 
 Run builds and tests locally on PC-MARC, WINDOWS11-VM or the ARM64 Mac, with
-the platform's `harness-env.ps1`/`harness-env.sh` initialized as described in
-[BUILDING.md](BUILDING.md). GitHub Actions run only on local self-hosted
-`build-dispatch` runners via the shared `build.yml` (see AGENTS.md). VM/Mac execution requires the coordinator's allocation.
+`harness_env.py` initialized (legacy `harness-env.ps1`/`harness-env.sh` remain
+side-by-side during transition) as described in [BUILDING.md](BUILDING.md).
+GitHub Actions run only on local self-hosted `build-dispatch` runners via the
+shared `build.yml` (see AGENTS.md). VM/Mac execution requires the coordinator's
+allocation.
 
 ```bash
 dotnet build
@@ -709,10 +711,13 @@ dotnet build
 ### Run Tests
 
 ```bash
-pwsh ./tests/Harness.Tests.ps1   # local no-SDK command and containment contracts
-pwsh ./validate.ps1 -Coverage   # local restore + warnings-as-errors build + offline unit/UI; TRX + Cobertura
+python -B -m unittest tests/test_harness.py   # local no-SDK command and containment contracts
+python -B validate.py --coverage              # local restore + warnings-as-errors build + offline unit/UI; TRX + Cobertura
 dotnet test --project tests/HandyPlaylistPlayer.Tests -c Release --filter-trait "Category=LiveDevice"   # live device (needs HANDY_CONNECTION_KEY)
 ```
+
+Legacy `tests/Harness.Tests.ps1` and `validate.ps1` remain side-by-side during
+transition.
 
 Filters use the xunit.v3 / Microsoft.Testing.Platform syntax (`--filter-trait`, `--filter-not-trait`, `--filter-class`), not VSTest's `--filter`.
 
@@ -743,16 +748,13 @@ The `NativeLibrary.SetDllImportResolver` in `MpvInterop` tries platform-specific
 
 **Prerequisites:**
 
-```powershell
-# Download libmpv-2.dll from https://sourceforge.net/projects/mpv-player-windows/files/libmpv/
-# Place it at: src/HandyPlaylistPlayer.Media.Mpv/runtimes/win-x64/native/libmpv-2.dll
+```bash
+# Restore pinned libmpv-2.dll (legacy eng/restore-native.ps1 remains side-by-side):
+python -B eng/restore_native.py
+python -B publish_win.py
 ```
 
-```powershell
-./publish-win.ps1
-```
-
-**Outputs:** a fresh `publish/releases/win-x64/<run>/` directory containing `HandyPlayer-<version>-win-x64.zip` (portable), `.msi` installer (requires [WiX Toolset 6.0.2](https://wixtoolset.org/); `-RequireMsi` makes a missing WiX an error) and `SHA256SUMS-win-x64.txt`. Publishing fails if `libmpv-2.dll` is missing. Previous runs remain intact; select only the exact paths printed by the current run.
+**Outputs:** a fresh `publish/releases/win-x64/<run>/` directory containing `HandyPlayer-<version>-win-x64.zip` (portable), `.msi` installer (requires [WiX Toolset 6.0.2](https://wixtoolset.org/); `--require-msi` makes a missing WiX an error) and `SHA256SUMS-win-x64.txt`. Publishing fails if `libmpv-2.dll` is missing. Previous runs remain intact; select only the exact paths printed by the current run. (Legacy `publish-win.ps1` remains side-by-side during transition.)
 
 ### macOS ARM64 (Apple Silicon)
 
@@ -772,9 +774,10 @@ If the dylib isn't at the Homebrew prefix, find it: `find /opt/homebrew -name "l
 **Build & package:**
 
 ```bash
-chmod +x publish-mac.sh
-./publish-mac.sh
+python -B publish_mac.py
 ```
+
+Legacy `publish-mac.sh` remains side-by-side during transition.
 
 **Outputs:** `publish/releases/osx-arm64/<run>/HandyPlayer-<version>-mac-arm64.zip` (portable) and `.dmg` installer. Each run uses a fresh directory and retains previous output.
 
@@ -820,9 +823,10 @@ cp /usr/lib/x86_64-linux-gnu/libmpv.so.2 src/HandyPlaylistPlayer.Media.Mpv/runti
 **Build & package:**
 
 ```bash
-chmod +x publish-linux.sh
-./publish-linux.sh
+python -B publish_linux.py
 ```
+
+Legacy `publish-linux.sh` remains side-by-side during transition.
 
 **Outputs:** `publish/releases/linux-x64/<run>/HandyPlayer-<version>-linux-x64.tar.gz` (portable), `.deb` package (declares `Depends: libmpv2 | libmpv1`), and optionally `.AppImage` (if `appimagetool` is installed). Each run uses a fresh directory and retains previous output.
 
