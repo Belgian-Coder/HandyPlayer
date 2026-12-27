@@ -61,10 +61,8 @@ def _creation_flags() -> int:
 
 def _skip_unix_pipe_selection(
     checkout_root: str,
-    _primary_root: str,
-    _platform_name: str,
-    _architecture: str,
-    _explicit_pipe_dir: str | None = None,
+    *_args: object,
+    **_kwargs: object,
 ) -> harness_env.PipeSelection:
     # Fixture paths exceed macOS/Linux's 103-byte Unix socket limit; tests/test_pipe.py covers pipe setup.
     return harness_env.PipeSelection(path=f"{checkout_root.rstrip('/')}/.harness/tmp", fingerprint=None)
@@ -598,7 +596,7 @@ class CacheRootOwnershipTests(unittest.TestCase):
                 if bash_exe and python3_exe:
                     shutil.copy2(REPO_ROOT / "harness-env.sh", clone / "harness-env.sh")
                     (clone / "eng").mkdir(exist_ok=True)
-                    shutil.copy2(REPO_ROOT / "eng" / "project_root.py", clone / "eng" / "project_root.py")
+                    shutil.copy2(REPO_ROOT / "eng" / "project-root.py", clone / "eng" / "project-root.py")
                     bash_before = self._snapshot(fixture, primary, clone, linked, clone)
                     bash_env = _clean_git_env(
                         {

@@ -48,10 +48,8 @@ def _creation_flags() -> int:
 
 def _skip_unix_pipe_selection(
     checkout_root: str,
-    _primary_root: str,
-    _platform_name: str,
-    _architecture: str,
-    _explicit_pipe_dir: str | None = None,
+    *_args: object,
+    **_kwargs: object,
 ) -> harness_env.PipeSelection:
     # Fixture paths exceed macOS/Linux's 103-byte Unix socket limit; tests/test_pipe.py covers pipe setup.
     return harness_env.PipeSelection(path=f"{checkout_root.rstrip('/')}/.harness/tmp", fingerprint=None)
