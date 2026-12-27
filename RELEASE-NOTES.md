@@ -1,3 +1,13 @@
+# HandyPlayer 1.1.28
+
+## New in 1.1.28
+
+- A stop or emergency stop can no longer be followed by the first slow move of a stream that was just starting.
+- The video of your last session no longer starts by itself when you have gone to another page while it loaded.
+- A paused pattern has a Resume button.
+- The colour strip of a script says on hover what its colours mean.
+
+Not tried on a real device.
 # HandyPlayer 1.1.27
 
 ## New in 1.1.27
