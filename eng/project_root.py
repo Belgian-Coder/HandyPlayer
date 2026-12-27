@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -51,9 +53,81 @@ def _path_equal(left: str | Path, right: str | Path) -> bool:
     return left_text == right_text
 
 
+def is_fully_qualified_path(value: str | Path) -> bool:
+    text = str(value)
+    if not text:
+        return False
+    if os.name == "nt":
+        drive, _ = os.path.splitdrive(text)
+        return bool(drive) and os.path.isabs(text)
+    return os.path.isabs(text)
+
+
+def open_exclusive_lock(lock_path: Path) -> Any:
+    """Acquire an OS-managed exclusive non-blocking lock without O_EXCL or unlinking."""
+    if os.name == "nt":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        create_file = kernel32.CreateFileW
+        create_file.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        ]
+        create_file.restype = ctypes.c_void_p
+        generic_read = 0x80000000
+        generic_write = 0x40000000
+        open_always = 4
+        file_attribute_normal = 0x80
+        invalid_handle = ctypes.c_void_p(-1).value
+        handle = create_file(
+            str(lock_path),
+            generic_read | generic_write,
+            0,
+            None,
+            open_always,
+            file_attribute_normal,
+            None,
+        )
+        if handle in (None, 0, invalid_handle):
+            err = ctypes.get_last_error()
+            if err in (32, 33):
+                raise BlockingIOError(err, f"Lock is already held: {lock_path}")
+            raise OSError(err, ctypes.FormatError(err), str(lock_path))
+        return int(handle)
+
+    import fcntl
+
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(lock_path, flags, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def close_exclusive_lock(handle: Any) -> None:
+    """Release an OS-managed exclusive lock handle without unlinking the lock file."""
+    if handle is None:
+        return
+    if os.name == "nt":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [ctypes.c_void_p]
+        close_handle.restype = wintypes.BOOL
+        close_handle(ctypes.c_void_p(int(handle)))
+        return
+    os.close(int(handle))
+
+
 def assert_project_directory(value: str, label: str = "Build project root") -> Path:
     require(
-        isinstance(value, str) and bool(value) and os.path.isabs(value),
+        isinstance(value, str) and bool(value) and is_fully_qualified_path(value),
         f"{label} must be an absolute canonical directory",
     )
     require(
@@ -72,10 +146,6 @@ def assert_project_directory(value: str, label: str = "Build project root") -> P
         raise InvalidProjectRoot(f"{label} must be an existing canonical directory") from None
 
     expected_text = value.replace("/", os.sep) if os.name == "nt" else value
-    if os.name == "nt" and len(expected_text) > 3:
-        expected_text = expected_text.rstrip("\\")
-    elif os.name != "nt" and len(expected_text) > 1:
-        expected_text = expected_text.rstrip("/")
     resolved_text = str(resolved)
     require(resolved_text == expected_text and path.is_dir(), f"{label} must be an existing canonical directory")
 
@@ -97,7 +167,7 @@ def assert_project_directory(value: str, label: str = "Build project root") -> P
 
 def assert_project_state_directory(value: str | Path) -> None:
     text = str(value)
-    require(bool(text) and os.path.isabs(text), "Build state/cache directory must be absolute")
+    require(bool(text) and is_fully_qualified_path(text), "Build state/cache directory must be absolute")
     cursor = Path(os.path.abspath(text))
     while True:
         try:

@@ -306,7 +306,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("positional_config", nargs="?", help="Optional positional configuration (matches .sh).")
     parser.add_argument("--configuration", help="Build configuration (default: Release).")
     parser.add_argument("--no-restore", action="store_true", help="Pass --no-restore to dotnet publish.")
-    parser.add_argument("--max-parallelism", type=int, default=2, help="MSBuild max CPU count (1..64).")
+    parser.add_argument("--max-parallelism", type=int, default=None, help="MSBuild max CPU count (1..64).")
     parser.add_argument("--dry-run", action="store_true", help="Print plan without building or creating output.")
     parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     return parser.parse_args(argv)
@@ -317,14 +317,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = args.configuration or args.positional_config or "Release"
     no_restore = bool(args.no_restore or os.environ.get("HANDY_NO_RESTORE") == "1")
     try:
+        max_parallelism = (
+            _harness_env.parse_max_parallelism(os.environ.get("HANDY_MAX_PARALLELISM"))
+            if args.max_parallelism is None
+            else args.max_parallelism
+        )
         plan = plan_publish_linux(
             repo_root=REPO_ROOT,
             configuration=config,
             no_restore=no_restore,
-            max_parallelism=args.max_parallelism,
+            max_parallelism=max_parallelism,
         )
         result = run_publish_linux(plan, dry_run=args.dry_run)
-    except (OSError, ValueError, PublishLinuxError) as exc:
+    except (OSError, ValueError, PublishLinuxError, _harness_env.HarnessEnvError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     if args.json or args.dry_run:

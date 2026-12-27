@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fnmatch
 import hashlib
 import importlib.util
@@ -14,9 +15,13 @@ import platform
 import re
 import shutil
 import socket
+import stat
+import struct
 import subprocess
 import sys
+import sysconfig
 from collections.abc import Callable, Mapping, Sequence
+from ctypes import wintypes
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
@@ -109,17 +114,98 @@ def _detect_native_platform() -> str:
     return "linux"
 
 
-def _detect_arch() -> str:
-    machine = platform.machine().lower()
+_IMAGE_FILE_MACHINE_MAP = {
+    0x8664: "x64",
+    0xAA64: "arm64",
+    0x014C: "x86",
+    0x01C4: "arm",
+}
+
+
+def _normalize_arch(raw: str) -> str:
+    machine = raw.lower()
     if machine in ("x86_64", "amd64", "x64"):
         return "x64"
     if machine in ("arm64", "aarch64"):
         return "arm64"
+    if machine in ("x86", "i386", "i686"):
+        return "x86"
     return machine
+
+
+def _windows_platform_arch(fallback: str) -> str:
+    plat_tag = sysconfig.get_platform().lower()
+    if plat_tag == "win-amd64":
+        return "x64"
+    if plat_tag == "win-arm64":
+        return "arm64"
+    if plat_tag == "win32":
+        return "x86"
+    return "x86" if struct.calcsize("P") == 4 else fallback
+
+
+def _detect_host_and_process_arch() -> tuple[str, str]:
+    if sys.platform.startswith("win"):
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            get_current_process = kernel32.GetCurrentProcess
+            get_current_process.argtypes = []
+            get_current_process.restype = ctypes.c_void_p
+            is_wow64_process2 = kernel32.IsWow64Process2
+            is_wow64_process2.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(wintypes.USHORT),
+                ctypes.POINTER(wintypes.USHORT),
+            ]
+            is_wow64_process2.restype = wintypes.BOOL
+            process_machine = wintypes.USHORT(0)
+            native_machine = wintypes.USHORT(0)
+            if is_wow64_process2(get_current_process(), ctypes.byref(process_machine), ctypes.byref(native_machine)):
+                os_arch = _IMAGE_FILE_MACHINE_MAP.get(native_machine.value, _normalize_arch(platform.machine()))
+                if process_machine.value != 0:
+                    proc_arch = _IMAGE_FILE_MACHINE_MAP.get(process_machine.value, os_arch)
+                else:
+                    proc_arch = _windows_platform_arch(os_arch)
+                return os_arch, proc_arch
+        except (AttributeError, OSError):
+            pass
+        os_raw = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE") or platform.machine()
+        os_arch = _normalize_arch(os_raw)
+        return os_arch, _windows_platform_arch(os_arch)
+
+    if sys.platform == "darwin":
+        proc_arch = _normalize_arch(platform.machine())
+        try:
+            translated = subprocess.run(
+                ["sysctl", "-n", "sysctl.proc_translated"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            if translated.returncode == 0 and translated.stdout.strip() == "1":
+                return "arm64", proc_arch
+        except OSError:
+            pass
+        return proc_arch, proc_arch
+
+    os_arch = _normalize_arch(platform.machine())
+    proc_arch = "x86" if (os_arch == "x64" and struct.calcsize("P") == 4) else os_arch
+    return os_arch, proc_arch
+
+
+def _detect_arch() -> str:
+    return _detect_host_and_process_arch()[0]
+
+
+def _detect_process_arch() -> str:
+    return _detect_host_and_process_arch()[1]
 
 
 def build_release_plan(
     *,
+    repo_root: Path = REPO_ROOT,
     target: str,
     mode: str,
     expected_sha: str,
@@ -141,29 +227,34 @@ def build_release_plan(
     if target != "win-x64" and profile != "Full":
         raise ReleaseError("Candidate packaging profile applies only to Windows.")
 
+    root = Path(repo_root)
     validation = {
-        "executable": "pwsh",
-        "arguments": ["-NoProfile", "-NonInteractive", "-File", "./validate.ps1", "-Coverage", "-MaxParallelism", str(max_parallelism)],
+        "executable": sys.executable,
+        "arguments": ["-B", str(root / "validate.py"), "--coverage", "--max-parallelism", str(max_parallelism)],
     }
     if target == "win-x64":
         packaging = {
-            "executable": "pwsh",
+            "executable": sys.executable,
             "arguments": [
-                "-NoProfile",
-                "-NonInteractive",
-                "-File",
-                "./publish-win.ps1",
-                "-RequireMsi",
-                "-PackageProfile",
+                "-B",
+                str(root / "publish_win.py"),
+                "--require-msi",
+                "--package-profile",
                 profile,
-                "-MaxParallelism",
+                "--max-parallelism",
                 str(max_parallelism),
             ],
         }
     elif target == "osx-arm64":
-        packaging = {"executable": "bash", "arguments": ["./publish-mac.sh", "Release"]}
+        packaging = {
+            "executable": sys.executable,
+            "arguments": ["-B", str(root / "publish_mac.py"), "--configuration", "Release", "--max-parallelism", str(max_parallelism)],
+        }
     else:
-        packaging = {"executable": "bash", "arguments": ["./publish-linux.sh", "Release"]}
+        packaging = {
+            "executable": sys.executable,
+            "arguments": ["-B", str(root / "publish_linux.py"), "--configuration", "Release", "--max-parallelism", str(max_parallelism)],
+        }
 
     return {
         "schemaVersion": 1,
@@ -193,7 +284,10 @@ def assert_release_native_loader_overrides(release_target: str, environ: Mapping
 
 
 def get_canonical_native_file(path: Path) -> Path:
-    current = Path(os.path.abspath(str(path)))
+    try:
+        current = path.parent.resolve(strict=True) / path.name
+    except (OSError, RuntimeError, ValueError):
+        raise ReleaseError(f"Could not resolve native dependency path: {path}") from None
     for _ in range(32):
         info = current.lstat()
         if current.is_dir():
@@ -201,8 +295,11 @@ def get_canonical_native_file(path: Path) -> Path:
         if not _project_root.is_reparse_or_link(info):
             return current
         target = os.readlink(current)
-        next_path = Path(target) if os.path.isabs(target) else current.parent / target
-        current = Path(os.path.abspath(str(next_path)))
+        next_path = Path(target) if _project_root.is_fully_qualified_path(target) else current.parent / target
+        try:
+            current = next_path.parent.resolve(strict=True) / next_path.name
+        except (OSError, RuntimeError, ValueError):
+            raise ReleaseError(f"Could not resolve native dependency link: {path}") from None
     raise ReleaseError(f"Native dependency link chain is too deep: {path}")
 
 
@@ -339,8 +436,9 @@ def get_release_environment_identity(
         }
 
     plat = _detect_native_platform() if native_platform is None else native_platform
-    arch = _detect_arch() if native_arch is None else native_arch
-    proc_arch = arch if process_arch is None else process_arch
+    detected_os_arch, detected_proc_arch = _detect_host_and_process_arch()
+    arch = detected_os_arch if native_arch is None else native_arch
+    proc_arch = detected_proc_arch if process_arch is None else process_arch
     return {
         "schemaVersion": 2,
         "hostName": socket.gethostname(),
@@ -478,6 +576,7 @@ def run_release(
     process_arch: str | None = None,
 ) -> dict[str, Any]:
     plan = build_release_plan(
+        repo_root=repo_root,
         target=target,
         mode=mode,
         expected_sha=expected_sha,
@@ -493,8 +592,9 @@ def run_release(
     assert_source_matches(repo_root, expected_sha, g_runner)
 
     plat = _detect_native_platform() if native_platform is None else native_platform
-    arch = _detect_arch() if native_arch is None else native_arch
-    proc_arch = arch if process_arch is None else process_arch
+    detected_os_arch, detected_proc_arch = _detect_host_and_process_arch()
+    arch = detected_os_arch if native_arch is None else native_arch
+    proc_arch = detected_proc_arch if process_arch is None else process_arch
     if target != f"{plat}-{arch}" or proc_arch != arch:
         raise ReleaseError(
             f"Target {target} requires a matching native host and process; current host is {plat}-{arch} ({proc_arch} process)."
@@ -508,12 +608,21 @@ def run_release(
         raise ReleaseError("Native environment identity is incomplete.")
 
     lock_path = repo_root / ".harness" / "release.lock"
+    _project_root.assert_project_state_directory(lock_path.parent)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
-    except FileExistsError:
+        lock_info = lock_path.lstat()
+    except FileNotFoundError:
+        lock_info = None
+    if lock_info is not None and (stat.S_ISDIR(lock_info.st_mode) or _project_root.is_reparse_or_link(lock_info)):
+        raise ReleaseError(f"Release lock must be a regular non-link file: {lock_path}")
+    try:
+        lock_handle = _project_root.open_exclusive_lock(lock_path)
+    except BlockingIOError:
         raise ReleaseError(f"Release lock already held: {lock_path}") from None
 
+    saved_env_keys = ("PREBUILT_DIR", "HANDY_NO_RESTORE", "HANDY_MAX_PARALLELISM", "HANDY_RELEASE_OUTPUT")
+    saved_env = {key: os.environ.get(key) for key in saved_env_keys}
     try:
         assert_source_matches(repo_root, expected_sha, g_runner)
         output = _harness_env.assert_and_prepare_output_root(
@@ -631,7 +740,7 @@ def run_release(
                 if sum(1 for entry in upload_files if fnmatch.fnmatch(Path(entry["path"]).name, pattern)) != 1:
                     raise ReleaseError(f"Candidate manifest must contain exactly one required artifact: {pattern}")
             if target == "win-x64" and profile == "Candidate":
-                if any(fnmatch.fnmatch(Path(entry["path"]).name, "*-win-x64-setup.exe") for entry in upload_files):
+                if any(Path(entry["path"]).name.casefold().endswith("-win-x64-setup.exe") for entry in upload_files):
                     raise ReleaseError("Candidate packaging profile must not contain an Inno EXE.")
             assert_release_environment_matches(receipt.get("environment"), id_fn(repo_root, target), "before draft upload")
             upload_fn = _publish_draft.invoke_draft_upload if draft_uploader is None else draft_uploader
@@ -671,7 +780,7 @@ def run_release(
             allowed.append("HandyPlayer-*-linux-x64.AppImage")
 
         if target == "win-x64" and profile == "Candidate":
-            if any(p.is_file() and fnmatch.fnmatch(p.name, "*-win-x64-setup.exe") for p in artifacts_dir.iterdir()):
+            if any(p.is_file() and p.name.casefold().endswith("-win-x64-setup.exe") for p in artifacts_dir.iterdir()):
                 raise ReleaseError("Candidate packaging profile must not produce an Inno EXE.")
 
         files = [
@@ -707,7 +816,7 @@ def run_release(
             "packageProfile": profile,
             "packaging": package_metadata,
             "signing": (
-                "ad-hoc verification by publish-mac.sh; Developer ID/notarization not performed"
+                "ad-hoc verification by publish_mac.py; Developer ID/notarization not performed"
                 if target == "osx-arm64"
                 else "no code-signing claim"
             ),
@@ -718,11 +827,12 @@ def run_release(
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
         return {"status": "packaged", "mode": "package", "artifactManifest": str(manifest_path)}
     finally:
-        os.close(lock_fd)
-        try:
-            lock_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for key, value in saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        _project_root.close_exclusive_lock(lock_handle)
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -751,7 +861,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_parallelism=args.max_parallelism,
             dry_run=args.dry_run,
         )
-    except (OSError, ValueError, ReleaseError, _project_root.InvalidProjectRoot, _harness_env.HarnessEnvError) as exc:
+    except (
+        OSError,
+        ValueError,
+        ReleaseError,
+        _project_root.InvalidProjectRoot,
+        _harness_env.HarnessEnvError,
+        _publish_draft.PublishDraftError,
+    ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))

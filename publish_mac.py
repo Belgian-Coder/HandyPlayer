@@ -389,7 +389,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--configuration", help="Build configuration (default: Release).")
     parser.add_argument("--prebuilt-dir", help="Optional prebuilt publish directory.")
     parser.add_argument("--no-restore", action="store_true", help="Pass --no-restore to dotnet publish.")
-    parser.add_argument("--max-parallelism", type=int, default=2, help="MSBuild max CPU count (1..64).")
+    parser.add_argument("--max-parallelism", type=int, default=None, help="MSBuild max CPU count (1..64).")
     parser.add_argument("--dry-run", action="store_true", help="Print plan without building or creating output.")
     parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     return parser.parse_args(argv)
@@ -401,15 +401,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     prebuilt = args.prebuilt_dir if args.prebuilt_dir is not None else os.environ.get("PREBUILT_DIR")
     no_restore = bool(args.no_restore or os.environ.get("HANDY_NO_RESTORE") == "1")
     try:
+        max_parallelism = (
+            _harness_env.parse_max_parallelism(os.environ.get("HANDY_MAX_PARALLELISM"))
+            if args.max_parallelism is None
+            else args.max_parallelism
+        )
         plan = plan_publish_mac(
             repo_root=REPO_ROOT,
             configuration=config,
             prebuilt_dir=prebuilt,
             no_restore=no_restore,
-            max_parallelism=args.max_parallelism,
+            max_parallelism=max_parallelism,
         )
         result = run_publish_mac(plan, dry_run=args.dry_run)
-    except (OSError, ValueError, PublishMacError) as exc:
+    except (OSError, ValueError, PublishMacError, _harness_env.HarnessEnvError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     if args.json or args.dry_run:

@@ -130,7 +130,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             root=args.root,
         )
         code = run_benchmarks(plan, dry_run=args.dry_run)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, _harness_env.HarnessEnvError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     if args.json or args.dry_run:

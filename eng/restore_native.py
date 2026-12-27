@@ -65,7 +65,12 @@ def run_restore_native(
         raise _native_dep.NativeDependencyError("This native dependency restore requires native Windows.")
     init_env = _harness_env.initialize_harness_env if env_initializer is None else env_initializer
     init_env(project_root)
-    candidates = [os.path.abspath(archive_path)] if archive_path else []
+    candidates: list[str] = []
+    if archive_path:
+        resolved_archive = Path(os.path.abspath(archive_path))
+        if not resolved_archive.is_file():
+            raise _native_dep.NativeDependencyError(f"Archive path does not exist: {archive_path}")
+        candidates.append(str(resolved_archive))
     restore_fn = _native_dep.restore_native_dependency if restorer is None else restorer
     return restore_fn(
         project_root,

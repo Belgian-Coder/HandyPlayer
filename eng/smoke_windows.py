@@ -14,6 +14,7 @@ import sys
 import time
 import zipfile
 from collections.abc import Callable, Sequence
+from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
@@ -100,20 +101,40 @@ def _default_version_reader(exe_path: Path) -> str:
     return version
 
 
-def _windows_find_hwnds(pid: int) -> list[tuple[int, str]]:
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
-    found: list[tuple[int, str]] = []
-    enum_proc_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)  # type: ignore[attr-defined]
+def _load_user32() -> Any:
+    user32 = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
+    wndenumproc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)  # type: ignore[attr-defined]
+    user32.EnumWindows.argtypes = [wndenumproc, wintypes.LPARAM]
+    user32.EnumWindows.restype = wintypes.BOOL
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    user32.GetWindowTextLengthW.restype = ctypes.c_int
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetWindowTextW.restype = ctypes.c_int
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.PostMessageW.restype = wintypes.BOOL
+    return user32, wndenumproc
 
-    def callback(hwnd: int, _lparam: int) -> bool:
-        proc_id = ctypes.c_ulong(0)
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(proc_id))
-        if proc_id.value == pid and user32.IsWindowVisible(hwnd):
-            length = user32.GetWindowTextLengthW(hwnd)
+
+def _windows_find_hwnds(pid: int) -> list[tuple[int, str]]:
+    user32, enum_proc_type = _load_user32()
+    found: list[tuple[int, str]] = []
+
+    def callback(hwnd: int | None, _lparam: int) -> bool:
+        if not hwnd:
+            return True
+        proc_id = wintypes.DWORD(0)
+        hwnd_val = wintypes.HWND(hwnd)
+        user32.GetWindowThreadProcessId(hwnd_val, ctypes.byref(proc_id))
+        if proc_id.value == pid and user32.IsWindowVisible(hwnd_val):
+            length = user32.GetWindowTextLengthW(hwnd_val)
             if length > 0:
                 buf = ctypes.create_unicode_buffer(length + 1)
-                user32.GetWindowTextW(hwnd, buf, length + 1)
-                found.append((hwnd, buf.value))
+                user32.GetWindowTextW(hwnd_val, buf, length + 1)
+                found.append((int(hwnd), buf.value))
         return True
 
     user32.EnumWindows(enum_proc_type(callback), 0)
@@ -136,7 +157,8 @@ def _windows_wait_title(proc: subprocess.Popen[bytes], expected_title: str, time
 
 
 def _windows_close(hwnd: int, proc: subprocess.Popen[bytes], timeout_seconds: float) -> int | None:
-    ctypes.windll.user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)  # type: ignore[attr-defined]
+    user32, _ = _load_user32()
+    user32.PostMessageW(wintypes.HWND(hwnd), WM_CLOSE, 0, 0)
     try:
         return proc.wait(timeout=timeout_seconds)
     except subprocess.TimeoutExpired:
@@ -146,7 +168,7 @@ def _windows_close(hwnd: int, proc: subprocess.Popen[bytes], timeout_seconds: fl
 def _scan_logs(data_dir: Path, built_version: str) -> list[str]:
     log_dir = data_dir / "logs"
     if not log_dir.is_dir():
-        return []
+        raise SmokeError(f"The app log directory does not exist: {log_dir}")
     problems: list[str] = []
     for log_file in sorted(log_dir.glob("*.log")):
         for line in log_file.read_text(encoding="utf-8", errors="replace").splitlines():

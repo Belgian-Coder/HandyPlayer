@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import platform
+import re
 import shlex
 import sys
 import uuid
@@ -301,8 +302,12 @@ def assert_and_prepare_output_root(
     git_runner: Any = None,
 ) -> Path:
     raw = str(output_directory)
-    if not os.path.isabs(raw):
+    if not _project_root.is_fully_qualified_path(raw):
         raise HarnessEnvError("Output directory must be an absolute path inside this checkout.")
+    _, tail = os.path.splitdrive(raw)
+    raw_parts = [part for part in re.split(r"[\\/]", tail) if part != ""]
+    if any(part in (".", "..") for part in raw_parts):
+        raise HarnessEnvError("Output directory must use a normalized path.")
     checkout_full = Path(os.path.abspath(str(checkout_root)))
     output_full = Path(os.path.abspath(raw))
     checkout_prefix = str(checkout_full).rstrip("\\/") + os.sep

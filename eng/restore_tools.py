@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import json
 import os
@@ -48,10 +49,12 @@ def _creation_flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
-def default_runner(arguments: Sequence[str]) -> tuple[int, str, str]:
+def default_runner(arguments: Sequence[str], cwd: Path | None = None) -> tuple[int, str, str]:
+    effective_cwd = REPO_ROOT if cwd is None else cwd
     try:
         result = subprocess.run(
             list(arguments),
+            cwd=str(effective_cwd),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -112,32 +115,33 @@ def apply_restore_tools(
         raise RestoreToolsError(f"Project root does not exist: {root}")
     tool_dir = Path(plan["toolPath"])
     _windows_tools.assert_no_reparse_ancestors(tool_dir)
-    wix_path = _windows_tools.get_wix_path(root, runner=runner)
+    effective_runner: CommandRunner = functools.partial(default_runner, cwd=root) if runner is default_runner else runner
+    wix_path = _windows_tools.get_wix_path(root, runner=effective_runner)
 
     init_env = _harness_env.initialize_harness_env if env_initializer is None else env_initializer
     init_env(root)
 
     if wix_path is not None:
-        installed = _get_installed_wix_version(tool_dir, runner)
+        installed = _get_installed_wix_version(tool_dir, effective_runner)
         if not PINNED_WIX_RE.match(installed):
             raise RestoreToolsError(
                 f"Existing WiX version '{installed}' does not match pinned version {PINNED_WIX_VERSION}; preserving it."
             )
         return {"status": "reused", "tool": "wix", "version": installed, "path": str(wix_path)}
 
-    code, _, _ = runner(
+    code, _, _ = effective_runner(
         ["dotnet", "tool", "install", "wix", "--version", PINNED_WIX_VERSION, "--tool-path", str(tool_dir)]
     )
     if code != 0:
         raise RestoreToolsError(
             f"WiX {PINNED_WIX_VERSION} restore failed with exit code {code}; retaining any partial files at {tool_dir}."
         )
-    wix_path = _windows_tools.get_wix_path(root, runner=runner)
+    wix_path = _windows_tools.get_wix_path(root, runner=effective_runner)
     if wix_path is None:
         raise RestoreToolsError(
             f"WiX restore returned success without creating wix.exe; retaining restore evidence at {tool_dir}."
         )
-    installed = _get_installed_wix_version(tool_dir, runner)
+    installed = _get_installed_wix_version(tool_dir, effective_runner)
     if not PINNED_WIX_RE.match(installed):
         raise RestoreToolsError(
             f"WiX restore produced version '{installed}' instead of pinned version {PINNED_WIX_VERSION}; "

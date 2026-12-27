@@ -84,14 +84,20 @@ def kill_process_tree(proc: subprocess.Popen[str]) -> None:
         pass
 
 
-def default_step_runner(command: Sequence[str], timeout_seconds: float | None = None) -> tuple[int, str, str]:
+def default_step_runner(
+    command: Sequence[str],
+    timeout_seconds: float | None = None,
+    *,
+    cwd: Path | None = None,
+) -> tuple[int, str, str]:
+    effective_cwd = REPO_ROOT if cwd is None else cwd
     kwargs: dict[str, Any] = {
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
         "text": True,
         "encoding": "utf-8",
         "errors": "replace",
-        "cwd": str(REPO_ROOT),
+        "cwd": str(effective_cwd),
     }
     if os.name == "nt":
         kwargs["creationflags"] = _creation_flags()
@@ -138,7 +144,10 @@ def write_failed_tests_if_configured(results_dir: Path, since_epoch: float) -> l
     failed = extract_failed_tests(results_dir, since_epoch)
     target = os.environ.get("BUILD_RELEASE_FAILED_TESTS")
     if target and failed:
-        Path(target).write_text("\n".join(failed) + "\n", encoding="utf-8", newline="\n")
+        try:
+            Path(target).write_text("\n".join(failed) + "\n", encoding="utf-8", newline="\n")
+        except OSError as exc:
+            print(f"WARNING: Could not list the failed tests: {exc}", file=sys.stderr)
     return failed
 
 
@@ -217,6 +226,7 @@ def plan_validation(
     steps.append({"name": "test", "command": test_cmd, "timeoutSeconds": test_timeout_minutes * 60.0})
 
     return {
+        "checkoutRoot": str(repo_root),
         "suite": suite,
         "configuration": configuration,
         "target": target,
@@ -238,8 +248,9 @@ def run_validation(
     if dry_run:
         return {"status": "plan", "plan": plan, "completedSteps": []}
 
+    checkout_root = Path(plan.get("checkoutRoot") or Path(plan["resultsDirectory"]).parent)
     init_env = _harness_env.initialize_harness_env if env_initializer is None else env_initializer
-    init_env(Path(plan["resultsDirectory"]).parent)
+    init_env(checkout_root)
     results_dir = Path(plan["resultsDirectory"])
     completed: list[dict[str, Any]] = []
 
@@ -251,7 +262,10 @@ def run_validation(
             print(f"==> {name}")
         started_epoch = time.time()
         started_mono = time.monotonic()
-        code, stdout, stderr = runner(command, timeout_seconds)
+        if runner is default_step_runner:
+            code, stdout, stderr = default_step_runner(command, timeout_seconds, cwd=checkout_root)
+        else:
+            code, stdout, stderr = runner(command, timeout_seconds)
         elapsed = time.monotonic() - started_mono
         if emit_text and stdout:
             sys.stdout.write(stdout)
@@ -324,6 +338,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             test_timeout_minutes=args.test_timeout_minutes,
         )
         result = run_validation(plan, dry_run=dry_run, emit_text=not args.json)
+    except _harness_env.HarnessEnvError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     except ValidationError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

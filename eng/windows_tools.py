@@ -144,7 +144,7 @@ def plan_windows_tool_env(
     current_path = source_env.get("PATH", "")
     first_entry = current_path.split(os.pathsep, 1)[0] if current_path else ""
     first_is_local = False
-    if first_entry and os.path.isabs(first_entry):
+    if first_entry and _project_root.is_fully_qualified_path(first_entry):
         first_norm = os.path.abspath(first_entry).rstrip("\\/")
         local_norm = directory.rstrip("\\/")
         first_is_local = (

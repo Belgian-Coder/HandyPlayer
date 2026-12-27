@@ -91,7 +91,7 @@ def assert_native_no_link(path: str | Path) -> None:
 
 def assert_native_contained_path(root: str | Path, path: str | Path) -> Path:
     raw = str(path)
-    if not os.path.isabs(raw):
+    if not _project_root.is_fully_qualified_path(raw):
         raise NativeDependencyError("Native dependency paths must be absolute.")
     full = Path(os.path.abspath(raw))
     prefix = os.path.abspath(str(root)).rstrip("\\/") + os.sep
@@ -389,7 +389,7 @@ def plan_native_restore(
     git_runner: Any = None,
 ) -> dict[str, Any]:
     raw_root = str(checkout_root)
-    if not os.path.isabs(raw_root):
+    if not _project_root.is_fully_qualified_path(raw_root):
         raise NativeDependencyError("CheckoutRoot must be absolute.")
     root = Path(os.path.abspath(raw_root))
     assert_native_no_link(root)
@@ -428,13 +428,13 @@ def plan_native_restore(
     }
 
 
-def _acquire_exclusive_lock(lock_path: Path, timeout_seconds: float = 60.0) -> int:
+def _acquire_exclusive_lock(lock_path: Path, timeout_seconds: float = 60.0) -> Any:
     assert_native_no_link(lock_path)
     deadline = time.monotonic() + timeout_seconds
     while True:
         try:
-            return os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_RDWR)
-        except FileExistsError:
+            return _project_root.open_exclusive_lock(lock_path)
+        except BlockingIOError:
             if time.monotonic() >= deadline:
                 raise NativeDependencyError(
                     "Native archive cache is busy; preserve the owning request and retry after it finishes."
@@ -506,12 +506,12 @@ def restore_native_dependency(
     attempt = attempt_root / f"attempt-{uuid.uuid4().hex}"
     make_native_directory(root, attempt)
     stage = "archive-validation"
-    lock_fd: int | None = None
+    lock_handle: Any = None
     lock_path = scratch_root / f"native-{spec['archiveSha256']}.lock"
     try:
         make_native_directory(cache_project, cache_root)
         make_native_directory(cache_project, scratch_root)
-        lock_fd = _acquire_exclusive_lock(lock_path)
+        lock_handle = _acquire_exclusive_lock(lock_path)
         archive = cache_root / spec["archiveFileName"]
         assert_native_no_link(archive)
         if archive.exists():
@@ -525,7 +525,7 @@ def restore_native_dependency(
             ]
             candidate: Path | None = None
             for raw_candidate in [*archive_candidates, *legacy]:
-                if not os.path.isabs(raw_candidate):
+                if not _project_root.is_fully_qualified_path(raw_candidate):
                     raise NativeDependencyError("Native archive candidate paths must be absolute.")
                 cand_path = Path(raw_candidate)
                 assert_native_no_link(cand_path)
@@ -595,12 +595,8 @@ def restore_native_dependency(
         write_native_receipt(root, attempt / "failure.json", failure)
         raise
     finally:
-        if lock_fd is not None:
-            os.close(lock_fd)
-            try:
-                lock_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        if lock_handle is not None:
+            _project_root.close_exclusive_lock(lock_handle)
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:

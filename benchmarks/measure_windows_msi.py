@@ -42,6 +42,7 @@ def _load_module(name: str, path: Path) -> ModuleType:
     return module
 
 
+_project_root = _load_module("handy_eng_project_root", REPO_ROOT / "eng" / "project_root.py")
 _harness_env = _load_module("handy_harness_env", REPO_ROOT / "harness_env.py")
 _native_dep = _load_module("handy_eng_native_dependency", REPO_ROOT / "eng" / "native_dependency.py")
 _windows_tools = _load_module("handy_eng_windows_tools", REPO_ROOT / "eng" / "windows_tools.py")
@@ -104,7 +105,7 @@ def plan_msi_benchmark(
         raise MsiBenchmarkError(f"Levels must be 1..4 values from {VALID_LEVELS}.")
     if not (1 <= max_parallelism <= 64):
         raise MsiBenchmarkError("max_parallelism must be between 1 and 64.")
-    if not os.path.isabs(portable_directory):
+    if not _project_root.is_fully_qualified_path(portable_directory):
         raise MsiBenchmarkError("PortableDirectory must be an absolute path.")
     portable = Path(os.path.abspath(portable_directory))
     _native_dep.assert_native_no_link(portable)
@@ -282,7 +283,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo_root=REPO_ROOT,
         )
         result = run_msi_benchmark(plan, dry_run=args.dry_run)
-    except (OSError, ValueError, MsiBenchmarkError) as exc:
+    except (
+        OSError,
+        ValueError,
+        MsiBenchmarkError,
+        _harness_env.HarnessEnvError,
+        _windows_tools.WindowsToolsError,
+        _native_dep.NativeDependencyError,
+        _verifier.PackageVerificationError,
+    ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))

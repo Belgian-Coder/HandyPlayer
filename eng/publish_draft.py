@@ -243,7 +243,7 @@ def plan_draft_upload(
     tag = f"ci-test-{target}-{profile.lower()}-{sha_lower}" if target == "win-x64" else f"ci-test-{target}-{sha_lower}"
 
     raw_out = str(output_directory)
-    if not os.path.isabs(raw_out):
+    if not _project_root.is_fully_qualified_path(raw_out):
         raise PublishDraftError("OutputDirectory must be an existing absolute request directory.")
     output_root = Path(os.path.abspath(raw_out))
     assert_draft_no_link(output_root)
@@ -261,7 +261,7 @@ def plan_draft_upload(
     packages: list[dict[str, Any]] = []
     for artifact in artifacts:
         raw_path = str(artifact.get("path", ""))
-        if not os.path.isabs(raw_path):
+        if not _project_root.is_fully_qualified_path(raw_path):
             raise PublishDraftError("Every artifact must be an existing absolute file path.")
         file_path = Path(os.path.abspath(raw_path))
         assert_draft_no_link(file_path)
@@ -293,7 +293,7 @@ def plan_draft_upload(
             }
         )
 
-    if target == "win-x64" and profile == "Candidate" and any(p["name"].endswith("-win-x64-setup.exe") for p in packages):
+    if target == "win-x64" and profile == "Candidate" and any(p["name"].casefold().endswith("-win-x64-setup.exe") for p in packages):
         raise PublishDraftError("Candidate packaging profile must not upload an Inno EXE.")
 
     packages.sort(key=lambda item: item["name"])

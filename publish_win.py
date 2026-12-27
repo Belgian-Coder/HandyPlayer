@@ -77,15 +77,23 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _format_command_output(stdout: str, stderr: str) -> str:
+    combined = "\n".join(part.strip() for part in (stdout, stderr) if part and part.strip())
+    return f": {combined}" if combined else ""
+
+
 def find_inno_compiler() -> str | None:
     found = shutil.which("iscc")
     if found:
         return found
-    candidates = [
-        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Inno Setup 6" / "ISCC.exe",
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Inno Setup 6" / "ISCC.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 6" / "ISCC.exe",
-    ]
+    candidates: list[Path] = []
+    for env_key in ("ProgramFiles(x86)", "ProgramFiles"):
+        base = os.environ.get(env_key)
+        if base:
+            candidates.append(Path(base) / "Inno Setup 6" / "ISCC.exe")
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "Programs" / "Inno Setup 6" / "ISCC.exe")
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
@@ -170,10 +178,12 @@ def run_publish_win(
             _windows_tools.initialize_windows_tool_env(repo_root)
             local_wix = str(detected)
 
-    code, stdout, _ = runner(["dotnet", "msbuild", CSPROJ_REL, "-getProperty:Version", "-nologo"], repo_root)
+    code, stdout, stderr = runner(["dotnet", "msbuild", CSPROJ_REL, "-getProperty:Version", "-nologo"], repo_root)
     version = stdout.strip()
     if code != 0 or not version:
-        raise PublishWinError("Could not read <Version> from HandyPlaylistPlayer.App.csproj")
+        raise PublishWinError(
+            f"Could not read <Version> from HandyPlaylistPlayer.App.csproj{_format_command_output(stdout, stderr)}"
+        )
 
     make_root = _harness_env.create_release_root if release_root_factory is None else release_root_factory
     release_root = Path(make_root(repo_root, "win-x64"))
@@ -217,9 +227,9 @@ def run_publish_win(
         ]
         if plan["noRestore"]:
             publish_cmd.append("--no-restore")
-        code, _, _ = runner(publish_cmd, repo_root)
+        code, pub_out, pub_err = runner(publish_cmd, repo_root)
         if code != 0:
-            raise PublishWinError(f"Build failed (exit {code})")
+            raise PublishWinError(f"Build failed (exit {code}){_format_command_output(pub_out, pub_err)}")
         stage_seconds["publish"] = round(time.monotonic() - t0, 3)
 
         t0 = time.monotonic()
@@ -236,10 +246,12 @@ def run_publish_win(
             ext_cache = repo_root / ".harness" / "wix"
             _windows_tools.assert_no_reparse_ancestors(ext_cache)
             os.environ["WIX_EXTENSIONS"] = str(ext_cache)
-            code, _, _ = runner([wix_cmd, "extension", "add", "-g", WIX_EXT], repo_root)
+            code, ext_out, ext_err = runner([wix_cmd, "extension", "add", "-g", WIX_EXT], repo_root)
             if code != 0:
-                raise PublishWinError("WiX UI extension restore failed.")
-            code, _, _ = runner(
+                raise PublishWinError(
+                    f"WiX UI extension restore failed{_format_command_output(ext_out, ext_err)}"
+                )
+            code, wix_out, wix_err = runner(
                 [
                     wix_cmd,
                     "build",
@@ -262,7 +274,9 @@ def run_publish_win(
                 repo_root,
             )
             if code != 0 or not msi_path.is_file():
-                raise PublishWinError(f"MSI build failed (wix build returned {code})")
+                raise PublishWinError(
+                    f"MSI build failed (wix build returned {code}){_format_command_output(wix_out, wix_err)}"
+                )
             stage_seconds["msi"] = round(time.monotonic() - t0, 3)
         elif required_msi:
             raise PublishWinError(
@@ -276,20 +290,26 @@ def run_publish_win(
             iscc = inno_path_override if inno_path_override is not None else find_inno_compiler()
             if iscc:
                 t0 = time.monotonic()
-                code, _, _ = runner(
+                code, iscc_out, iscc_err = runner(
                     [iscc, "/Q", f"/DAppVersion={version}", f"/DSourceDir={portable_dir}", f"/O{release_root}", "installer-win.iss"],
                     repo_root,
                 )
                 if code != 0 or not setup_path.is_file():
-                    raise PublishWinError(f"Inno Setup build failed (iscc returned {code})")
+                    raise PublishWinError(
+                        f"Inno Setup build failed (iscc returned {code}){_format_command_output(iscc_out, iscc_err)}"
+                    )
                 inno_status = "built"
                 stage_seconds["inno"] = round(time.monotonic() - t0, 3)
 
         t0 = time.monotonic()
         checksum_lines: list[str] = []
-        for artifact in (zip_path, native_receipt_path, msi_path, setup_path):
-            if artifact.is_file():
-                checksum_lines.append(f"{_sha256_file(artifact)}  {artifact.name}")
+        for required_artifact in (zip_path, native_receipt_path):
+            if not required_artifact.is_file():
+                raise PublishWinError(f"Required artifact missing for checksum generation: {required_artifact}")
+            checksum_lines.append(f"{_sha256_file(required_artifact)}  {required_artifact.name}")
+        for optional_artifact in (msi_path, setup_path):
+            if optional_artifact.is_file():
+                checksum_lines.append(f"{_sha256_file(optional_artifact)}  {optional_artifact.name}")
         checksum_path = release_root / "SHA256SUMS-win-x64.txt"
         checksum_path.write_text("\n".join(checksum_lines) + "\n", encoding="ascii", newline="\n")
         stage_seconds["checksums"] = round(time.monotonic() - t0, 3)
@@ -337,7 +357,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_parallelism=args.max_parallelism,
         )
         result = run_publish_win(plan, dry_run=args.dry_run, emit_text=not args.json)
-    except (OSError, ValueError, PublishWinError) as exc:
+    except (
+        OSError,
+        ValueError,
+        PublishWinError,
+        _harness_env.HarnessEnvError,
+        _windows_tools.WindowsToolsError,
+        _native_dep.NativeDependencyError,
+    ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     if args.json or args.dry_run:

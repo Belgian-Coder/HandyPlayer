@@ -15,7 +15,8 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ERROR_LINE_RE = re.compile(r"error (CS|AVLN|MSB)|^failed ")
-LOG_HOST_RE = re.compile(r"log on (PC-MARC|WINDOWS11-VM): (.*)\\validate-[0-9]+\.log")
+WINDOWS_BASE_PATH_RE = re.compile(r"^[A-Za-z]:\\[A-Za-z0-9_.\- ]+(?:\\[A-Za-z0-9_.\- ]+)*$")
+LOG_HOST_RE = re.compile(r"log on (PC-MARC|WINDOWS11-VM): ([A-Za-z]:\\[A-Za-z0-9_.\- ]+(?:\\[A-Za-z0-9_.\- ]+)*)\\validate-[0-9]+\.log")
 
 CommandRunner = Callable[[Sequence[str], Path], tuple[int, str, str]]
 
@@ -61,15 +62,24 @@ def extract_error_summary(text: str, *, context_lines: int = 12, max_chars: int 
     return selected[:max_lines]
 
 
+def is_safe_windows_base_path(base_path: str) -> bool:
+    if not WINDOWS_BASE_PATH_RE.fullmatch(base_path):
+        return False
+    parts = base_path[3:].split("\\")
+    return all(part not in ("", ".", "..") for part in parts)
+
+
 def parse_validation_log_location(build_output: str) -> tuple[str | None, str | None]:
     for line in build_output.splitlines():
         match = LOG_HOST_RE.search(line)
-        if match:
+        if match and is_safe_windows_base_path(match.group(2)):
             return match.group(1), match.group(2)
     return None, None
 
 
 def _read_remote_or_local_log(host: str, base_path: str, runner: CommandRunner, cwd: Path) -> str:
+    if not is_safe_windows_base_path(base_path):
+        raise CheckBranchError(f"Unsafe validation log base path rejected: {base_path!r}")
     if host == "WINDOWS11-VM":
         local_log = Path(base_path) / "output" / "validation.log"
         if local_log.is_file():
@@ -80,7 +90,7 @@ def _read_remote_or_local_log(host: str, base_path: str, runner: CommandRunner, 
     ssh_config = home / ".ssh" / "build-release" / "config"
     if not timeout_wrapper.is_file() or not ssh_config.is_file():
         return ""
-    remote_cmd = f"powershell -NoProfile -Command Get-Content '{base_path}\\output\\validation.log'"
+    remote_cmd = f"powershell -NoProfile -Command Get-Content -LiteralPath '{base_path}\\output\\validation.log'"
     ssh_args = f'-F "{ssh_config}" pc-marc "{remote_cmd}"'
     _, stdout, _ = runner(
         [sys.executable, "-B", str(timeout_wrapper), "--seconds", "60", "--file-path", "ssh.exe", "--arguments", ssh_args],

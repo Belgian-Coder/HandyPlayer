@@ -64,7 +64,7 @@ def _sha256_file(path: Path) -> str:
 
 
 def require_full_path(raw: str, name: str) -> Path:
-    if not raw or not os.path.isabs(raw):
+    if not raw or not _project_root.is_fully_qualified_path(raw):
         raise PackageVerificationError(f"{name} must be an absolute path.")
     return Path(os.path.abspath(raw))
 
@@ -421,7 +421,7 @@ def _read_msi_via_com(msi_path: Path) -> dict[str, list[dict[str, str]]]:
     script = (
         "$ErrorActionPreference='Stop';"
         "$i=New-Object -ComObject WindowsInstaller.Installer;"
-        "$d=$i.OpenDatabase($args[0],0);"
+        "$d=$i.OpenDatabase($env:HANDY_MSI_PATH,0);"
         "function Q($s,$c){$v=$d.OpenView($s);$null=$v.Execute();$o=@();"
         "while($null -ne ($r=$v.Fetch())){$h=[ordered]@{};"
         "for($k=0;$k -lt $c.Count;$k++){$h[$c[$k]]=[string]$r.StringData($k+1)};$o+=[pscustomobject]$h};$o};"
@@ -432,8 +432,10 @@ def _read_msi_via_com(msi_path: Path) -> dict[str, list[dict[str, str]]]:
         "MediaRows=@(Q 'SELECT DiskId, LastSequence, Cabinet FROM Media' @('DiskId','LastSequence','Cabinet'))"
         "} | ConvertTo-Json -Depth 6 -Compress"
     )
+    env = {**os.environ, "HANDY_MSI_PATH": str(msi_path)}
     result = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-Command", script, str(msi_path)],
+        ["powershell.exe", "-NoProfile", "-Command", script],
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -444,7 +446,12 @@ def _read_msi_via_com(msi_path: Path) -> dict[str, list[dict[str, str]]]:
         raise PackageVerificationError(
             "Could not read Windows Installer tables through the read-only WindowsInstaller.Installer COM interface."
         )
-    return json.loads(result.stdout)
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        raise PackageVerificationError(
+            "WindowsInstaller.Installer COM interface returned invalid JSON."
+        ) from None
 
 
 def _path_within(path: Path, root: Path) -> bool:
@@ -679,7 +686,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             output_directory=args.output_directory,
             dry_run=args.dry_run,
         )
-    except PackageVerificationError as exc:
+    except (OSError, ValueError, PackageVerificationError, _project_root.InvalidProjectRoot) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     if args.json or args.dry_run:
